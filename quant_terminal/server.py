@@ -2446,6 +2446,164 @@ def _clear_data_caches():
         pass
     return done
 
+# ============================================================
+# v2.417 (用户 m13320): 「板块实时」→「成分股重建」
+#   走同花顺 fuyao 接口重建三张 map:
+#     industry_map.csv     代码 → 细分行业 (884 优先, 该票无 884 就用 881 上级)
+#     industry_parent.csv  细分行业 → 上级行业 (884 成分股各自所属 881 投票)
+#     concept_map.csv      代码 → 概念 (885+886, '|' 分隔)
+#   🔴 屏蔽保护: concept_blocklist.txt 一个字都不动。
+#      重建只把 fuyao 的**原始概念名**写进 concept_map.csv, 而终端所有读取路径
+#      (engine.load_industry_concept_maps / dragon / auction_scan) 都在**读取层**过名单
+#      ⇒ 被屏蔽的概念不可能因为重建而回到界面。重建完这里还会实测一遍写进结果。
+# ============================================================
+MAP_RB_STATE = {'running': False, 'done': False, 'ok': False, 'phase': '',
+                'started': 0.0, 'elapsed': 0.0, 'msg': '', 'result': None}
+MAP_RB_LOCK = threading.Lock()
+
+
+def _map_rb_clear_caches():
+    """重建后清掉所有"读 map"的内存缓存。每项单独 try —— 某模块改名不能带崩整个接口。"""
+    done = []
+    try:
+        _brd.invalidate()
+        done.append('board_rank')
+    except Exception:
+        pass
+    try:
+        import quant_terminal.auction_scan as _A
+        _A._IC_CACHE['at'] = 0.0
+        done.append('auction')
+    except Exception:
+        pass
+    try:
+        from quant_terminal import fuyao_limit as _fl
+        _fl._MEM.pop('ind', None)
+        done.append('fuyao_limit')
+    except Exception:
+        pass
+    try:
+        import quant_terminal.engine as _E
+        _E._PARENT_CACHE['mtime'] = -1.0
+        _E._PARENT_CACHE['data'] = {}
+        done.append('parent')
+    except Exception:
+        pass
+    try:
+        from quant_terminal.engine import _sector_ma_cache_clear as _smc
+        _smc()
+        done.append('ma')
+    except Exception:
+        pass
+    return done
+
+
+def _map_rb_block_audit():
+    """重建后自检: 屏蔽名单是否仍然生效。
+
+    blocked  = 名单条数
+    in_file  = 现用 concept_map.csv 里**原始文本**还带着的屏蔽名个数
+               (应当 > 0 —— map 存 fuyao 原始数据, 我们按铁律一行都不删)
+    leaked   = 走 engine 读取层之后**仍然可见**的屏蔽名 (必须是空)
+    """
+    import csv as _csv
+    import quant_terminal.engine as _E
+    bl = _E.load_concept_blocklist()
+    in_file = -1
+    try:
+        fp = ds.resolve(ds.get('local', 'concept_map', 'kline_data/concept_map.csv'))
+        seen = set()
+        with open(fp, 'r', encoding='utf-8-sig') as f:
+            for row in _csv.DictReader(f):
+                for x in (row.get('概念') or '').split('|'):
+                    x = x.strip()
+                    if x and x in bl:
+                        seen.add(x)
+        in_file = len(seen)
+    except Exception:
+        in_file = -1
+    leaked = []
+    try:
+        _ind2, _con2 = _E.load_industry_concept_maps()
+        seen2 = set()
+        for _v in _con2.values():
+            for _x in str(_v or '').split('|'):
+                _x = _x.strip()
+                if _x and _x in bl:
+                    seen2.add(_x)
+        leaked = sorted(seen2)
+    except Exception as _e:
+        leaked = ['(自检异常: %s)' % str(_e)[:80]]
+    return {'blocked': len(bl), 'in_file': in_file, 'leaked': leaked}
+
+
+def _map_rb_summary(res):
+    """一句话结果, 直接显示在板块窗状态条。"""
+    _ind = res.get('ind') or {}
+    _par = res.get('par') or {}
+    _con = res.get('con') or {}
+    _b = res.get('block') or {}
+    _t = ('行业 改%d增%d · 上级 改%d增%d · 概念 改%d增%d'
+          % (_ind.get('changed', 0), _ind.get('added', 0),
+             _par.get('changed', 0), _par.get('added', 0),
+             _con.get('changed', 0), _con.get('added', 0)))
+    if _b.get('leaked'):
+        _t += '  ⚠ 屏蔽失效: ' + ','.join(_b['leaked'][:5])
+    else:
+        _t += '  ✔ 屏蔽 %d 条仍生效' % int(_b.get('blocked') or 0)
+    return _t
+
+
+def _do_map_rebuild(force=True):
+    """启动后台「成分股重建」。立刻返回, 前端轮询 /api/board_rebuild/progress。
+
+    为什么后台: 722 个指数的成分股拉一遍实测 30~40 秒, 同步等待会让浏览器干等。
+    """
+    with MAP_RB_LOCK:
+        if MAP_RB_STATE.get('running'):
+            return {'ok': False, 'running': True, 'msg': '成分股重建已在运行中'}
+        MAP_RB_STATE.update({'running': True, 'done': False, 'ok': False,
+                             'phase': '① 拉取同花顺目录 + 全部成分股 (约 30~40 秒)',
+                             'started': time.time(), 'elapsed': 0.0,
+                             'msg': '', 'result': None})
+
+    def _bg():
+        t0 = time.time()
+        try:
+            from quant_terminal import fuyao as _fqy
+            from quant_terminal import fuyao_index as _fidx
+            if not _fqy.configured():
+                MAP_RB_STATE.update({'phase': '失败', 'ok': False,
+                                     'msg': '未配置同花顺 API Key（数据源设置 → 同花顺 fuyao）'})
+                return
+            _r = _fidx.sync_maps(force=bool(force), verbose=False)
+            if not _r.get('ok'):
+                MAP_RB_STATE.update({'phase': '失败', 'ok': False,
+                                     'msg': _r.get('error') or '重建失败（sync_maps 返回 not ok）'})
+                return
+            MAP_RB_STATE['phase'] = '② 清理内存缓存'
+            _cl = _map_rb_clear_caches()
+            MAP_RB_STATE['phase'] = '③ 校验屏蔽名单'
+            _aud = _map_rb_block_audit()
+            _res = {
+                'sync': {k: _r.get(k) for k in ('date', 'at', 'elapsed', 'skipped',
+                                                'total_changed', 'total_added')},
+                'ind': _r.get('ind'), 'par': _r.get('par'), 'con': _r.get('con'),
+                'cleared': _cl, 'block': _aud,
+            }
+            MAP_RB_STATE.update({'ok': True, 'phase': '完成',
+                                 'result': _res, 'msg': _map_rb_summary(_res)})
+        except Exception as _e:
+            MAP_RB_STATE.update({'phase': '失败', 'ok': False,
+                                 'msg': '%s: %s' % (type(_e).__name__, str(_e)[:180])})
+        finally:
+            MAP_RB_STATE.update({'running': False, 'done': True,
+                                 'elapsed': round(time.time() - t0, 1)})
+
+    threading.Thread(target=_bg, daemon=True, name='map_rebuild').start()
+    return {'ok': True, 'started': True, 'msg': '已开始重建'}
+
+
 
 def _up_zip_guard():
     """zip 兜底前的版本护栏 —— 返回 {'ok':True} 表示"远端确实更新，可以覆盖"。
@@ -7317,6 +7475,21 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     pass
                 self._json(_hd)
 
+            elif path == '/api/board_rebuild/progress':
+                """v2.417: 成分股重建进度 (前端 1.5 秒轮一次)。running 时把 details 摘掉, 省带宽。"""
+                _st = dict(MAP_RB_STATE)
+                if _st.get('running'):
+                    _st['elapsed'] = round(time.time() - float(_st.get('started') or 0), 1)
+                _r0 = _st.get('result')
+                if isinstance(_r0, dict):
+                    _r1 = dict(_r0)
+                    for _k in ('ind', 'par', 'con'):
+                        if isinstance(_r1.get(_k), dict):
+                            _r1[_k] = {_kk: _vv for _kk, _vv in _r1[_k].items()
+                                       if _kk != 'details'}
+                    _st['result'] = _r1
+                self._json(_st)
+
             elif path == '/api/board_rank':
                 """v2.277 (2026-11-11 用户 m09653): 行业/概念「板块」排行 —— 从 TSP 移植。
 
@@ -7976,6 +8149,11 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             #   与「更新版本」分工: 那个是代码+数据整仓更新, 这个是纯数据增量。
             if path == '/api/version/data_sync':
                 self._json(_do_data_sync())
+                return
+            # v2.417 (用户 m13320): 板块实时 →「成分股重建」—— 同花顺 fuyao 重建三张 map。
+            #   后台线程跑 (30~40 秒), 立刻返回; 前端轮询 /api/board_rebuild/progress。
+            if path == '/api/board_rebuild':
+                self._json(_do_map_rebuild(force=True))
                 return
             if path == '/api/version/pull':
                 # v2.351: 返回里 how='git'|'zip', 前端据此说不同的重启提示

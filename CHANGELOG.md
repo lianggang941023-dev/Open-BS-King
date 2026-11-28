@@ -20,6 +20,89 @@
 ---
 
 ---
+# v2.417 — 2026-11-29 板块实时新增「成分股重建」（同花顺 fuyao 接口重建三张映射表）
+
+## 改的是什么
+
+「板块实时」窗口标题栏最右边，在「强制重算」和关闭的「✕」之间，新增一颗 **「成分股重建」** 按钮；
+同时把原来那个 `⟳` 图标改成文字版 **「刷新」**。
+
+点「成分股重建」会走同花顺 fuyao 接口，把三张映射表重建一遍：
+
+| 文件 | 内容 | 数据来源 |
+|---|---|---|
+| `kline_data/industry_map.csv` | 代码 → 细分行业 | 884xxx 细分板块成分股优先；该票没有细分就用 881xxx 上级 |
+| `kline_data/industry_parent.csv` | 细分行业 → 上级行业 | 用 884 成分股各自所属的 881 上级「投票」算出来 |
+| `kline_data/concept_map.csv` | 代码 → 概念（`\|` 分隔） | 885/886 概念板块成分股 |
+
+## 怎么改的
+
+**不用重写抓取逻辑** —— `quant_terminal/fuyao_index.py` 里 `sync_maps()` 这条通道本来就在跑
+（每天 11:35 由 `server.py` 的 `run_sector_refresh_auto()` 自动执行一次，实测 35~39 秒）。
+这次只是给它加了一个「手动立刻跑一次」的入口：`sync_maps(force=True)`，`force` 绕过日期闸。
+
+- **后台线程执行**：拉 722 个指数的全部成分股要 30~40 秒，同步等待浏览器会干等 ⇒
+  `POST /api/board_rebuild` 立刻返回，前端每 1.5 秒轮 `/api/board_rebuild/progress` 显示进度。
+- **只改写有变化的行**：`fuyao_index.py:711 _merge_map_file()` 按行增量合并 ——
+  值没变的行原样保留、只替换变化行 + 追加新行，**无变化根本不落盘**（mtime 不变，缓存也不会失效）。
+  所以实测「行业 改0增0 · 上级 改0增0 · 概念 改0增0」，一个字节都没动。
+- **重建后清缓存**：`_map_rb_clear_caches()` 逐项 try 清 5 处 ——
+  `board_rank.invalidate()` / `auction_scan._IC_CACHE['at']` / `fuyao_limit._MEM['ind']` /
+  `engine._PARENT_CACHE` / `engine._sector_ma_cache_clear()`。
+
+### 🔴 屏蔽概念不会被放回来（用户点名的硬约束）
+
+`concept_blocklist.txt` **一个字都不动**。map 里仍然存 fuyao 的**原始概念名**（含被屏蔽的），
+而终端所有读取路径都在**读取层**过名单：
+
+```
+engine.py:1178 load_industry_concept_maps()
+  └─ _strip_blocked_concepts(val, bl)   # 按 | 拆词，全名精确 in 才剔除
+```
+
+所以重建不可能让屏蔽概念回到界面。为了能拿出证据，重建完成后后端会实测一遍
+`_map_rb_block_audit()`，返回三个数：
+
+- `blocked` — 名单条数（149）
+- `in_file` — 现用 `concept_map.csv` 原始文本里**还带着**的屏蔽名个数（148，符合铁律：map 不动）
+- `leaked` — 走 engine 读取层之后**仍然可见**的屏蔽名（**必须是空数组**）
+
+结果直接拼进状态条：`… ✔ 屏蔽 149 条仍生效`；万一非空会显示橙色 `⚠ 屏蔽失效: xxx`。
+
+顺手把两颗 tab 的悬停提示改对了（原来写着「概念板块 —— 351 类」，实际早就是 242 类）。
+
+## 实测
+
+| 项目 | 结果 |
+|---|---|
+| POST `/api/board_rebuild` | `{"ok":true,"started":true}` 立刻返回 |
+| 进度轮询（前端 1.5 秒一次） | ① 拉取… → ② 清理内存缓存 → ③ 校验屏蔽名单 → 完成 |
+| 总耗时 | **39.9 秒**（后端）/ 49.5 秒（含前端轮询间隔） |
+| 三张表结果 | 行业 改0增0 · 上级 改0增0 · 概念 改17增0 |
+| 清掉的缓存 | `["board_rank","auction","fuyao_limit","parent","ma"]` |
+| 屏蔽自检 | `{"blocked":149,"in_file":148,"leaked":[]}` ✔ |
+| 板块数（行业 上级/细分） | **90 / 257**（不变） |
+| 板块数（概念） | **242**（不回流，屏蔽前是 390） |
+| 抽查屏蔽词 | DeepSeek概念 / 烟草 / 污水处理 / 猴痘概念 / 大豆 / PPP概念 / 数字孪生 / 冷链物流 —— 全部 **0 命中** |
+| 按钮位置 | 刷新(l=1560) → 成分股重建(l=1602,w=67) → ✕(l=1677)，间距各 8px |
+| 「刷新」按钮 | 仍能强制重算，实测 12.4 秒返回 257 个板块 |
+
+## 改动文件
+
+- `quant_terminal/server.py` — 新增 `MAP_RB_STATE` / `MAP_RB_LOCK` / `_map_rb_clear_caches()` /
+  `_map_rb_block_audit()` / `_map_rb_summary()` / `_do_map_rebuild()`；新增 POST `/api/board_rebuild`、
+  GET `/api/board_rebuild/progress` 两条路由（插在 `_up_zip_guard()` 之前，不动任何既有函数）
+- `quant_terminal/terminal.html` — 标题栏按钮（`⟳` → `刷新`，新增 `#board-rb-btn`）；
+  新增 `boardRbTimer` + `async function boardRebuild()`（插在 `boardRefresh()` 之后）
+
+## 注意
+
+- 重建过程中按钮会禁用并显示「重建中…」，状态条实时显示阶段与已用秒数。
+- 同花顺 fuyao 未配置 Key 时，点按钮会直接红字报「未配置同花顺 API Key」。
+- 同一天重复点不会因为日期闸被跳过 —— 按钮走的是 `force=True`。
+
+---
+
 ## v2.416 — 2026-11-29
 
 ### 改的是什么

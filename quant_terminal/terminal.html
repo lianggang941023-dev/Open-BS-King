@@ -16291,6 +16291,58 @@ function boardSetSort(s){
 function boardRefresh(){ boardLoad(true); }
 
 /* ══════════════════════════════════════════════════════════════════════════
+   v2.417 (用户 m13320): 「成分股重建」—— 同花顺 fuyao 接口重建三张 map
+     industry_map.csv     代码 → 细分行业（884 优先，无细分用 881 上级）
+     industry_parent.csv  细分行业 → 上级行业（884 成分股所属 881 投票）
+     concept_map.csv      代码 → 概念（885+886，'|' 分隔）
+   后台跑（722 个指数成分股，约 30~40 秒），前端 1.5 秒轮一次进度。
+   🔴 屏蔽概念: concept_blocklist.txt 不动, map 里存 fuyao 原始名, engine 在读取层
+      过名单 ⇒ 重建后屏蔽概念不会出现在终端（后端还会实测一遍写进结果）。
+   ══════════════════════════════════════════════════════════════════════════ */
+var boardRbTimer = null;
+async function boardRebuild(){
+  if(boardRbTimer) return;
+  if(!confirm('成分股重建\n\n用同花顺 fuyao 接口重建三张映射表：\n'
+      +'  · 行业归属（细分优先，无细分用上级）\n'
+      +'  · 细分行业 → 上级行业\n'
+      +'  · 每只票的概念\n\n'
+      +'要拉 722 个板块指数的全部成分股，约 30~40 秒。\n'
+      +'只改写有变化的行，没变化的行一个字节都不动。\n'
+      +'已屏蔽的概念不受影响，不会重新出现在终端。\n\n继续？')) return;
+  var btn=$('board-rb-btn');
+  var t0=Date.now();
+  if(btn){ btn.disabled=true; btn.textContent='重建中…'; }
+  boardSetMsg('成分股重建中… 正在启动');
+  var r=null;
+  try{ r=await post('/api/board_rebuild',{}); }catch(e){ r={ok:false,msg:e.message}; }
+  if(!r || !r.ok){
+    boardSetMsg('成分股重建失败：'+((r&&(r.msg||r.error))||'未知错误'),'err');
+    if(btn){ btn.disabled=false; btn.textContent='成分股重建'; }
+    return;
+  }
+  boardRbTimer=setInterval(async function(){
+    var p=null;
+    try{ p=await api('/api/board_rebuild/progress'); }catch(e){ return; }
+    if(!p || p._err) return;
+    var sec=Math.round((Date.now()-t0)/1000);
+    if(!p.done){
+      boardSetMsg('成分股重建中… '+(p.phase||'')+' · 已 '+sec+' 秒');
+      return;
+    }
+    clearInterval(boardRbTimer); boardRbTimer=null;
+    if(btn){ btn.disabled=false; btn.textContent='成分股重建'; }
+    if(!p.ok){
+      boardSetMsg('成分股重建失败（'+sec+' 秒）：'+(p.msg||'未知错误'),'err');
+      return;
+    }
+    var _el = (p.elapsed!=null) ? p.elapsed : sec;
+    try{ await boardLoad(true); }catch(e){}
+    try{ boardPreload(boardSt.kind==='concept' ? 'industry' : 'concept'); }catch(e){}
+    boardSetMsg('成分股重建完成（'+_el+' 秒）· '+(p.msg||''),'ok');
+  },1500);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
    取数
    ══════════════════════════════════════════════════════════════════════════ */
 async function boardLoad(force){
@@ -20229,8 +20281,8 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
     <!-- v2.348 (用户 m28759 ②): 标题文字换成两颗 tab —— 点一下切行业/概念, 当前页高亮、另一颗变灰。
          用户明确「两颗按钮顶替掉标题文字」, 所以这里不再留单独的标题 span。 -->
     <span style="display:inline-flex;align-items:center;gap:3px;flex-shrink:0">
-      <button class="btn sm" id="board-tb-ind" onclick="boardSetKind('industry')" style="font-size:11px;padding:2px 11px;font-weight:700" title="行业板块 —— 上级 90 类 / 细分 257 类">行业板块</button>
-      <button class="btn sm" id="board-tb-con" onclick="boardSetKind('concept')" style="font-size:11px;padding:2px 11px;font-weight:700" title="概念板块 —— 351 类">概念板块</button>
+      <button class="btn sm" id="board-tb-ind" onclick="boardSetKind('industry')" style="font-size:11px;padding:2px 11px;font-weight:700" title="行业板块 —— 上级 90 类 / 细分 257 类 (点「成分股重建」可刷新)">行业板块</button>
+      <button class="btn sm" id="board-tb-con" onclick="boardSetKind('concept')" style="font-size:11px;padding:2px 11px;font-weight:700" title="概念板块 —— 242 类 (屏蔽名单已剔除)">概念板块</button>
     </span>
     <span id="board-sub" style="font-size:9px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">加载中…</span>
     <!-- 上级 / 细分 双档 (我们自己的东西, 用户要求保留) -->
@@ -20241,7 +20293,11 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
     <!-- v2.281 (用户 m10425/m10906): 「涨幅RPS轮动分析」入口 —— TSP 在 PageHeader 右上, 我们也放标题栏 -->
     <button class="btn sm" onclick="rpsToggle()" style="font-size:9px;padding:1px 7px;color:var(--gold);border-color:var(--gold)" title="涨幅RPS轮动分析 —— 最近 7~30 个交易日每个板块的涨幅排名矩阵 + AI 轮动研判">涨幅RPS轮动分析</button>
     <span id="board-msg" style="flex:1;font-size:9px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right">点击「板块实时」打开</span>
-    <button class="btn sm" onclick="boardRefresh()" style="font-size:10px;padding:0 6px" title="强制重算 (清缓存, 冷启动约 12 秒)">⟳</button>
+    <button class="btn sm" onclick="boardRefresh()" style="font-size:10px;padding:0 6px" title="强制重算 (清缓存, 冷启动约 12 秒)">刷新</button>
+    <!-- v2.417 (用户 m13320): 成分股重建 —— 位置在「刷新」与「✕」之间。
+         用同花顺 fuyao 接口重建 行业 / 细分上级 / 概念 三张映射表; 后台跑 30~40 秒。
+         已屏蔽的概念由 engine 读取层过滤, 重建后不会回到界面。 -->
+    <button class="btn sm" id="board-rb-btn" onclick="boardRebuild()" style="font-size:10px;padding:0 6px" title="成分股重建 —— 用同花顺 fuyao 接口重建 行业 / 细分上级 / 概念 三张映射表（约 30~40 秒，只改写有变化的行；已屏蔽的概念不会回流）">成分股重建</button>
     <button class="btn sm" onclick="boardClose()" style="font-size:10px;padding:0 5px" title="关闭 (ESC 也可)">✕</button>
   </div>
   <!-- ── 整页内容 (由 boardRenderAll 生成, 对应 TSP Page.tsx 的 return) ── -->
