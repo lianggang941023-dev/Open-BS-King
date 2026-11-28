@@ -20,6 +20,56 @@
 ---
 
 ---
+## v2.414 — 2026-11-29
+
+### 一、成交密集区改回 TSP 原样（用户 m12706 指出渐变带「脏脏的、看不清撑压线在哪」）
+v2.413 的「红绿渐变底纹」废弃。改成与 TSP 完全一致的做法：**水平虚线 + 右端价位标签**。
+
+### 二、算法（照抄 `TSP/backend/app/indicators/levels.py:62 _support_resistance`）
+- 取最近 **170** 根日K（对应 TSP 接口 `days=120` → `start = end - 120*2 天` ≈ 170 个交易日）
+- 价格区间 `lo=min(low)` ~ `hi=max(high)` 切 **40** 个等宽桶
+- 逐日从老到新：
+  1. 存量筹码全部按**当日换手率**衰减：`chips[k] *= (1 - 换手率/100)`（换手率上限钳 100%）
+  2. 当日成交量按「当天 high~low 覆盖的桶」平摊：`share = V / (k_high - k_low + 1)`
+- 换手率 = `当日成交量(手) / 自由流通股本(万股)`，单位上直接就是百分数；自由流通股本取自 `/api/mcap` 的 `free` 表（`MCAP_FREE`）
+- 输出**最多 3 个价位**：
+  - **POC** = 筹码最多的桶 → 标签「成交密集区(POC)」，强度 `strong`
+  - 其余 = 筹码量**高于均值**、按筹码降序取**前 2 个** → 标签「成交密集区」，强度 `medium`
+
+### 三、画法（照抄 `TSP/frontend/src/components/charts/ChartAnnotations.ts:146-171`）
+| 项 | 值 |
+|---|---|
+| 颜色 | `#F97316`（TSP `LEVEL_GROUPS` 里「压力支撑」sr 组的橙色） |
+| 线型 | 虚线 `dashed` |
+| 线宽 | 1 |
+| 整线透明度 | POC `0.7`；medium 档色值加 `D9` 后缀 + 透明度 `0.85`（TSP `strengthColor()`） |
+| 标签 | 贴在该线**右端上方**，文字 = `标签 + 价位`（两位小数） |
+| 标签避让 | **相距 < 12px 只保留优先级高的**（POC 优先）—— TSP 同一逻辑；线照画、只是文字不叠在一起 |
+
+### 四、同步到窗口版 K 线日K（本次一并做，用户 m12706 明确要求）
+- 窗口版顶栏在「⤢ 放大」左侧新增 **▦** 按钮（`#stk-density`），开=橙色高亮
+- 窗口版日K 用同一套算法、同一套画法（`stkDensityLines(d)` 复用 `klChipsCalc` / `klDensityPrices` / `klDensityMarkData`）
+- **两个开关状态各自独立记忆**：主图 `qt_kl_density`、窗口版 `qt_stk_density`
+
+### 五、改动文件
+- `quant_terminal/terminal.html`
+  - 重写成交密集区整块：`klChipsCalc()`（通用筹码计算，主图与窗口版共用）、`klFreeOf()`、`klChips()`、`klBinMid()`、`klDensityPrices()`、`klDensityMarkData(prices, span, plotPx)`、`klDensityLines()`、`stkDensityLines(d)`、`togDensity()`、`stkToggleDensity()` / `stkDensitySyncBtn()`
+  - `buildDrawLines()` 拆成 `buildDrawLines()`（包装：画线 + 密集区）+ `buildDrawLinesCore()`（原逻辑不动）⇒ drawChart / klShowML / 双击切画线 三条路径自动带上密集区
+  - `drawChart()` 里旧的 `markArea` 挂载删除
+  - `stkDrawDaily(d)` 在 markPoint 之后挂 `markLine`
+  - 窗口版顶栏新增 `#stk-density` 按钮；`stkPaintHead()` 里同步按钮态
+  - 主图按钮 `#btn-density` 的 title 文案改为新口径
+
+### 六、实测
+- 前端 `klChips()` 与独立 Python 复算（直接读 `kline_data/daily/SH603960.csv`、按 TSP 原式重算）**逐位一致**：
+  `lo=12.03 hi=24.99 step=0.324 bins=40 free=17114.03 nz=40`，POC=**20.29**，另两条 20.62 / 19.97
+- 主图 markLine 实测 3 条：`#F97316 / 0.7`（POC）、`#F97316D9 / 0.85` ×2；`markArea` 为 0
+- 标签避让实测：20.62 与 19.97 距 POC 不足 12px ⇒ `label.show=false`，只显示「成交密集区(POC) 20.29」
+- 三态（蜡烛 / C线 / 四线）切换后 markLine 仍是 3 条，不丢
+- 关开关 → markLine 0 条、按钮取消高亮
+- 窗口版日K 同样 3 条、同样只显示 POC 标签；深浅主题均正常
+- `D:\AI Working\_chk286.py` → script blocks = 24 / failed = 0
+
 ## v2.413 — 2026-11-29
 
 ### 一、新增：K线「成交密集区」(筹码分布) 开关

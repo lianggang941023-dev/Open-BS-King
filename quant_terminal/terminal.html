@@ -2347,10 +2347,10 @@ th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offse
         <button class="btn sm ic" onclick="klineSimBuy()" style="border-color:var(--gold)" title="模拟买入 (任意代码)">💰</button>
         <button class="btn sm ic" onclick="kWinDefault()" title="K线视窗回到默认 (最后100根)">🔄</button>
         <button class="btn sm ic" id="btn-winlock" onclick="kWinLock()" title="锁定当前K线数量级 — 切换标的保持这个数量 · 锁定后仍可缩放 · 再点一次解锁">🔓</button>
-        <!-- v2.413 (用户 m12308): 成交密集区开关 —— 紧挨「锁定K线」右侧、MA5 左侧。
-             图标 ▦ = 一格一格的价位筹码堆, 比塞个汉字更贴合这排图标按钮的风格。
+        <!-- v2.414 (用户 m12308 提出 / m12706 改成 TSP 口径): 成交密集区开关 ——
+             紧挨「锁定K线」右侧、MA5 左侧。图标 ▦ = 一格一格的价位筹码堆, 贴合这排图标按钮。
              开=橙色高亮(和 🔓 的金色区分开), 关=普通灰。 -->
-        <button class="btn sm ic" id="btn-density" onclick="togDensity()" title="成交密集区(筹码分布) — 按换手率衰减估算各价位还剩多少持仓筹码; 打开后 K 线图上叠淡红/淡绿底纹: 现价上方=压力区(红), 下方=支撑区(绿), 越密越明显 · 底纹透明度很低, 不会盖住K线">▦</button>
+        <button class="btn sm ic" id="btn-density" onclick="togDensity()" title="成交密集区(筹码分布) — 按换手率衰减估算各价位还剩多少持仓筹码, 画出最多 3 条橙色撑压虚线(POC 最深)">▦</button>
         <div id="stock-suggest" style="display:none;position:absolute;top:22px;left:0;width:180px;max-height:240px;overflow:auto;background:var(--win);border:1px solid var(--bd2);border-radius:4px;z-index:9999;box-shadow:0 4px 16px var(--sh-md)"></div>
         <span class="ma-tg">
           <button class="on ma5" data-p="5" onclick="togMA(5)">MA5</button>
@@ -11424,6 +11424,19 @@ function limitOf(i){
 }
 
 function buildDrawLines(){
+  var _ls = [];
+  try{ _ls = buildDrawLinesCore() || []; }catch(e){ _ls = []; }
+  // v2.414 (用户 m12706): 成交密集区 —— 按 TSP 画法并入峰线/止损线同一批 markLine,
+  //   这样 drawChart / klShowML / 双击切画线 三条路径都自动带上, 不用各改一遍。
+  if(klDensity){
+    try{
+      var _dn = klDensityLines();
+      if(_dn && _dn.length) _ls = _ls.concat(_dn);
+    }catch(e){}
+  }
+  return _ls;
+}
+function buildDrawLinesCore(){
   var lines=[];
   if(!kd.draw_lines)return lines;
   // >>> WAVE BEGIN — 波段低吸: 只画上升趋势线, 不画左峰/止损
@@ -11744,18 +11757,8 @@ function drawChart(){
   // v2.82c: 需要逐根出现时 (klDrawStart 刚武装过), 就地把 K线/量柱/均线改成"第 0 根"的初始态
   // —— 必须在 setOption 之前, 这样首帧就是空的, 不会先闪一下完整图。揭幕后由 klRevGo 起 rAF 逐根放开
   // v2.92: 视窗 (拖/缩后的位置) —— 必须在 klRevArm 之前算, 逐根动画按 _winBars 决定放多少根
-  // v2.413: 成交密集区底纹 —— 挂到 id:'k' 的宿主 series 上(markArea 用 yAxis 定位,
-  //   自动跟 dataZoom; 只画面积不画线, 不参与 klRevArm 的逐根动画)
-  if(klDensity){
-    try{
-      var _den = klDensityMark();
-      if(_den){
-        for(var _di = 0; _di < sers.length; _di++){
-          if(sers[_di].id === 'k'){ sers[_di].markArea = _den; break; }
-        }
-      }
-    }catch(e){}
-  }
+  // v2.414 (用户 m12706): 旧的「红绿渐变底纹」已废弃 —— 成交密集区改成 TSP 原样的
+  //   橙色水平虚线 + 右侧价位标签, 由 buildDrawLines() 统一并入 markLine, 这里不再挂 markArea。
   var _winR=_winRange(kd.dates.length);
   klRevArm(sers,ohlcData);
   ch.setOption({
@@ -11856,157 +11859,200 @@ function tipIdxFromClientX(clientX){
 })();
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   v2.413 (2026-11-29, 用户 m12308): 成交密集区(筹码分布) 底纹
-   ─────────────────────────────────────────────────────────────────────────
-   算法 = 国内主流筹码分布(换手率衰减模型, 大智慧/同花顺/通达信专利 CN109711994A),
-   物理含义是「现在各价位还剩多少持仓筹码」, 不是海外 Volume Profile 的「历史成交堆积」。
+   v2.414 (用户 m12706): 成交密集区(筹码分布) —— 完全照搬 TSP 的「压力支撑」画法。
+   ───────────────────────────────────────────────────────────────────────────
+   算法 (TSP backend/app/indicators/levels.py:62 _support_resistance, bins=40):
+      取最近 KL_DEN_DAYS 根日K → 价格区间切 40 个桶 → 逐日从老到新
+        ① 存量筹码按当日换手率衰减: chips[k] *= (1 - 换手率/100)
+        ② 当日成交量按「当天 high~low 覆盖的桶」平摊
+      最后挑出最多 3 个价位:
+        · POC  = 筹码最多的那个桶      → 标签「成交密集区(POC)」  strong
+        · 其余 = 高于均值、按筹码降序取 2 → 标签「成交密集区」       medium
+      换手率 = 当日成交量(手) / 自由流通股本(万股), 直接就是百分数
+      (自由流通股本来自 /api/mcap 的 free 表, 已在 MCAP_FREE 里; 取不到则该日不衰减,
+       退化成纯累加 —— 仍能看出成交堆积, 只是老筹码不消失)
 
-     逐日(从老到新): 各价位存量 *= (1 - 当日换手率)
-                     当日成交量按 high~low 区间平摊进对应的价格桶
-
-   换手率 = 当日成交量(手) / 自由流通股本(万股) —— 单位上 v/free 直接就是百分数
-   (自由流通股本来自 /api/mcap 的 free 表, 已在 MCAP_FREE 里; 取不到则该日不衰减,
-    退化成纯累加——仍能看出成交堆积, 只是老筹码不消失)
-
-   画法: 40 个价格桶各画一条横贯全图的窄带(markArea, 用 yAxis 定位 ⇒ 自动跟缩放),
-        透明度 = 0.022 + 0.155×该桶权重(上限≈0.177), 色相按离现价的相对位置连续过渡:
-        现价处中性灰 → 越往上越红(压力) / 越往下越绿(支撑) ⇒ 密集处更明显,
-        稀疏处几乎看不见, 整体是一条淡淡的红绿渐变带, K线本体一点不被遮。
+   画法 (TSP frontend/src/components/charts/ChartAnnotations.ts:146-171):
+      橙色 #F97316 水平虚线, 线宽 1, 虚线段长 [4,4], 整线透明度 0.7;
+      medium 档在色值后加 D9 (=0.85) 稍淡; 文字标签贴在该线右端上方 5px。
+      ⇒ 一眼就能看出撑压线到底在哪个价位, 不再是一片看不清的底色。
    ═══════════════════════════════════════════════════════════════════════════ */
 var KL_DEN_LS = 'qt_kl_density';
 var klDensity = false;
 try{ klDensity = (localStorage.getItem(KL_DEN_LS) === '1'); }catch(e){}
 var KL_DEN_BINS = 40, KL_DEN_DAYS = 170;
-/* 底纹参数: 视觉上再细分 4 倍(40桶→160窄带)并用插值把它变成连续渐变;
-   透明度 = A0 + A1 × 权重^GAMMA —— 上限只有 0.022+0.155, 淡淡一层, 绝不压住K线。 */
-var KL_DEN_FINE = 160, KL_DEN_A0 = 0.022, KL_DEN_A1 = 0.155, KL_DEN_GAMMA = 1.00;
+var KL_DEN_COLOR = '#F97316';     /* TSP LEVEL_GROUPS 里 sr(压力支撑) 组的颜色 */
+var KL_DEN_OPACITY = 0.7;         /* TSP LEVEL_LINE_OPACITY */
+var KL_DEN_LBL = '#F97316';
 
 function klDensitySyncBtn(){
   var b = document.getElementById('btn-density');
   if(!b) return;
   b.classList.toggle('on', !!klDensity);
   b.title = (klDensity ? '成交密集区 已开启' : '成交密集区(筹码分布)')
-    + ' — 按换手率衰减估算各价位还剩多少持仓筹码; '
-    + (klDensity ? '再点一次关闭' : '打开后 K 线图上叠淡红/淡绿底纹: 现价上方=压力区(红), 下方=支撑区(绿)')
-    + ' · 底纹透明度很低, 不会盖住K线';
+    + ' — 按换手率衰减估算各价位还剩多少持仓筹码, 画出最多 3 条撑压虚线(POC 最深); '
+    + (klDensity ? '再点一次关闭' : '打开后在 K 线图上显示');
 }
 
-/* 筹码分布: 返回 {lo,hi,step,bins,w[]} —— w 是归一到 0~1 的权重 */
-function klChips(){
-  if(!kd || !kd.ohlc || kd.ohlc.length < 20) return null;
-  var n = kd.ohlc.length, st = Math.max(0, n - KL_DEN_DAYS), i;
+/* ── 通用筹码分布: 返回 {lo,hi,step,bins,chips[],w[],vals[],mean,poc,cur} ──
+   参数 ohlc 每项 [开,收,低,高] (与本终端 /api/kline 的 ohlc 列序一致) */
+function klChipsCalc(ohlc, volume, free, days){
+  if(!ohlc || !ohlc.length || ohlc.length < 20) return null;
+  var n = ohlc.length, st = Math.max(0, n - (days || KL_DEN_DAYS)), i, b;
   var hi = -1e18, lo = 1e18;
   for(i = st; i < n; i++){
-    var h = +kd.ohlc[i][3], l = +kd.ohlc[i][2];
-    if(h > hi) hi = h;
-    if(l < lo) lo = l;
+    var H0 = +ohlc[i][3], L0 = +ohlc[i][2];
+    if(H0 > hi) hi = H0;
+    if(L0 < lo) lo = L0;
   }
-  if(!(hi > lo) || lo <= 0) return null;
+  if(!(hi > lo) || !(lo > 0)) return null;
   var bins = KL_DEN_BINS, step = (hi - lo) / bins;
-  var free = 0;
-  try{
-    var _c = (typeof bareCode === 'function') ? bareCode(kd.code || '') : (kd.code || '');
-    var _f = MCAP_FREE[_c];
-    if(_f) free = +_f;
-  }catch(e){}
-  var chips = [], b;
+  var chips = [];
   for(b = 0; b < bins; b++) chips.push(0);
+  var fr = +free || 0;
   for(i = st; i < n; i++){
-    var H = +kd.ohlc[i][3], L = +kd.ohlc[i][2], V = +kd.volume[i] || 0;
-    if(!(V > 0)) continue;
-    if(free > 0){
-      var tr = V / free;                 // 百分数 (v手 / free万股)
+    var H = +ohlc[i][3], L = +ohlc[i][2], V = +(volume ? volume[i] : 0) || 0;
+    /* ① 先按今日换手率衰减存量 */
+    if(fr > 0 && V > 0){
+      var tr = V / fr;                      /* 手 / 万股 = 百分数 */
       if(tr < 0) tr = 0;
-      if(tr > 99) tr = 99;
+      if(tr > 100) tr = 100;
       if(tr > 0){
-        var k = 1 - tr / 100;
-        for(b = 0; b < bins; b++) chips[b] *= k;
+        var dk = 1 - tr / 100;
+        for(b = 0; b < bins; b++) chips[b] *= dk;
       }
     }
-    var k0 = Math.floor((L - lo) / step), k1 = Math.floor((H - lo) / step);
-    if(k0 < 0) k0 = 0;
-    if(k1 > bins - 1) k1 = bins - 1;
-    if(k1 < k0){ var _t = k0; k0 = k1; k1 = _t; }
-    if(k1 < 0 || k0 > bins - 1) continue;
-    var share = V / (k1 - k0 + 1);
-    for(b = k0; b <= k1; b++) chips[b] += share;
+    /* ② 再按当天 high~low 覆盖的桶平摊新增成交 */
+    if(V > 0){
+      var k0 = Math.floor((L - lo) / step), k1 = Math.floor((H - lo) / step);
+      if(k1 < k0){ var _t = k0; k0 = k1; k1 = _t; }
+      if(k1 < 0 || k0 > bins - 1) continue;
+      if(k0 < 0) k0 = 0;
+      if(k1 > bins - 1) k1 = bins - 1;
+      var share = V / (k1 - k0 + 1);
+      for(b = k0; b <= k1; b++) chips[b] += share;
+    }
   }
-  var mx = 0;
-  for(b = 0; b < bins; b++) if(chips[b] > mx) mx = chips[b];
-  if(!(mx > 0)) return null;
+  /* 只保留有筹码的桶 (与 TSP 的 bin_ids 一致) */
+  var ids = [], vals = [];
+  for(b = 0; b < bins; b++) if(chips[b] > 0){ ids.push(b); vals.push(chips[b]); }
+  if(!ids.length) return null;
+  var sum = 0, mx = 0;
+  for(i = 0; i < vals.length; i++){ sum += vals[i]; if(vals[i] > mx) mx = vals[i]; }
+  var mean = sum / vals.length;
+  var poc = 0;
+  for(i = 0; i < vals.length; i++) if(vals[i] > vals[poc]) poc = i;
   var w = [];
-  for(b = 0; b < bins; b++) w.push(chips[b] / mx);
-  return {lo: lo, hi: hi, step: step, bins: bins, w: w, free: free};
+  for(i = 0; i < vals.length; i++) w.push(mx > 0 ? vals[i] / mx : 0);
+  return {lo: lo, hi: hi, step: step, bins: bins, ids: ids, vals: vals,
+          mean: mean, poc: poc, w: w, free: fr, n: n};
 }
 
-/* 生成 markArea 配置: 把 40 个筹码桶插值细分成 160 条窄带 → 渲染出来是连续渐变,
-   而不是一格一格的色块。透明度随权重线性增长, 稀疏处几乎看不见。 */
-function klDensityMark(){
-  var d = null;
-  try{ d = klChips(); }catch(e){ d = null; }
-  if(!d || !kd || !kd.ohlc || !kd.ohlc.length) return null;
-  var cur = +kd.last_close;
-  if(!(cur > 0)) cur = +kd.ohlc[kd.ohlc.length - 1][1];
-  if(!(cur > 0)) return null;
-
-  /* ① 把 bins 个权重插值到 FINE 条(桶心之间线性插值, 两端各延半步) */
-  var nb = d.bins, nf = KL_DEN_FINE, w = d.w, fine = [], i, j;
-  for(i = 0; i < nf; i++){
-    var t = (i + 0.5) / nf * nb - 0.5;          /* 落在 [bins] 坐标里的位置 */
-    if(t < 0) t = 0;
-    if(t > nb - 1) t = nb - 1;
-    var i0 = Math.floor(t), i1 = i0 + 1;
-    if(i1 > nb - 1) i1 = nb - 1;
-    var fr = t - i0;
-    fine.push(w[i0] * (1 - fr) + w[i1] * fr);
-  }
-  /* ② 3 点平滑, 抹掉插值带来的折角 */
-  var sm = [];
-  for(i = 0; i < nf; i++){
-    var a = fine[Math.max(0, i - 1)], b = fine[i], c = fine[Math.min(nf - 1, i + 1)];
-    sm.push((a + b * 2 + c) / 4);
-  }
-
-  var out = [], step = (d.hi - d.lo) / nf;
-  for(i = 0; i < nf; i++){
-    var ww = sm[i];
-    if(ww < 0.012) continue;                    /* 太稀疏不画 */
-    var p0 = d.lo + step * i, p1 = p0 + step;
-    var mid = (p0 + p1) / 2;
-    var al = (KL_DEN_A0 + KL_DEN_A1 * Math.pow(ww, KL_DEN_GAMMA)).toFixed(4);
-    /* 色相按「离现价多远」连续过渡: 现价处=中性灰, 越往上越红(压力), 越往下越绿(支撑)。
-       这样上下两端是渐变而不是一刀切的两块颜色。 */
-    var _up = Math.max(d.hi - cur, 1e-6), _dn = Math.max(cur - d.lo, 1e-6);
-    var _t = (mid >= cur) ? Math.min(1, (mid - cur) / _up)
-                          : -Math.min(1, (cur - mid) / _dn);
-    var _r, _g, _b;
-    if(_t >= 0){ _r = 161 + (199 - 161) * _t; _g = 161 + (64 - 161) * _t; _b = 170 + (64 - 170) * _t; }
-    else{ var _u = -_t; _r = 161 + (34 - 161) * _u; _g = 161 + (197 - 161) * _u; _b = 170 + (94 - 170) * _u; }
-    var col = 'rgba(' + Math.round(_r) + ',' + Math.round(_g) + ',' + Math.round(_b) + ',' + al + ')';
-    out.push([{yAxis: p0, itemStyle: {color: col, borderWidth: 0}}, {yAxis: p1}]);
-  }
-  if(!out.length) return null;
-  return {silent: true, animation: false, itemStyle: {borderWidth: 0}, data: out};
+/* 取当前主图标的的自由流通股本(万股) */
+function klFreeOf(code){
+  try{
+    var c = (typeof bareCode === 'function') ? bareCode(code || '') : (code || '');
+    var f = MCAP_FREE[c];
+    if(f) return +f;
+  }catch(e){}
+  return 0;
 }
 
-/* v2.413: 首屏把按钮态跟 localStorage 对齐 + 对外导出 */
-try{
-  if(document.readyState !== 'loading') setTimeout(klDensitySyncBtn, 0);
-  else document.addEventListener('DOMContentLoaded', klDensitySyncBtn);
-}catch(e){}
-window.togDensity = togDensity;
-window.klChips = klChips;
-window.klDensityMark = klDensityMark;
+/* 当前主图筹码分布 */
+function klChips(){
+  if(!kd || !kd.ohlc) return null;
+  return klChipsCalc(kd.ohlc, kd.volume, klFreeOf(kd.code), KL_DEN_DAYS);
+}
+
+/* 价位: 桶中心价格 */
+function klBinMid(ch, idx){ return ch.lo + ch.step * (idx + 0.5); }
+
+/* 按 TSP 口径挑最多 3 个价位: POC(strong) + 高于均值按筹码降序 2 个(medium) */
+function klDensityPrices(ch){
+  if(!ch) return [];
+  var out = [], i;
+  var pm = klBinMid(ch, ch.ids[ch.poc]);
+  out.push({value: +pm.toFixed(2), label: '成交密集区(POC)', strong: true});
+  var cand = [];
+  for(i = 0; i < ch.vals.length; i++){
+    if(i === ch.poc) continue;
+    if(ch.vals[i] > ch.mean) cand.push({i: i, v: ch.vals[i]});
+  }
+  cand.sort(function(a, b){ return b.v - a.v; });
+  for(i = 0; i < cand.length && i < 2; i++){
+    var mid = klBinMid(ch, ch.ids[cand[i].i]);
+    out.push({value: +mid.toFixed(2), label: '成交密集区', strong: false});
+  }
+  return out;
+}
+
+/* 把价位列表转成 ECharts markLine 数据 (TSP 的虚线 + 右端标签)
+   span    = 筹码区间的总价格跨度 (hi-lo), 用来把价格差换算成像素
+   plotPx  = 主图绘图区高度 (px)
+   标签避让: 照 TSP ChartAnnotations.ts:164-171 —— 相距 < 12px 的标签只保留优先级高的
+   (POC 在前 ⇒ priority 高), 线照画、只是文字不重复叠在一起。 */
+function klDensityMarkData(prices, span, plotPx){
+  var out = [];
+  if(!prices || !prices.length) return out;
+  var plot = +(plotPx || 430);
+  var perPx = (span > 0) ? (span / plot) : 0;
+  var placed = [];
+  for(var i = 0; i < prices.length; i++){
+    var p = prices[i];
+    var col = p.strong ? KL_DEN_COLOR : (KL_DEN_COLOR + 'D9');
+    var showLbl = true;
+    if(perPx > 0){
+      for(var j = 0; j < placed.length; j++){
+        if(Math.abs(placed[j] - p.value) / perPx < 12){ showLbl = false; break; }
+      }
+    }
+    if(showLbl) placed.push(p.value);
+    out.push({
+      name: p.label,
+      yAxis: p.value,
+      symbol: 'none',
+      lineStyle: {color: col, width: 1, type: 'dashed', opacity: p.strong ? KL_DEN_OPACITY : 0.85},
+      label: {
+        show: showLbl, position: 'insideEndTop',
+        color: KL_DEN_LBL, fontSize: 9, fontWeight: p.strong ? '600' : '400',
+        formatter: p.label + ' ' + p.value.toFixed(2)
+      }
+    });
+  }
+  return out;
+}
+
+/* 主图用: 返回 markLine 数据 */
+function klDensityLines(){
+  var ch = null;
+  try{ ch = klChips(); }catch(e){ ch = null; }
+  if(!ch) return [];
+  return klDensityMarkData(klDensityPrices(ch), ch.hi - ch.lo, 430);
+}
+
+/* 窗口版日K用: 传入 /api/kline 的返回体 d */
+function stkDensityLines(d){
+  if(!d || !d.ohlc || !d.ohlc.length) return [];
+  var ch = null;
+  try{ ch = klChipsCalc(d.ohlc, d.volume, klFreeOf(d.code), KL_DEN_DAYS); }catch(e){ ch = null; }
+  if(!ch) return [];
+  return klDensityMarkData(klDensityPrices(ch), ch.hi - ch.lo, 400);
+}
 
 function togDensity(){
   klDensity = !klDensity;
   try{ localStorage.setItem(KL_DEN_LS, klDensity ? '1' : '0'); }catch(e){}
   klDensitySyncBtn();
-  if(typeof term === 'function'){
-    term(klDensity ? '成交密集区: 开 (上方红=压力 / 下方绿=支撑)' : '成交密集区: 关', 'ok');
-  }
-  if(ch && kd) drawChart();
+  if(kd && typeof drawChart === 'function') drawChart();
+  try{ term(klDensity ? '成交密集区 已开启 (橙色虚线=筹码密集价位)' : '成交密集区 已关闭', 'ok'); }catch(e){}
 }
+window.togDensity = togDensity;
+window.klChips = klChips;
+window.klChipsCalc = klChipsCalc;
+window.klDensityLines = klDensityLines;
+window.stkDensityLines = stkDensityLines;
+try{ if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', klDensitySyncBtn);
+     else klDensitySyncBtn(); }catch(e){}
 
 function togMA(p){
   visMA[p]=!visMA[p];
@@ -16941,6 +16987,7 @@ function stkPaintInfo(){
 window.stkPaintInfo=stkPaintInfo;
 
 function stkPaintHead(){
+  try{ stkDensitySyncBtn(); }catch(e){}
   var t=stkTag(stkSt.code);
   var bd=$('stk-tag');
   if(bd){
@@ -17110,6 +17157,29 @@ function stkLimitMarks(d){
   return items;
 }
 
+/* v2.414 (用户 m12706): 窗口版 K 线的成交密集区开关状态 (独立于主图, 各自记住) */
+var STK_DEN_LS = 'qt_stk_density';
+var stkDensityOn = false;
+try{ stkDensityOn = (localStorage.getItem(STK_DEN_LS) === '1'); }catch(e){}
+function stkDensitySyncBtn(){
+  var b = document.getElementById('stk-density');
+  if(!b) return;
+  b.style.borderColor = stkDensityOn ? 'var(--orange)' : '';
+  b.style.color = stkDensityOn ? 'var(--orange)' : '';
+  b.style.background = stkDensityOn ? 'rgba(240,144,48,.12)' : '';
+  b.title = (stkDensityOn ? '成交密集区 已开启' : '成交密集区(筹码分布)')
+    + ' — 橙色虚线=筹码最密的价位, 虚线越实=筹码越多; '
+    + (stkDensityOn ? '再点一次关闭' : '打开后在日K上显示');
+}
+function stkToggleDensity(){
+  stkDensityOn = !stkDensityOn;
+  try{ localStorage.setItem(STK_DEN_LS, stkDensityOn ? '1' : '0'); }catch(e){}
+  stkDensitySyncBtn();
+  if(stkSt.kdata) stkDrawDaily(stkSt.kdata);
+}
+window.stkToggleDensity = stkToggleDensity;
+window.stkDensitySyncBtn = stkDensitySyncBtn;
+
 function stkDrawDaily(d){
   var box=$('stk-kchart'); if(!box) return;
   var ch=stkFresh('stk-kchart'); if(!ch) return;
@@ -17139,6 +17209,13 @@ function stkDrawDaily(d){
   try{
     var _mk = stkLimitMarks(d);
     if(_mk.length && ser[0]) ser[0].markPoint = {symbol:'circle', symbolSize:1, silent:true, data:_mk};
+  }catch(e){}
+  /* v2.414 (用户 m12706): 窗口版日K 的成交密集区 —— 与主图同一套 TSP 口径(橙色虚线+价位标签) */
+  try{
+    if(stkDensityOn && ser[0]){
+      var _dl = stkDensityLines(d);
+      if(_dl && _dl.length) ser[0].markLine = {symbol:'none', data:_dl};
+    }
   }catch(e){}
   ch.setOption({
     animation:false, backgroundColor:'transparent',
@@ -20197,6 +20274,8 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
       <button id="stk-r-6" onclick="stkSetRange(6)" style="font-size:11px;padding:2px 9px;border-radius:3px;cursor:pointer;border:none;background:transparent">半年</button>
       <button id="stk-r-12" onclick="stkSetRange(12)" style="font-size:11px;padding:2px 9px;border-radius:3px;cursor:pointer;border:none;background:transparent">1年</button>
     </span>
+    <!-- v2.414 (用户 m12706): 窗口版日K 的成交密集区开关 (与主图同一个指标, 独立记忆) -->
+    <button id="stk-density" class="btn sm" onclick="stkToggleDensity()" style="font-size:11px;padding:0 6px" title="成交密集区(筹码分布) — 橙色虚线=筹码最密的价位, 虚线越实=筹码越多">▦</button>
     <button id="stk-big" class="btn sm" onclick="stkToggleBig()" style="font-size:11px;padding:0 7px" title="放大到全屏">⤢</button>
     <button class="btn sm" onclick="stkClose()" style="font-size:11px;padding:0 7px" title="关闭 (ESC 也可)">✕</button>
   </div>
