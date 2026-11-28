@@ -11989,7 +11989,7 @@ function klDensityMark(){
   return {silent: true, animation: false, itemStyle: {borderWidth: 0}, data: out};
 }
 
-/* v2.413b: 首屏把按钮态跟 localStorage 对齐 + 对外导出 */
+/* v2.413: 首屏把按钮态跟 localStorage 对齐 + 对外导出 */
 try{
   if(document.readyState !== 'loading') setTimeout(klDensitySyncBtn, 0);
   else document.addEventListener('DOMContentLoaded', klDensitySyncBtn);
