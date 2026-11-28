@@ -21112,7 +21112,8 @@ document.addEventListener('pointerdown', function(e){
    前端版式照抄 TSP frontend/src/pages/Regime.tsx 的「市场环境」tab。
    ══════════════════════════════════════════════════════════════════════════ */
 var REG = {open:false, page:'overview', rows:[], days:250, loading:false,
-           chartTrend:null, chartDonut:null, calAll:false, cov:null,
+           /* v2.415 (用户 m13001): 日历热力图默认展开全部月份, 想收起再点右上角「折叠月份」 */
+           chartTrend:null, chartDonut:null, calAll:true, cov:null,
            // v2.379: 星期效应模块专用 —— 固定要 1000 天, 与顶部区间按钮脱钩
            // v2.385 (用户 m03756): 「↻ 重算」会用最新算出的 rows 就地更新 wdRows(见 regWdMerge)
            wdRows:null, wdLoading:false, wdErr:''};
