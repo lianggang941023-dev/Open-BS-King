@@ -21702,6 +21702,11 @@ var IDXP_LS = 'qt_idxpair_v1';
 var IDXP_CG_LBL = '市场拥挤度';
 var IDXP_CG_LS = 'qt_idxcg_idx';
 var IDXP_CG_IDX = [['sh', '上证'], ['kc50', '科创50'], ['cyb', '创业板指']];
+/* v2.419 (用户 m14435): 乐咕原图顶部的预设周期按钮 —— 所有 / 5年 / 3年 / 2年 / 1年。
+   第三列是年数, 0 = 全部历史。只改 dataZoom 的起点比例, 不切数据。 */
+var IDXP_CG_RLS = 'qt_idxcg_rng';
+var IDXP_CG_RANGE = [['all', '所有', 0], ['5y', '5年', 5], ['3y', '3年', 3],
+                     ['2y', '2年', 2], ['1y', '1年', 1]];
 var IDX_HEAD = 0.96;          /* 指数线透明度: 比个股浅, 免得两条线糊成一团 */
 /* v2.367 (用户 m40047): 特色指标第 4 项 —— 单指标(不是比值对), 走 /api/idx_head。
    标签就是用户指定的短名, 一切显示都用这个常量, 别在多处硬编码字符串。 */
@@ -21709,8 +21714,9 @@ var IDXP_HEAD_LBL = '沪深300头部/全流通市值';
 var idxpSt = {pairs: [], cur: '', c1: null, c2: null, bound: false, loading: false,
               headStart: '', cgStart: ''};   /* v2.367 第 4 项 / v2.418 拥挤度的起始日 */
 /* v2.418: 拥挤度当前选中的指数线, 记住上次选择 */
-var idxpCgSt = {idx: 'sh'};
+var idxpCgSt = {idx: 'sh', rng: 'all'};
 try{ var _cgi = localStorage.getItem(IDXP_CG_LS); if(_cgi) idxpCgSt.idx = String(_cgi); }catch(e){}
+try{ var _cgq = localStorage.getItem(IDXP_CG_RLS); if(_cgq) idxpCgSt.rng = String(_cgq); }catch(e){}
 /* v2.369 (用户 m40973): 特色指标第 5 项 —— 股债利差(复刻 legulegu.com 同名指标)。
    左列标签统一前缀 '股债利差·', 这样能被 idxpEbCodeOf() 一眼认出来, 也不会和
    「创业板指/中证红利」这种比值对混在一起。 */
@@ -22219,7 +22225,15 @@ function idxpCgPaintTabs(){
   idxpTabSync();      /* 先让另外两套勾选条退场 */
   if(idxpSt.cur !== IDXP_CG_LBL){ box.style.display = 'none'; box.innerHTML = ''; return; }
   box.style.display = 'flex';
-  var h = '<span style="font-size:9px;color:var(--tx3);margin-right:2px">指数线</span>';
+  /* v2.419: 左边一组「周期」, 右边一组「指数线」, 中间一条竖线 */
+  var h = '<span style="font-size:9px;color:var(--tx3);margin-right:2px">周期</span>';
+  for(var r = 0; r < IDXP_CG_RANGE.length; r++){
+    var rk = IDXP_CG_RANGE[r][0], rn = IDXP_CG_RANGE[r][1], ry = IDXP_CG_RANGE[r][2];
+    h += idxpEbBtn(rn, idxpCgSt.rng === rk, false, "idxpCgRng('" + rk + "')",
+                   ry ? ('只看最近 ' + ry + ' 年的数据') : '全部历史 (2011 年起)');
+  }
+  h += '<span style="width:1px;height:11px;background:var(--c-line,rgba(255,255,255,0.10));margin:0 2px"></span>';
+  h += '<span style="font-size:9px;color:var(--tx3);margin-right:2px">指数线</span>';
   for(var i = 0; i < IDXP_CG_IDX.length; i++){
     var k = IDXP_CG_IDX[i][0], nm = IDXP_CG_IDX[i][1];
     h += idxpEbBtn(nm, idxpCgSt.idx === k, false, "idxpCgIdx('" + k + "')",
@@ -22228,6 +22242,32 @@ function idxpCgPaintTabs(){
   h += '<span style="width:1px;height:11px;background:var(--c-line,rgba(255,255,255,0.10));margin:0 2px"></span>';
   h += idxpEbBtn('同步', false, false, 'idxpCgSync()', '重拉乐咕 + 补本地自算 (约 5~40 秒, 只在收盘后才有新数据)');
   box.innerHTML = h;
+}
+
+/* v2.419: 预设周期 —— 只动 dataZoom 起点, 数据不切片(滑块仍能自由拖) */
+function idxpCgRng(k){
+  if(!k || k === idxpCgSt.rng) return;
+  idxpCgSt.rng = k;
+  try{ localStorage.setItem(IDXP_CG_RLS, k); }catch(e){}
+  idxpCgPaintTabs();
+  if(idxpSt.cgCache) idxpDrawCg(idxpSt.cgCache);
+}
+function idxpCgYears(){
+  var rr = IDXP_CG_RANGE;
+  for(var i = 0; i < rr.length; i++){ if(rr[i][0] === idxpCgSt.rng) return rr[i][2]; }
+  return 0;
+}
+/* 最近 N 年的起始比例(%) —— 日期都是 'YYYY-MM-DD', 直接按字符串比 */
+function idxpCgStartPct(d, years){
+  if(!years) return 0;
+  var ds = (d && d.dates) || [];
+  if(ds.length < 2) return 0;
+  var end = ds[ds.length - 1];
+  var cut = (parseInt(end.slice(0, 4), 10) - years) + end.slice(4);
+  for(var i = 0; i < ds.length; i++){
+    if(ds[i] >= cut) return Math.max(0, Math.min(100, i / ds.length * 100));
+  }
+  return 0;
 }
 
 function idxpCgIdx(k){
@@ -22253,21 +22293,45 @@ async function idxpCgSync(){
 }
 
 function idxpDrawCg(d){
-  var box1 = $('idxp-chart1'), box2 = $('idxp-chart2');
+  var box1 = $('idxp-chart1');
   if(!box1 || !d || !d.ok) return;
-  idxpSetTwoPane(false);      /* 拥挤度只画一张大图(乐咕原图也是单图) */
+  idxpSetTwoPane(false);      /* 单图: 主图 + 下方成交额柱, 分开两个 grid, 仍是一个 echarts 实例 */
   if(typeof readTheme === 'function'){ try{ readTheme(); }catch(e){} }
   var TH2 = (typeof TH === 'object' && TH) ? TH : {};
   var cGold = TH2.gold || '#f0c040';
   var cUp = TH2.up || '#f04050';
-  var cDn = TH2.dn || '#00e070';
+  var cCyan = TH2.cyan || '#4aa8c8';
   var cTx2 = TH2.tx2 || '#8a8a9a';
   var cSplit = TH2.split || 'rgba(255,255,255,0.06)';
+  var cWarn = '#d07830';       /* 50% 警戒线: 深浅两套主题都够醒目又不刺眼 */
 
   var dates = d.dates || [];
   var pct = d.pct || [];
+  var tot = d.tot || [];
   var cl = (d.closes && d.closes[idxpCgSt.idx]) || [];
   var iname = (d.idx_names && d.idx_names[idxpCgSt.idx]) || '指数';
+
+  var zStart = idxpCgStartPct(d, idxpCgYears());
+
+  /* 左轴范围: 按当前周期窗口算(窗口内才好看), 但一定把 50% 警戒线包进去 ——
+     否则最近 1 年拥挤度只有 43~47 时, 50% 那条线会跑到画布外面看不见。 */
+  var _from = Math.floor(pct.length * zStart / 100);
+  var _mn = 1e9, _mx = -1e9, _v;
+  for(var _i = _from; _i < pct.length; _i++){
+    _v = +pct[_i];
+    if(isFinite(_v)){ if(_v < _mn) _mn = _v; if(_v > _mx) _mx = _v; }
+  }
+  if(!(_mx > _mn)){ _mn = 30; _mx = 60; }
+  _mn = Math.min(_mn, 50); _mx = Math.max(_mx, 50);
+  var _pad = (_mx - _mn) * 0.06 || 1;
+  var yMin = Math.max(0, _mn - _pad), yMax = _mx + _pad;
+
+  /* 纵向排版按像素算: 主图撑满到柱状图上方, 中间不留大空档。
+     h = 画布高; 从下往上依次留 slider(14+8) / 日期轴(20) / 间距(12) / 柱状图(16%) */
+  var _h = box1.clientHeight || 850;
+  var _barH = Math.max(64, Math.round(_h * 0.16));
+  var _mainH = Math.max(120, _h - 26 - 12 - 20 - _barH - 34);
+  var _barTop = 26 + _mainH + 12;
 
   if(idxpSt.c1){ try{ idxpSt.c1.dispose(); }catch(e){} idxpSt.c1 = null; }
   box1.innerHTML = '';
@@ -22275,8 +22339,12 @@ function idxpDrawCg(d){
   idxpSt.c1.setOption({
     animation: false,
     backgroundColor: 'transparent',
-    grid: {left: 60, right: 56, top: 26, bottom: 50},
+    grid: [
+      {left: 60, right: 56, top: 26, height: _mainH},
+      {left: 60, right: 56, top: _barTop, height: _barH}
+    ],
     legend: {show: false},
+    axisPointer: {link: [{xAxisIndex: 'all'}]},
     tooltip: {
       trigger: 'axis',
       axisPointer: {type: 'cross', label: {backgroundColor: 'rgba(60,60,72,0.92)'}},
@@ -22289,43 +22357,73 @@ function idxpDrawCg(d){
         var s = dates[ix] + '<br/>'
               + '<span style="color:' + cGold + '">■</span> 市场拥挤度 '
               + (pct[ix] != null ? (+pct[ix]).toFixed(2) : '--') + '%';
+        if(tot[ix] != null){
+          s += '<br/><span style="color:' + cCyan + '">■</span> 全市场成交额 '
+             + Math.round(+tot[ix]).toLocaleString() + ' 亿';
+        }
         if(cl[ix] != null) s += '<br/><span style="color:' + cUp + '">■</span> ' + iname + ' '
                              + (+cl[ix]).toFixed(2);
         return s;
       }
     },
-    xAxis: {
-      type: 'category', data: dates, boundaryGap: false,
+    xAxis: [{
+      type: 'category', data: dates, boundaryGap: false, gridIndex: 0,
+      axisLine: {lineStyle: {color: cTx2}},
+      axisLabel: {show: false},
+      axisTick: {show: false}
+    }, {
+      type: 'category', data: dates, boundaryGap: true, gridIndex: 1,
       axisLine: {lineStyle: {color: cTx2}},
       axisLabel: {color: cTx2, fontSize: 9, hideOverlap: true},
       axisTick: {show: false}
-    },
+    }],
     yAxis: [{
-      type: 'value', scale: true, name: '拥挤度 %',
+      type: 'value', scale: true, name: '拥挤度 %', gridIndex: 0,
+      min: yMin, max: yMax,
       nameTextStyle: {color: cGold, fontSize: 9},
       axisLabel: {color: cGold, fontSize: 9, formatter: function(v){ return (+v).toFixed(0); }},
       splitLine: {lineStyle: {color: cSplit}}
     }, {
-      type: 'value', scale: true, name: iname, position: 'right',
+      type: 'value', scale: true, name: iname, position: 'right', gridIndex: 0,
       nameTextStyle: {color: cUp, fontSize: 9},
       axisLabel: {color: cUp, fontSize: 9, formatter: function(v){ return (+v).toFixed(0); }},
       splitLine: {show: false}
+    }, {
+      type: 'value', scale: true, name: '成交额(亿)', gridIndex: 1,
+      nameTextStyle: {color: cCyan, fontSize: 9},
+      axisLabel: {color: cCyan, fontSize: 8, formatter: function(v){
+        return (+v) >= 10000 ? ((+v) / 10000).toFixed(1) + '万' : (+v).toFixed(0);
+      }},
+      splitLine: {show: false}, splitNumber: 2
     }],
     dataZoom: [
-      {type: 'inside', start: 0, end: 100},
-      {type: 'slider', height: 14, bottom: 6, borderColor: 'rgba(255,255,255,0.08)',
+      {type: 'inside', xAxisIndex: [0, 1], start: zStart, end: 100},
+      {type: 'slider', xAxisIndex: [0, 1], height: 14, bottom: 8, start: zStart, end: 100,
+       borderColor: 'rgba(255,255,255,0.08)',
        backgroundColor: 'rgba(255,255,255,0.03)', fillerColor: 'rgba(240,192,64,0.10)',
        handleStyle: {color: 'rgba(240,192,64,0.55)'},
        textStyle: {color: cTx2, fontSize: 8}, dataBackground: {lineStyle: {opacity: 0.2}}}
     ],
     series: [{
-      name: '市场拥挤度', type: 'line', data: pct, yAxisIndex: 0, showSymbol: false,
+      name: '市场拥挤度', type: 'line', data: pct, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false,
       connectNulls: false, lineStyle: {width: 1.4, color: cGold}, itemStyle: {color: cGold},
-      areaStyle: {color: 'rgba(240,192,64,0.06)'}
+      areaStyle: {color: 'rgba(240,192,64,0.06)'},
+      /* 50% 警戒线(乐咕原图那条) */
+      markLine: {
+        silent: true, symbol: 'none', animation: false,
+        label: {show: true, position: 'insideEndTop', formatter: '50%',
+                color: cWarn, fontSize: 9},
+        lineStyle: {type: 'dashed', width: 1, color: cWarn, opacity: 0.8},
+        data: [{yAxis: 50}]
+      }
     }, {
-      name: iname, type: 'line', data: cl, yAxisIndex: 1, showSymbol: false,
+      name: iname, type: 'line', data: cl, xAxisIndex: 0, yAxisIndex: 1, showSymbol: false,
       connectNulls: false, lineStyle: {width: 1.0, color: cUp, opacity: 0.65},
       itemStyle: {color: cUp}
+    }, {
+      name: '全市场成交额', type: 'bar', data: tot, xAxisIndex: 1, yAxisIndex: 2,
+      barMaxWidth: 6, itemStyle: {color: cCyan, opacity: 0.55},
+      emphasis: {itemStyle: {opacity: 0.85}}
     }]
   }, true);
 

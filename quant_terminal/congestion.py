@@ -423,6 +423,10 @@ def view():
         return {'ok': False, 'error': '还没有拥挤度数据 —— 等收盘后自动补, 或点「同步」'}
     dates = [r['date'] for r in rows]
     pct = [r['pct'] for r in rows]
+    # v2.419 (用户 m14435): 乐咕原图主图下方还有「全市总成交额」柱状图,
+    # 数据本来就在存档里(tot 列), 直接带出去, 前端不用再算。
+    tot = [r.get('tot') for r in rows]
+    top5 = [r.get('top5') for r in rows]
     closes = _index_closes(dates)
     n_lg = len([r for r in rows if r.get('src') == 'LG'])
     n_local = len(rows) - n_lg
@@ -437,6 +441,8 @@ def view():
         'end': dates[-1],
         'dates': dates,
         'pct': pct,
+        'tot': tot,
+        'top5': top5,
         'closes': closes,
         'idx_names': {k: nm for k, nm, _f in IDX},
         'n_lg': n_lg,
