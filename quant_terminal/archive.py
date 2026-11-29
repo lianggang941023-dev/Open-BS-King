@@ -360,6 +360,8 @@ _WIN_NAMES = ('market_overview', 'ladder_up', 'ladder_down',
     'idx_pair', 'idx_list', 'idx_head', 'idx_eb',
     # v2.370 (用户 m41587): 市盈率走势图
     'pe_ratio',
+    # v2.418 (用户 m13989): 市场拥挤度
+    'congestion',
               # v2.324 (用户 m22862): 三条趋势线也各有存档（按均线档位分，3/4/5/6）
               'trend_sector_3', 'trend_sector_4', 'trend_sector_5', 'trend_sector_6',
               'trend_concept_3', 'trend_concept_4', 'trend_concept_5', 'trend_concept_6',

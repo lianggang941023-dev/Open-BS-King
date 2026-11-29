@@ -20,6 +20,101 @@
 ---
 
 ---
+# v2.418 — 2026-11-29 特色指标新增「市场拥挤度」（乐咕历史 + 本地自算接续）
+
+## 改的是什么
+
+「特色指标」页左列最上面新增一项 **「市场拥挤度」**，排在「创业板指/中证红利」等比值对之前。
+
+指标口径：**成交额最大的前 5% 个股的成交额合计 ÷ 全市场成交额 × 100%**。
+数据由后端 `quant_terminal/congestion.py` 负责，前端只做画图。
+
+顺带删掉了「市盈率走势图」里的两项：**红利指数(000015)** 与 **中证全指(000985)**（用户点名）。
+
+## 数据怎么来的（两段拼接）
+
+| 段 | 区间 | 来源 | 天数 |
+|---|---|---|---|
+| 历史段 | 2011-09-05 ~ 2026-09-10 | 乐咕乐股网 `legulegu.com/api/stockdata/ashares-congestion` | 3642 |
+| 接续段 | 2026-09-11 起 | 本地 `kline_data/daily/*.csv` 自算 | 50（截至 2026-11-27）|
+
+合计 **3692 个交易日**。
+
+- **乐咕那段的取法**：`GET https://legulegu.com/api/stockdata/ashares-congestion?token=<md5(今天)>`，
+  但**必须先 GET 一次页面拿 cookie**（`acw_tc` / `LAAA` / `JSESSIONID`），否则 401。
+  这和 `equity_bond.py` 用的是同一套机制（`http.cookiejar.CookieJar()` + `ProxyHandler({})` 直连，
+  绕开系统代理）。乐咕从 2026-09-11 起把值藏成 `null`（要 VIP），所以只能取到 2026-09-10。
+- **接缝精度**：接缝那天乐咕 44.33% / 本地 44.20%，只差 **0.13 个百分点**，没有台阶。
+  最近 250 个交易日两边的平均绝对差 **0.19 个百分点**。
+- **取整口径**：每天取 `int(round(只数 × 0.05))` 只。对比过 floor / round / ceil 三种，
+  在最近 250 天 round 的 MAE 最小（0.1864），bias 也最小（+0.028），所以用 round。
+- **成交额换算**：`volume` 单位是**手** ⇒ `volume × 100 × close / 1e8`（亿元）。
+
+## 怎么改的
+
+### 后端 `quant_terminal/congestion.py`（新增，约 430 行）
+
+- 存档 `<kline_data>/congestion/congestion.csv`（表头 `date,pct,top5,tot,src`，纯 LF）
+- `fetch_legulegu()` 失败**绝不覆盖存档**（返回 None，`refresh()` 沿用旧数据）
+- `_compute_local_since(cutoff)` 只算接缝之后的日期，只读 CSV 尾部 128KB（不用全量解析 800 万行）
+- `snapshot_today()` 盘中（<15:31）与周末自动跳过 —— 本地 K 线 15:31 才写完当天那根，
+  早算会拿到半天数据
+- `view()` 纯本地读、零网络；`_index_closes()` 把三条指数线按日期对齐（科创50 2020 年前为 `None`）
+
+### 每交易日收盘后自动增量
+
+`server.py` 的 `run_sector_refresh_auto(eod=True)`（15:35 那轮）里加了一段：
+`_cgm.refresh()` → 结果单独放 `out['congestion']`。**整段包 try**，失败绝不影响板块刷新。
+
+### 接口
+
+`GET /api/congestion` —— `mode=view`（默认）/ `meta` / `sync`。
+`sync` 当场重拉乐咕 + 补本地（约 35~40 秒），成功后写 `/api/snapshot?name=congestion` 存档
+（`archive.py` 的 `_WIN_NAMES` 白名单里加了 `'congestion'`）。
+
+### 前端
+
+- 左列新项视觉模板与其它项完全一致（选中金底 + 左金条 + 下面一行小字「从 2011-09-05」）
+- 标题右侧多一排 **「指数线 上证 / 科创50 / 创业板指」** 三颗胶囊 + 一颗「同步」按钮。
+  乐咕原图只有上证一条，这里三条可切，选择记在 `localStorage: qt_idxcg_idx`
+- 单图双轴：左轴拥挤度 %（金线 + 极淡金色面积），右轴指数收盘（红线，opacity 0.65）
+- 切主题会重画（canvas 吃不到 CSS 变量，必须按新 `TH` 重画一遍）
+
+## 实测
+
+| 项 | 结果 |
+|---|---|
+| 接口 `/api/congestion` | `ok=True n=3692 2011-09-05 ~ 2026-11-27`，`n_lg=3642 n_local=50` |
+| 接缝 | `2026-09-10 44.33%` → `2026-09-11 45.97%` |
+| 三条指数线 | 上证 2478.74(2011-09-05) / 科创50 `None`(2020前) / 创业板指 883.87，2026-11-27 分别 3606.49 / 1346.25 / 2443.96 |
+| 指数线切换 | `sh` → `kc50` → `cyb`，右轴名与 series 名同步变，localStorage 记住 `kc50` |
+| 切走后切回 | 仍回到 `kc50`，tab 正确显示/隐藏 |
+| `/api/congestion?mode=sync` | `ok=True n=3692 added=0 secs=36.2`（乐咕 760KB 整份重拉）|
+| 存档 | `/api/snapshot?name=congestion` → `n=3692 2011-09-05 ~ 2026-11-27` |
+| 左列顺序 | 市场拥挤度 → **从 2011-09-05** → 分隔线 → 创业板指/中证红利 → 科创综指/中证红利 → 科创50/中证红利 → 沪深300头部 → 股债利差×3 → 市盈率×9 |
+| 市盈率项数 | 11 → **9**（000015 红利指数 / 000985 中证全指 已消失）|
+| JS 语法 | `script blocks = 24 / failed = 0` |
+
+## 改动文件
+
+| 文件 | 变化 |
+|---|---|
+| `quant_terminal/congestion.py` | 新增（17,209 B）|
+| `quant_terminal/server.py` | +2444 字符（import / GET 路由 / eod 钩子）|
+| `quant_terminal/archive.py` | +50 字符（`_WIN_NAMES` 加 `congestion`）|
+| `quant_terminal/terminal.html` | +8,935 字符（左列项 / 三颗胶囊 / 画图 / 主题重画 / 删市盈率两项）|
+| `VERSION` | `v2.417` → `v2.418` |
+
+## 注意
+
+- 乐咕的历史段是**一次抓完存本地**的。上游哪天改口径不会自动跟，只有 `refresh()` 每次重拉才发现。
+- 本地那段只能在**有本地 K 线之后**才算得出来（2020-01-02 起）。要更早的历史只能靠乐咕。
+- 乐咕从 2026-09-11 起是 VIP 隐藏区，`fetch_legulegu()` 拿到的 `congestionPercent` 是 `None`，
+  代码会跳过这些行，**不会把空值写进存档**。
+- 抓取全程 `ProxyHandler({})` 直连 —— 用户的 SSR 系统代理常挂，走代理会 121 秒超时。
+
+---
+
 # v2.417 — 2026-11-29 板块实时新增「成分股重建」（同花顺 fuyao 接口重建三张映射表）
 
 ## 改的是什么

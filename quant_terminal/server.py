@@ -114,6 +114,7 @@ from quant_terminal import idx_store as _ids
 from quant_terminal import equity_bond as _eb   # v2.369 股债利差
 from quant_terminal import etf_src as _etf      # v2.367: 5 只沪深300ETF + 头部占比指标
 from quant_terminal import pe_ratio as _pr      # v2.370 市盈率走势图（复刻乐咕 hs300-ttm-lyr）
+from quant_terminal import congestion as _cg    # v2.418 市场拥挤度（乐咕历史 + 本地自算接续）
 # v2.360 (2026-11-21 用户 m38439): 指数登记表 —— 全仓唯一一份。
 #   原先 INDEX_CODES / INDEX_NAMES 各写死七码, 用户要求「顶栏两格可右键换指数」后
 #   候选指数(同花顺全A/中证1000/中证全指/上证50)必须也能走指数通路, 否则点进去
@@ -1651,6 +1652,21 @@ def run_sector_refresh_auto(eod=False, log=print):
         out['sector_kline'] = _sk_res
     except Exception as e:
         out['sector_kline'] = {'ok': False, 'error': f'{type(e).__name__}: {str(e)[:150]}'}
+
+    # v2.418 (用户 m13989): 市场拥挤度 —— 每交易日收盘后增量补到存档
+    #   · 必须在 15:35 那轮(eod=True) —— 本地 K 线 15:31 才写完当天那根, 早算会拿到半天数据
+    #   · 乐咕整份重拉(760KB, 约 3~4 秒) + 本地只补接缝之后的日期
+    #   · 失败**绝不影响**板块刷新: 整段包 try, 结果单独放 out['congestion']
+    try:
+        from quant_terminal import congestion as _cgm
+        _cr = _cgm.refresh() if eod else None
+        if _cr is not None:
+            out['congestion'] = {'ok': bool(_cr.get('ok')), 'n': _cr.get('n'),
+                                 'lg_last': _cr.get('lg_last'),
+                                 'local_last': _cr.get('local_last'),
+                                 'added': _cr.get('added'), 'took': _cr.get('secs')}
+    except Exception as e:
+        out['congestion'] = {'ok': False, 'error': f'{type(e).__name__}: {str(e)[:150]}'}
 
     # 成分股有变动 ⇒ 官方很可能重算过板块指数历史 ⇒ 后台全量重拉覆盖（不阻塞本次刷新）
     try:
@@ -7474,6 +7490,44 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 except Exception:
                     pass
                 self._json(_hd)
+
+            elif path == '/api/congestion':
+                """v2.418 (用户 m13989): 特色指标「市场拥挤度」。
+
+                定义: 成交额最大的前 5% 个股的成交额合计 ÷ 全市场成交额 × 100
+                数据: 乐咕(2011-09-05 ~ 2026-09-10, VIP 之前的免费段) + 本地自算接续
+                      本地只能回溯到 2020-01-02, 只用来接乐咕尾部
+                参数: mode=view(默认) / meta / sync
+                      sync = 当场重拉乐咕 + 补本地(约 35~40 秒), 归档
+                """
+                _mode = str(qs.get('mode', '') or '').strip().lower()
+                try:
+                    if _mode == 'sync':
+                        _cd = _cg.refresh()
+                        if _cd.get('ok'):
+                            try:
+                                _cv = _cg.view()
+                                if _cv.get('ok'):
+                                    _arc.save_window('congestion', _cv)
+                            except Exception:
+                                pass
+                        self._json(_cd)
+                        return
+                    if _mode == 'meta':
+                        _cm = _cg.meta()
+                        self._json(_cm)
+                        return
+                    _cv = _cg.view()
+                except Exception as _e:
+                    _swlog('congestion', _e)
+                    self._json({'ok': False, 'error': '%s: %s' % (type(_e).__name__, str(_e)[:160])})
+                    return
+                if _cv.get('ok'):
+                    try:
+                        _arc.save_window('congestion', _cv)
+                    except Exception:
+                        pass
+                self._json(_cv)
 
             elif path == '/api/board_rebuild/progress':
                 """v2.417: 成分股重建进度 (前端 1.5 秒轮一次)。running 时把 details 摘掉, 省带宽。"""

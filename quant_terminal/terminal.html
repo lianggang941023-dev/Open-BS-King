@@ -14445,6 +14445,9 @@ function themeRepaint(){
   if(chartMode==='m5'&&m5Data&&m5Data.bars)drawM5Chart();
   else if(chartMode==='minute'&&minuteData)drawMinuteChart();
   else if(kd){_klPendingML=false;drawChart()}
+  /* v2.418: 特色指标「市场拥挤度」是自己画的 canvas, canvas 吃不到 CSS 变量 ⇒
+     切主题必须按新 TH 重画一遍, 否则金/红线停在旧色上(其它 idxpair 图同病, 不在本次范围) */
+  try{ if(typeof idxpSt==='object' && idxpSt.cgCache && idxpSt.cur===IDXP_CG_LBL) idxpDrawCg(idxpSt.cgCache); }catch(e){}
   //   ↑ ⚠ fallback 那条不能省: 上面两个数据没到时 drawM5Chart/drawMinuteChart 会**静默 return**,
   //     画布就停在旧色了。而 _klPendingML 必须先清 —— 否则 drawChart 把峰线/止损线扣下,
   //     补画它的定时器又刚被 klOvDrop 清掉 → 峰线永久消失 (要等下次切股才回来)。
@@ -20446,6 +20449,7 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
         <span id="idxp-sub" style="font-size:10px;color:var(--tx2)"></span>
         <span id="idxp-eb-tabs" style="display:none;align-items:center;gap:4px;margin-left:8px"></span>
         <span id="idxp-pe-tabs" style="display:none;align-items:center;gap:3px;margin-left:8px;flex-wrap:wrap"></span>
+        <span id="idxp-cg-tabs" style="display:none;align-items:center;gap:4px;margin-left:8px"></span>  <!-- v2.418 市场拥挤度: 指数线三选一 -->
         <span style="flex:1"></span>
         <span id="idxp-msg" style="font-size:10px;color:var(--tx2)"></span>
       </div>
@@ -21691,12 +21695,22 @@ window.macroBenchToggle = macroBenchToggle;
      所以「科创综指/中证红利」自然从 2019-12-31 起(科创综指上市日), 不是 2005。
    ══════════════════════════════════════════════════════════════════════════════ */
 var IDXP_LS = 'qt_idxpair_v1';
+/* v2.418 (用户 m13989): 特色指标第 7 项 ——「市场拥挤度」。
+   指标 = 成交额最大的前 5% 个股的成交额合计 ÷ 全市场成交额 × 100。
+   历史来自乐咕(2011-09-05 ~ VIP 之前的 2026-09-10), 之后用本地 K 线自算接续。
+   指数线三选一(乐咕原图只有上证), 记忆键单独一个, 不吃比值对那份。 */
+var IDXP_CG_LBL = '市场拥挤度';
+var IDXP_CG_LS = 'qt_idxcg_idx';
+var IDXP_CG_IDX = [['sh', '上证'], ['kc50', '科创50'], ['cyb', '创业板指']];
 var IDX_HEAD = 0.96;          /* 指数线透明度: 比个股浅, 免得两条线糊成一团 */
 /* v2.367 (用户 m40047): 特色指标第 4 项 —— 单指标(不是比值对), 走 /api/idx_head。
    标签就是用户指定的短名, 一切显示都用这个常量, 别在多处硬编码字符串。 */
 var IDXP_HEAD_LBL = '沪深300头部/全流通市值';
 var idxpSt = {pairs: [], cur: '', c1: null, c2: null, bound: false, loading: false,
-              headStart: ''};   /* v2.367: 第 4 项的起始日, 供左列小字用 */
+              headStart: '', cgStart: ''};   /* v2.367 第 4 项 / v2.418 拥挤度的起始日 */
+/* v2.418: 拥挤度当前选中的指数线, 记住上次选择 */
+var idxpCgSt = {idx: 'sh'};
+try{ var _cgi = localStorage.getItem(IDXP_CG_LS); if(_cgi) idxpCgSt.idx = String(_cgi); }catch(e){}
 /* v2.369 (用户 m40973): 特色指标第 5 项 —— 股债利差(复刻 legulegu.com 同名指标)。
    左列标签统一前缀 '股债利差·', 这样能被 idxpEbCodeOf() 一眼认出来, 也不会和
    「创业板指/中证红利」这种比值对混在一起。 */
@@ -21740,9 +21754,7 @@ var IDXP_PE = [
   {code: '399001', name: '\u6df1\u8bc1\u6210\u6307'},
   {code: '399006', name: '\u521b\u4e1a\u677f\u6307'},
   {code: '000688', name: '\u79d1\u521b50'},
-  {code: '000015', name: '\u7ea2\u5229\u6307\u6570'},
   {code: '000922', name: '\u4e2d\u8bc1\u7ea2\u5229'},
-  {code: '000985', name: '\u4e2d\u8bc1\u5168\u6307'}
 ];
 var IDXP_PE_LBL = {
   ttmPe: '\u7b49\u6743\u6eda\u52a8\u5e02\u76c8\u7387',
@@ -21847,6 +21859,24 @@ function idxpPaintList(){
   var ps = idxpSt.pairs || [];
   if(!ps.length){ box.innerHTML = '<div style="font-size:10px;color:var(--tx3)">加载中…</div>'; return; }
   var h = '';
+  /* v2.418 (用户 m13989): 第 7 段「市场拥挤度」—— 用户要求放在最上面,
+     也就是「创业板指/中证红利」这些比值对之前。视觉模板与下面各项完全一致。 */
+  {
+    var onc = (idxpSt.cur === IDXP_CG_LBL);
+    h += '<div onclick="idxPairPick(\'' + IDXP_CG_LBL + '\')" '
+      +  'style="padding:5px 7px;border-radius:3px;cursor:' + (onc ? 'default' : 'pointer') + ';'
+      +  'border-left:2px solid ' + (onc ? 'var(--gold)' : 'transparent') + ';'
+      +  'background:' + (onc ? 'rgba(240,192,64,0.12)' : 'transparent') + ';'
+      +  'color:' + (onc ? 'var(--gold)' : 'var(--tx1)') + ';font-size:11px;white-space:nowrap;'
+      +  'overflow:hidden;text-overflow:ellipsis" '
+      +  'title="' + IDXP_CG_LBL + ' —— 成交额最大的前 5% 个股占全市场成交额的比例; 指数线可选 上证/科创50/创业板指"'
+      +  (onc ? '' : ' onmouseover="this.style.background=\'rgba(255,255,255,0.05)\'"'
+                + ' onmouseout="this.style.background=\'transparent\'"') + '>'
+      +  IDXP_CG_LBL + '</div>';
+    h += '<div style="font-size:9px;color:var(--tx3);padding:0 0 4px 9px;white-space:nowrap">'
+      +  (idxpSt.cgStart ? ('从 ' + idxpSt.cgStart) : '点击加载') + '</div>';
+    h += '<div style="height:1px;background:var(--c-line,rgba(255,255,255,0.08));margin:4px 2px 4px"></div>';
+  }
   for(var i = 0; i < ps.length; i++){
     var p = ps[i], on = (p.label === idxpSt.cur);
     /* 选中: 金底 + 左侧 2px 金条; 未选: 透明底, 悬停换色(var(--c-hov-2) 语义面料变量) */
@@ -22168,6 +22198,181 @@ function idxpDrawHead(d){
   idxpBindResize();
 }
 
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   v2.418 (2026-11-29 用户 m13989): 特色指标第 7 项 ——「市场拥挤度」
+
+   乐咕那个页面是把「前 5% 个股成交额占比」和上证指数画在一张双轴图上。
+   用户要求：① 历史要跟乐咕一样远(2011 起) ② 乐咕隐藏的最近一段用本地数据算出来接上
+             ③ 每个交易日收盘后自动增量补 ④ 指数线除了上证还要能选科创50 / 创业板指
+
+   数据由后端 congestion.py 负责(乐咕 2011-09-05~2026-09-10 + 本地 2020 起自算接续)。
+   前端只做两件事：画图 + 记住选了哪条指数线。
+   ══════════════════════════════════════════════════════════════════════════════ */
+
+function idxpCgSave(k){
+  try{ localStorage.setItem(IDXP_CG_LS, String(k || 'sh')); }catch(e){}
+}
+
+function idxpCgPaintTabs(){
+  var box = $('idxp-cg-tabs'); if(!box) return;
+  idxpTabSync();      /* 先让另外两套勾选条退场 */
+  if(idxpSt.cur !== IDXP_CG_LBL){ box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.style.display = 'flex';
+  var h = '<span style="font-size:9px;color:var(--tx3);margin-right:2px">指数线</span>';
+  for(var i = 0; i < IDXP_CG_IDX.length; i++){
+    var k = IDXP_CG_IDX[i][0], nm = IDXP_CG_IDX[i][1];
+    h += idxpEbBtn(nm, idxpCgSt.idx === k, false, "idxpCgIdx('" + k + "')",
+                   '叠加 ' + nm + ' 收盘价(右轴)');
+  }
+  h += '<span style="width:1px;height:11px;background:var(--c-line,rgba(255,255,255,0.10));margin:0 2px"></span>';
+  h += idxpEbBtn('同步', false, false, 'idxpCgSync()', '重拉乐咕 + 补本地自算 (约 5~40 秒, 只在收盘后才有新数据)');
+  box.innerHTML = h;
+}
+
+function idxpCgIdx(k){
+  if(!k || k === idxpCgSt.idx) return;
+  idxpCgSt.idx = k;
+  idxpCgSave(k);
+  idxpCgPaintTabs();
+  if(idxpSt.cgCache) idxpDrawCg(idxpSt.cgCache);   /* 已拉过就本地重画, 不重复请求 */
+  else idxPairLoadCg();
+}
+
+async function idxpCgSync(){
+  idxpMsg('同步中…(重拉乐咕 + 补本地自算)');
+  try{
+    var r = await api('/api/congestion?mode=sync');
+    if(!r || !r.ok){ idxpMsg('同步失败: ' + ((r && r.error) || '未知'), 'err'); return; }
+    idxpMsg('同步完成 · 共 ' + r.n + ' 天 · 本地到 ' + (r.local_last || '--'), 'ok');
+  }catch(e){
+    idxpMsg('同步失败: ' + (e && e.message), 'err');
+    return;
+  }
+  idxPairLoadCg();
+}
+
+function idxpDrawCg(d){
+  var box1 = $('idxp-chart1'), box2 = $('idxp-chart2');
+  if(!box1 || !d || !d.ok) return;
+  idxpSetTwoPane(false);      /* 拥挤度只画一张大图(乐咕原图也是单图) */
+  if(typeof readTheme === 'function'){ try{ readTheme(); }catch(e){} }
+  var TH2 = (typeof TH === 'object' && TH) ? TH : {};
+  var cGold = TH2.gold || '#f0c040';
+  var cUp = TH2.up || '#f04050';
+  var cDn = TH2.dn || '#00e070';
+  var cTx2 = TH2.tx2 || '#8a8a9a';
+  var cSplit = TH2.split || 'rgba(255,255,255,0.06)';
+
+  var dates = d.dates || [];
+  var pct = d.pct || [];
+  var cl = (d.closes && d.closes[idxpCgSt.idx]) || [];
+  var iname = (d.idx_names && d.idx_names[idxpCgSt.idx]) || '指数';
+
+  if(idxpSt.c1){ try{ idxpSt.c1.dispose(); }catch(e){} idxpSt.c1 = null; }
+  box1.innerHTML = '';
+  idxpSt.c1 = echarts.init(box1);
+  idxpSt.c1.setOption({
+    animation: false,
+    backgroundColor: 'transparent',
+    grid: {left: 60, right: 56, top: 26, bottom: 50},
+    legend: {show: false},
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: {type: 'cross', label: {backgroundColor: 'rgba(60,60,72,0.92)'}},
+      backgroundColor: 'rgba(24,24,30,0.94)',
+      borderColor: 'rgba(255,255,255,0.14)',
+      textStyle: {color: '#e0e0f0', fontSize: 10},
+      formatter: function(ps){
+        if(!ps || !ps.length) return '';
+        var ix = ps[0].dataIndex;
+        var s = dates[ix] + '<br/>'
+              + '<span style="color:' + cGold + '">■</span> 市场拥挤度 '
+              + (pct[ix] != null ? (+pct[ix]).toFixed(2) : '--') + '%';
+        if(cl[ix] != null) s += '<br/><span style="color:' + cUp + '">■</span> ' + iname + ' '
+                             + (+cl[ix]).toFixed(2);
+        return s;
+      }
+    },
+    xAxis: {
+      type: 'category', data: dates, boundaryGap: false,
+      axisLine: {lineStyle: {color: cTx2}},
+      axisLabel: {color: cTx2, fontSize: 9, hideOverlap: true},
+      axisTick: {show: false}
+    },
+    yAxis: [{
+      type: 'value', scale: true, name: '拥挤度 %',
+      nameTextStyle: {color: cGold, fontSize: 9},
+      axisLabel: {color: cGold, fontSize: 9, formatter: function(v){ return (+v).toFixed(0); }},
+      splitLine: {lineStyle: {color: cSplit}}
+    }, {
+      type: 'value', scale: true, name: iname, position: 'right',
+      nameTextStyle: {color: cUp, fontSize: 9},
+      axisLabel: {color: cUp, fontSize: 9, formatter: function(v){ return (+v).toFixed(0); }},
+      splitLine: {show: false}
+    }],
+    dataZoom: [
+      {type: 'inside', start: 0, end: 100},
+      {type: 'slider', height: 14, bottom: 6, borderColor: 'rgba(255,255,255,0.08)',
+       backgroundColor: 'rgba(255,255,255,0.03)', fillerColor: 'rgba(240,192,64,0.10)',
+       handleStyle: {color: 'rgba(240,192,64,0.55)'},
+       textStyle: {color: cTx2, fontSize: 8}, dataBackground: {lineStyle: {opacity: 0.2}}}
+    ],
+    series: [{
+      name: '市场拥挤度', type: 'line', data: pct, yAxisIndex: 0, showSymbol: false,
+      connectNulls: false, lineStyle: {width: 1.4, color: cGold}, itemStyle: {color: cGold},
+      areaStyle: {color: 'rgba(240,192,64,0.06)'}
+    }, {
+      name: iname, type: 'line', data: cl, yAxisIndex: 1, showSymbol: false,
+      connectNulls: false, lineStyle: {width: 1.0, color: cUp, opacity: 0.65},
+      itemStyle: {color: cUp}
+    }]
+  }, true);
+
+  try{ idxpSt.c1.resize(); }catch(e){}
+  idxpBindResize();
+}
+
+async function idxPairLoadCg(){
+  if(!idxpSt.c1) idxpMsg('加载中…');
+  var d = await api('/api/congestion');
+  if(d && d._err){ idxpMsg('取数失败: ' + d._err, 'err'); return; }
+  if(!d || !d.ok){ idxpMsg((d && d.error) || '取数失败', 'err'); return; }
+  idxpSt.cgCache = d;
+  var t1 = $('idxp-title'), t2 = $('idxp-sub');
+  if(t1) t1.textContent = IDXP_CG_LBL;
+  if(t2){
+    t2.textContent = d.n + ' 个交易日 · ' + d.start + ' ~ ' + d.end;
+    t2.title = '乐咕原始数据 ' + d.n_lg + ' 天(到 ' + (d.lg_last || '--') + '), '
+             + '之后 ' + d.n_local + ' 天由本地 K 线自算接续。'
+             + '口径: 成交额最大的前 5% 个股的成交额合计 ÷ 全市场成交额。';
+  }
+  idxpSt.cgStart = d.start || '';
+  idxpCgPaintTabs();
+  idxpPaintList();
+  idxpMsg('');
+  idxpDrawCg(d);
+}
+
+async function idxCgArchiveFirst(){
+  try{
+    var s = await api('/api/snapshot?name=congestion');
+    if(!s || !s.ok || !s.payload) return false;
+    var p = s.payload;
+    if(!p.ok || !(p.dates && p.dates.length)) return false;
+    var t1 = $('idxp-title'), t2 = $('idxp-sub');
+    if(t1) t1.textContent = IDXP_CG_LBL;
+    if(t2) t2.textContent = p.n + ' 个交易日 · ' + p.start + ' ~ ' + p.end;
+    idxpSt.cgStart = p.start || '';
+    idxpSt.cgCache = p;
+    idxpCgPaintTabs();
+    idxpPaintList();
+    idxpDrawCg(p);
+    idxpMsg('存档 ' + String(s.saved_at || '').slice(5, 16) + ' · 正在拉最新…');
+    return true;
+  }catch(e){ return false; }
+}
+
 async function idxPairLoadHead(){
   /* v2.368: 存档已经画上去时不要用笼统的「加载中…」盖掉「存档 01:41 · 正在拉最新…」 */
   if(!idxpSt.c1) idxpMsg('加载中…');
@@ -22242,6 +22447,7 @@ async function idxPairLoadMeta(){
   for(var i = 0; i < (idxpSt.pairs || []).length; i++){
     if(idxpSt.pairs[i].label === saved){ has = true; break; }
   }
+  if(saved === IDXP_CG_LBL) has = true;            /* v2.418: 拥挤度也能被记住 */
   if(saved === IDXP_HEAD_LBL) has = true;          /* v2.367: 第 4 项也能被记住 */
   if(idxpEbCodeOf(saved)) has = true;             /* v2.369: 股债利差三项也能被记住 */
   if(idxpPeCodeOf(saved)) has = true;             /* v2.370: 市盈率 11 项也能被记住 */
@@ -22257,6 +22463,7 @@ async function idxPairLoadMeta(){
    只要 40ms), 但这里原来一次都没读过 —— 直接打 /api/idx_head, 冷启要现算十几秒。
    现在与「市场总览/连板梯队/龙虎榜/行业板块」同一套范式: 先画存档, 再拉真数据覆盖。 */
 async function idxPairArchiveFirst(){
+  if(idxpSt.cur === IDXP_CG_LBL) return await idxCgArchiveFirst();  /* v2.418 */
   if(idxpEbCodeOf(idxpSt.cur)) return await idxpEbArchiveFirst();   /* v2.369 */
   if(idxpPeCodeOf(idxpSt.cur)) return await idxpPeArchiveFirst();   /* v2.370 */
   var nm = (idxpSt.cur === IDXP_HEAD_LBL) ? 'idx_head' : 'idx_pair';
@@ -22297,14 +22504,16 @@ async function idxPairEnter(){
   if(!idxpSt.pairs.length){
     var k = await idxPairLoadMeta();
     if(!idxpSt.c1){ await idxPairArchiveFirst(); }
-    if(k === IDXP_HEAD_LBL) idxPairLoadHead();
+    if(k === IDXP_CG_LBL){ idxpCgPaintTabs(); idxPairLoadCg(); }
+    else if(k === IDXP_HEAD_LBL) idxPairLoadHead();
     else if(idxpEbCodeOf(k)) idxPairLoadEb();
     else if(idxpPeCodeOf(k)){ idxpPeSt.code = idxpPeCodeOf(k); idxpPePaintTabs(); idxPairLoadPe(); }
     else if(k) idxPairLoad(k);
   }else if(!idxpSt.c1){
     idxpPaintList();
     await idxPairArchiveFirst();
-    if(idxpSt.cur === IDXP_HEAD_LBL) idxPairLoadHead();
+    if(idxpSt.cur === IDXP_CG_LBL){ idxpCgPaintTabs(); idxPairLoadCg(); }
+    else if(idxpSt.cur === IDXP_HEAD_LBL) idxPairLoadHead();
     else if(idxpEbCodeOf(idxpSt.cur)) idxPairLoadEb();
     else if(idxpPeCodeOf(idxpSt.cur)){ idxpPeSt.code = idxpPeCodeOf(idxpSt.cur); idxpPePaintTabs(); idxPairLoadPe(); }
     else if(idxpSt.cur) idxPairLoad(idxpSt.cur);
@@ -22321,9 +22530,10 @@ async function idxPairEnter(){
    两组并排。这里统一按 idxpSt.cur 决定「谁该显示」，其余一律藏掉 + 清空 innerHTML。 */
 function idxpTabSync(){
   var keep = '';
-  if(typeof idxpEbCodeOf === 'function' && idxpEbCodeOf(idxpSt.cur)) keep = 'idxp-eb-tabs';
+  if(idxpSt.cur === IDXP_CG_LBL) keep = 'idxp-cg-tabs';          /* v2.418 */
+  else if(typeof idxpEbCodeOf === 'function' && idxpEbCodeOf(idxpSt.cur)) keep = 'idxp-eb-tabs';
   else if(typeof idxpPeCodeOf === 'function' && idxpPeCodeOf(idxpSt.cur)) keep = 'idxp-pe-tabs';
-  var ids = ['idxp-eb-tabs', 'idxp-pe-tabs'];
+  var ids = ['idxp-eb-tabs', 'idxp-pe-tabs', 'idxp-cg-tabs'];
   for(var i = 0; i < ids.length; i++){
     if(ids[i] === keep) continue;
     var x = $(ids[i]);
@@ -22562,6 +22772,7 @@ function idxPairPick(label){
   idxpSt.cur = label;
   idxpSave(label);
   idxpPaintList();
+  if(label === IDXP_CG_LBL){ idxpCgPaintTabs(); idxPairLoadCg(); return; }  /* v2.418 */
   if(label === IDXP_HEAD_LBL){ idxPairLoadHead(); return; }   /* v2.367: 第 4 项走自己的接口 */
   if(idxpEbCodeOf(label)){
     idxpEbFitFormula(idxpEbCodeOf(label));      /* v2.369b: 先收敛公式, 别发出不支持的请求 */
@@ -22583,6 +22794,7 @@ function idxPairReload(resize){
     if(k === IDXP_HEAD_LBL) return idxPairLoadHead();
     if(k) return idxPairLoad(k);
   });
+  if(idxpSt.cur === IDXP_CG_LBL) return idxPairLoadCg();       /* v2.418 */
   if(idxpSt.cur === IDXP_HEAD_LBL) return idxPairLoadHead();   /* v2.367 */
   if(idxpEbCodeOf(idxpSt.cur)) return idxPairLoadEb(true);     /* v2.369 */
   if(idxpPeCodeOf(idxpSt.cur)) return idxPairLoadPe(true);     /* v2.370 */
