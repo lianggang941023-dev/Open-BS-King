@@ -8420,6 +8420,21 @@ function aucBiasCol(v){
   if(v<15)return 'var(--gold)';
   return 'var(--red)';
 }
+// 竞价涨幅分档 (v2.421 2026-11-30 回测 220 只可买样本实测):
+//   1~3%  绿   胜率 40.8% / 均 +0.23% / 浮盈浮亏比 1.06  —— 唯一收益为正的常规档
+//   3~5%  红   胜率 27.3% / 均 -3.83% (p=0.019~0.036 显著) —— 最差区间, 82% 盘中破 -3%
+//   5~8%  中性 各档均负但无统计显著性  —— 无优势, 必须靠量比确认
+//   >=8%  金   9~10% 那档 80% 胜率但 n 仅 5; 全市场 10~12% 跳空 57.1%/+1.54%
+//                —— 只有量比>=30 时才是好票 (7~10%+量比>=30: 72.7%/+4.52%)
+function aucApCol(v){
+  if(v==null||isNaN(v))return 'var(--tx3)';
+  v=Number(v);
+  if(v<1)return 'var(--tx3)';
+  if(v<3)return 'var(--green)';
+  if(v<5)return 'var(--red)';
+  if(v<8)return 'var(--tx2)';
+  return 'var(--gold)';
+}
 var _aucTipRows = {};   // 代码 → 当前渲染的整行对象 (只在竞价打板模式填)
 function _aucAmtW(v){   // 元 → 万/亿 人读
   if(v==null||isNaN(v))return '--';
@@ -8433,7 +8448,7 @@ function aucSumHtml(r){
   var capAll=(mc&&mc.length>=2)?mc[0]:r.mkt_cap;
   var capFree=(mc&&mc.length>=2)?mc[1]:r.mkt_cap_f;
   var ap=(r.auct_pct==null?null:Number(r.auct_pct));
-  var apCol=(ap==null)?'var(--tx3)':((ap>=4.5&&ap<=6)?'var(--green);font-weight:700':((ap>=7)?'var(--red)':((ap>=1)?'var(--gold)':'var(--tx3)')));
+  var apCol=aucApCol(ap);
   var ayy=(r.auct_ratio_yy==null?null:Number(r.auct_ratio_yy));
   var ayyCol=(ayy==null)?'var(--tx3)':((ayy>=2)?'var(--red);font-weight:700':((ayy>=1)?'var(--green)':'var(--tx2)'));
   var ar=(r.auct_ratio==null?null:Number(r.auct_ratio));
@@ -8866,7 +8881,7 @@ function resetTableHead(headMode){
     firstTh='<th data-col="sync_pct" onclick="sortTable(\'sync_pct\')" style="width:44px" title="放量倍数 = 今日成交量 ÷ 前5日均量 — 本模式默认按它从小到大排(量比小的在前); 回测(39个月期末样本,持有20个交易日): 原始中位 +0.39%, 叠加放量≥1.2倍后 +1.40%; 可用表头上方「涨停=」勾选框按前 20 日(不含今天)涨停次数过滤">量比</th>';
   }else if(headMode==='auction'){
     // v2.249 (2026-11-06) 竞价打板 14 列 — 第1列=竞价涨幅(也是主排键), 默认按它降序
-    firstTh='<th data-col="auct_pct" onclick="sortTable(\'auct_pct\')" style="width:56px" title="竞价涨幅 = (今开-昨收)/昨收 — 9:25 集合竞价定格价; 主推/备选/备选* 只取 4.5%~6% (含两端, 按竞总比降序取前三): &gt;=7% 淘汰, 1%~4.5% 只观察">竞价涨幅</th>';
+    firstTh='<th data-col="auct_pct" onclick="sortTable(\'auct_pct\')" style="width:56px" title="竞价涨幅 = (今开-昨收)/昨收 — 9:25 集合竞价定格价; 主推/备选/备选* 只取 4.5%~6% (含两端, 按竞总比降序取前三): &gt;=7% 淘汰, 1%~4.5% 只观察；颜色=回测分档(与主推区间无关): 1~3% 绿(最优) / 3~5% 红(最差) / 5~8% 中性 / &gt;=8% 金(须量比&gt;=30)">竞价涨幅</th>';
   }else if(headMode==='rebound'){
     // v2.257 (2026-11-07) 超跌反弹 14 列 — 第1列=自5日低反弹%(也是主排键), 默认按它**升序**
     firstTh='<th data-col="rebound" onclick="sortTable(\'rebound\')" style="width:48px" title="自近5日最低价反弹% = (现价 - 近5日最低价) / 近5日最低价 — 入选上限 +13%; 本模式默认按它从小到大排(反弹越小=越刚启动, 越靠前)">反弹</th>';
@@ -10535,11 +10550,9 @@ function renderTable(filter){
       if(r.verdict==='exec'){
         vCol=(r.verdict_tx==='主推')?'var(--up)':((r.verdict_tx==='备选')?'var(--orange)':'var(--gold)');
       }
-      // v2.295 (2026-11-13 用户 m14470): 主推区间由 [3%,7%] 改成 [4.5%,6%]
-      //   区间内绿(可作主推/备选/备选*) / >=7% 红(淘汰) / 1%~4.5% 黄(只观察) / <1% 灰
-      var ap=(r.auct_pct==null?0:r.auct_pct);
-      var apCol=(ap>=4.5&&ap<=6)?'var(--green);font-weight:700':
-                 ((ap>=7)?'var(--red)':((ap>=1)?'var(--gold)':'var(--tx3)'));
+      // v2.421 (2026-11-30 用户 m15136): 染色改成回测分档, 与主推区间(仍 4.5%~6%)解耦
+      //   1~3% 绿 / 3~5% 红 / 5~8% 中性 / >=8% 金  —— 详见 aucApCol()
+      var apCol=aucApCol(r.auct_pct);
       // 流通市值: 160 亿以上标红(不合格), 155~165 亿标黄(口径临界, 要人工复核)
       var mc=(r.mkt_cap==null?null:r.mkt_cap);
       var mcCol=(mc==null)?'var(--tx3)':((mc>=160)?'var(--red)':((r.cap_near)?'var(--gold)':'var(--tx2)'));
