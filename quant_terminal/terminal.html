@@ -2881,25 +2881,32 @@ function renderIndices(indices, regimes){
   for(var _o=0;_o<INDEX_TOP7.length;_o++) order.push(slotCodeOf(INDEX_TOP7[_o]));
   var REGIME_COLORS=IDX_REGIME_COLORS;
   // v2.63 (2026-09-08): 名称着色 — 单指数上升趋势 → 名称金色; 全部指数上升趋势 → 名称彩虹动画(优先)
-  // 先扫一遍确定渲染格与是否全升(任一格非"上升趋势"或缺失 regime 即不满足)
-  var items=[], allUp=true;
+  // v2.422 (2026-11-30 用户 m15343): 彩虹判定只算**前 5 格**。
+  //   理由: 第 6/7 格(沪深300 / 中证500)右键可换成任意指数, 拿它俩当"全员上升"的硬条件不合理 ——
+  //   换成两只长期弱势的指数就永远凑不齐彩虹。所以:
+  //     · 判定: 前 5 格(固定格, 不给右键)全部「上升趋势」→ top5AllUp
+  //     · 染色: 只有这 5 格染彩虹; 后 2 格不染彩虹, 仍按单指数金色走(它们自己的趋势色照旧)
+  //   前提: 前 5 格必须都拿到行情(indices[k] 存在), 任一格缺价 → 不满足, 宁可不着色也不误染。
+  var items=[], t5c=0, t5u=0;
   for(var i=0;i<order.length;i++){
     var k=order[i]; var v=indices[k]; if(!v)continue;
     var r=regimes?regimes[k]:null;
-    if(!r||r.regime!=='上升趋势')allUp=false;
+    var _is5=(i<5);                                  // 位置 <5 = 前五格(固定格)
+    if(_is5){ t5c++; if(r&&r.regime==='上升趋势') t5u++; }
     /* v2.362 (用户 m39159): slot 必须按**位置**取 INDEX_TOP7[i], 不能按 code 反查!
        原来写的是 (INDEX_SLOTS[k] ? k : INDEX_TOP7[i]) —— 只要某一格被换过,
        k 就不再等于 INDEX_TOP7[i], 而 INDEX_SLOTS[k] 又是空 ⇒ 整体**错位一格**
        (右键第 7 格改的是第 6 格)。order[i] 本来就是 slotCodeOf(INDEX_TOP7[i]), 位置一一对应。 */
-    items.push({k:k,v:v,r:r,slot:(i<INDEX_TOP7.length?INDEX_TOP7[i]:k)});
+    items.push({k:k,v:v,r:r,slot:(i<INDEX_TOP7.length?INDEX_TOP7[i]:k),top5:_is5});
   }
-  allUp=allUp&&items.length>0;
+  var top5AllUp=(t5c>=5 && t5u>=5);   // v2.422: 前五格全部上升趋势
   var h='';
   for(var j=0;j<items.length;j++){
     var it=items[j], k=it.k, v=it.v, r=it.r;
     var c=v.change_pct>0?'up':'dn', n=names[k];  // 0% 归绿
     var tc=r?(REGIME_COLORS[r.regime]||'var(--tx2)'):'var(--tx2)';
-    var nmCls=allUp?' rainbow':((r&&r.regime==='上升趋势')?' gold':'');  // 全升彩虹优先于单升金
+    // v2.422: 彩虹只给前五格(且需前五格全升); 后两格即使全升也不染彩虹, 仍走单升金
+    var nmCls=(it.top5&&top5AllUp)?' rainbow':((r&&r.regime==='上升趋势')?' gold':'');
     // v2.4 (2026-08-07): 点击指数 → 查看该指数日K/分时
     // v2.70 (2026-09-12): 取消原生 title 停留提示("点击查看 X 日K/分时"), 改悬停浮窗 = 前5交易日
     var _slot=it.slot||'';
