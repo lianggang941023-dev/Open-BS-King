@@ -3718,13 +3718,20 @@ document.addEventListener('mouseover',function(ev){
     return;
   }
   var td=t.closest('tr[data-code] > td');
-  if(!td)return;
-  var tr=td.closest('tr'), code=tr?(tr.getAttribute('data-code')||''):'';
-  var txt=(td.textContent||'').trim();
-  if(!/^\d{6}$/.test(txt)||txt!==code)return;
-  var nxt=td.nextElementSibling, nm2='';
-  if(nxt){var v=(nxt.textContent||'').trim(); if(v&&v.length<=8&&!/^\d+$/.test(v))nm2=v;}
-  miniSoon(ev,{key:'stock:'+code,title:(nm2||code),kind:'stock',code:code});
+  if(td){
+    var tr=td.closest('tr'), code=tr?(tr.getAttribute('data-code')||''):'';
+    var txt=(td.textContent||'').trim();
+    if(/^\d{6}$/.test(txt)&&txt===code){
+      var nxt=td.nextElementSibling, nm2='';
+      if(nxt){var v=(nxt.textContent||'').trim(); if(v&&v.length<=8&&!/^\d+$/.test(v))nm2=v;}
+      miniSoon(ev,{key:'stock:'+code,title:(nm2||code),kind:'stock',code:code});
+      return;
+    }
+  }
+  // v2.424 (用户 m16060): 落在结果表 / 一字板参考表的**任意其它格**(涨幅/量比/概念/换手/结论)
+  //   也算「我已经不想再看这张图了」—— 原来只有离开整行才收, 行内横移时浮窗一直跟着光标, 碍事。
+  //   表头(th)同样收: 移到别的列头 = 换一个关注对象, 旧图必须让位。
+  if(t.closest('#result-table, #aur-ref-box')){ miniCancelSoon(); miniHide(); return; }
 });
 document.addEventListener('mouseout',function(ev){
   var t=ev.target; if(!t||t.nodeType!==1||!t.closest)return;
@@ -3733,11 +3740,22 @@ document.addEventListener('mouseout',function(ev){
   var inPnl2=t.closest('#sector-ma .tc-nm, #concept-ma .tc-nm');   // v2.244: 只认名称区
   if(!inSec&&!inRow&&!inPnl&&!inPnl2)return;
   var rel=ev.relatedTarget;
+  // v2.424: 同一条 tr[data-code] 里横向换格**不算**「还在同一块里」—— 目标是别的格就照收。
+  //   (此处只放行「落点仍是同一个触发格」的情形, 其余交给 mouseover 兜底, 两边不重复。)
   if(rel&&rel.nodeType===1&&rel.closest&&
-     (rel.closest('.sec-cell[data-par]')||rel.closest('tr[data-code]')||
+     (rel.closest('.sec-cell[data-par]')||
       rel.closest('#ma-modal .tc-nm')||rel.closest('#pma-modal .tc-nm')||
       rel.closest('#ma-modal .tc-max')||rel.closest('#pma-modal .tc-max')||
       rel.closest('#sector-ma .tc-nm')||rel.closest('#concept-ma .tc-nm')))return;  // 还在同一块里
+  // v2.424: 换到**另一个触发格**(简称 td[data-bs-mcap] / 代码格) 也不能收 —— 两者弹的是同一张图,
+  //   收了再由 mouseover 重弹, 中间会闪一下。
+  if(rel&&rel.nodeType===1&&rel.closest){
+    var rtd=rel.closest('tr[data-code] > td');
+    if(rtd){
+      var rtr=rtd.closest('tr'), rcd=rtr?(rtr.getAttribute('data-code')||''):'';
+      if(rtd.hasAttribute('data-bs-mcap')||(rcd&&(rtd.textContent||'').trim()===rcd))return;
+    }
+  }
   miniCancelSoon(); miniHide();
 });
 document.addEventListener('mousemove',function(ev){

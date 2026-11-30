@@ -20,6 +20,70 @@
 ---
 
 ---
+# v2.424 — 2026-12-01 浮窗「移开就关」：行内换格 / 移到表头一律收起
+
+## 用户报的问题（m16060 原话）
+> 所有选股模式中，当鼠标停留在股票的"代码""简称""行业"这三列表头上的时候，会有浮窗显示日K和分时，
+> 但是左右移动离开这三个表头，浮窗不会关闭只是跟着鼠标移动，有点碍事，
+> 我移动到别的表头列就代表我不需要再看对应的日K和分时浮窗了
+
+## 实测发现的真实原因（和用户描述略有不同，但正是他遇到的）
+浮窗其实**不是表头触发的**（13 个表头逐个悬停，`#bank-tip` 一直是 `display:none`）。
+真正的原因是：**在同一条数据行里横向换格时，浮窗不收**。
+
+```
+cell0 竞价涨幅  none
+cell1 603030    block  stock:603030   ← 触发
+cell2 全筑股份  block  stock:603030   ← 正确（简称格也是触发格）
+cell3 10.1%     block  stock:603030   ← 应关未关
+cell4 6408(昨额) block  stock:603030   ← 应关未关
+cell5 竞总比    block  stock:603030   ← 应关未关
+...（一直到第 8 格「行业」才换成 sector）
+cell8 装饰园林  block  sector:装饰园林 ← 正确
+cell9 梯队      block  sector:装饰园林 ← 应关未关
+cell12 淘汰     block  sector:装饰园林 ← 应关未关
+```
+只有**离开整行**才会收，所以它一路跟着光标跑。
+
+## 两处根因
+1. `terminal.html` 的 `mouseout` 委托：判 `if(!inSec && !inRow && ...) return;`，再看 `relatedTarget` 是否仍在
+   `tr[data-code]` 里 —— **只要目标还在同一行就直接 return**，永不执行 `miniCancelSoon(); miniHide();`。
+2. `terminal.html` 的 `mouseover` 委托：五个分支**每个都以 `return` 结尾**，没有兜底 else。
+   落在「代码格之外、又不属于行业格」的 td 上时，走到最后一句 `if(!/^\d{6}$/.test(txt)||txt!==code)return;`
+   直接返回，什么也不做 ⇒ 浮窗保持原样。
+
+## 改法（只动两段，都是"收尾"逻辑，不碰任何触发条件）
+- `mouseover` 尾巴：代码格判定改成 `if(td){ ... if(是代码格){ miniSoon(...); return; } }`，
+  然后补一句兜底 —— 落在 `#result-table` 或 `#aur-ref-box` 的**任意其它格/表头**上，
+  就 `miniCancelSoon(); miniHide(); return;`。
+- `mouseout`：把 `rel.closest('tr[data-code]')` 从"放行条件"里删掉（行内换格不再算「还在同一块里」），
+  但保留一个新例外 —— 落点如果仍是**另一种触发格**（简称格 `td[data-bs-mcap]`，或文本等于本行
+  `data-code` 的代码格），就不收。这样「代码 ↔ 简称」互切时不会先收再重弹、闪一下。
+
+## 实测（Playwright，1280 视口，逐个格真鼠标移动）
+| 移到的格 | 竞价模式 | 趋势模式 | 一字板参考块 |
+|---|---|---|---|
+| 代码 | block `stock:603030` | block `stock:600000` | block `stock:600410` |
+| 简称 | block（同图，不闪） | block | — |
+| 涨幅 | **none** | **none** | **none** |
+| 昨额(万) | **none** | — | — |
+| 竞总比/量比/封板率 | **none** | **none** | — |
+| 行业 | block `sector:装饰园林` | block `sector:股份制银行` | block `sector:IT服务` |
+| 梯队 / 概念 / 换手 / 结论 | **none** | **none** | **none** |
+| 任意表头 | **none** | **none** | **none** |
+| 移出表格 | **none** | **none** | — |
+
+往返也正常：代码 → 涨幅（收）→ 回到代码（重新弹 `stock:603030`）；
+行业 → 梯队（收）→ 回到行业（重新弹 `sector:…`）。
+`miniHide()` 会清 `_MINI.key/d/ts`，重悬停靠 `mbCached` / localStorage 秒回，不会重新闪「首次加载」。
+
+## 改动清单
+| 文件 | 变化 |
+|---|---|
+| `quant_terminal/terminal.html` | 1,618,114 → **1,619,279 B**（+1,165 B），纯 LF |
+
+JS 检查：`script blocks = 24 / failed = 0`。
+
 # v2.423 — 2026-11-30 竞价打板：「现价」列换成「昨额(万)」
 
 ## 改的是什么
