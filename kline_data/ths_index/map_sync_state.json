@@ -1,9 +1,9 @@
 {
  "ok": true,
  "skipped": false,
- "date": "2026-11-29",
- "at": "2026-11-29 03:51:34",
- "elapsed": 49.3,
+ "date": "2026-11-30",
+ "at": "2026-11-30 11:35:56",
+ "elapsed": 39.1,
  "ind": {
   "path": "industry_map.csv",
   "rows": 5586,
@@ -23,11 +23,17 @@
  "con": {
   "path": "concept_map.csv",
   "rows": 5588,
-  "same": 5588,
-  "changed": 0,
+  "same": 5587,
+  "changed": 1,
   "added": 0,
-  "details": []
+  "details": [
+   {
+    "code": "600381",
+    "old": "ST板块|白酒概念|西部大开发",
+    "new": "摘帽|白酒概念|西部大开发"
+   }
+  ]
  },
- "total_changed": 0,
+ "total_changed": 1,
  "total_added": 0
 }
