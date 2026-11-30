@@ -1699,7 +1699,41 @@ def scan_refs(quotes=None, date_str=None, log=None):
             'price_over20': bool(o and o > PRICE_SOFT),
             'board': _board_of(n),
             'limit_pct': limit_up_pct(n),
+            # v2.423 (用户 m15524 延伸): 参考票也要显示「昨额(万)」
+            #   先挂个临时键, 出循环后统一并发去取, 免得在主循环里串行打接口。
+            '_yday_date': (hist[-1]['date'] if hist else None),
         })
+
+    # ---- v2.423: 参考票的「昨额(万)」 ----------------------------------
+    #   口径与主表完全一致 = 腾讯 day/query 的 09:30 bar 成交额 (元)。
+    #   参考票只有 10~20 只, 16 线程并发 ≈ 0.3 秒, 几乎免费。
+    #   ★ 拿不到写 None (前端显示 --), 绝不写 0 —— 0 会被误读成「竞价额是 0」。
+    if out:
+        _tmp = [a for a in out if a.get('_yday_date')]
+        if _tmp:
+            def _one_ref(a):
+                return a['code'], fetch_auction_bar(a['code'], a['_yday_date'])
+            try:
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=16) as ex:
+                    _pairs = list(ex.map(_one_ref, _tmp))
+            except Exception:
+                _pairs = [(a['code'], fetch_auction_bar(a['code'], a.get('_yday_date')))
+                          for a in _tmp]
+            _m = dict(_pairs)
+            _ny = 0
+            for a in _tmp:
+                _ay = (_m.get(a['code']) or {}).get('amt') or 0.0
+                _an = a.get('auct_amt') or 0.0
+                if _ay > 0 and _an > 0:
+                    a['auct_amt_yday'] = round(_ay, 0)
+                    a['auct_ratio_yy'] = round(_an / _ay, 2)
+                    _ny += 1
+            if log:
+                log('[参考] 昨额(万) 取到 %d/%d 只 (腾讯 day/query 只保留最近5个交易日)'
+                    % (_ny, len(_tmp)))
+        for a in out:
+            a.pop('_yday_date', None)
 
     out.sort(key=lambda x: (-(x.get('auct_amt') or 0.0), x.get('code') or ''))
     if len(out) > REF_MAX:
