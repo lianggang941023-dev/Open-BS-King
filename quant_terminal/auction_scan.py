@@ -747,6 +747,36 @@ def had_limit_up(rows, back=LIMITUP_DAYS):
     return False
 
 
+def _lianban_before(hist):
+    """v2.425 (2026-12-01 用户 m16328): 截至昨日收盘的连续涨停根数
+
+    hist 是「数据日之前」的 K 线(hist[-1] = 昨日)。从昨日往前数,
+    只要当日收盘涨幅 >= LIMITUP_PCT 就 +1, 遇到不涨停立刻停。
+      0 = 昨日没涨停      → 类型 = 首板 / 弱转强
+      1 = 昨日首板涨停    → 类型 = 一进二
+      2 = 昨日二连板      → 类型 = 二进三
+      n = 昨日 n 连板     → 类型 = (n+1)进(n+2)
+    ★ 不设上限(用户原话「以此类推不设上限」), 中文数字只写到二十, 再多用阿拉伯数字。
+    ★ 与 had_limit_up(hist) 的区别: 那个是「最近 20 日内有没有涨停过」, 这个是
+      「从昨日往前连续几天」—— 两个完全不同的问题, 不要混用。
+    """
+    if not hist:
+        return 0
+    n = 0
+    i = len(hist) - 1
+    while i >= 1:
+        pc = hist[i - 1].get('close') or 0.0
+        cc = hist[i].get('close') or 0.0
+        if pc <= 0:
+            break
+        if (cc - pc) / pc * 100.0 >= LIMITUP_PCT:
+            n += 1
+            i -= 1
+        else:
+            break
+    return n
+
+
 def evaluate_one(code, name, rows, quote, prev_amt=None, prev5_vol=None,
                  data_date=None):
     """对单只票套 v2.14 全部条件 → dict | None (None = 数据不足, 丢弃)
@@ -887,6 +917,12 @@ def evaluate_one(code, name, rows, quote, prev_amt=None, prev5_vol=None,
         'limitup_20': had_limit_up(hist),                   # 不含当日
         'yday_close': yday['close'],
         'yday_open': yday['open'],
+        # v2.425 (2026-12-01 用户 m16328): 「类型」列要判连板 —— 昨日那根往前数连续
+        #   涨停的根数。1=昨日首板(→今天一进二) / 2=昨日二连板(→二进三) / 0=昨日没涨停。
+        #   判据与 limitup_20 同口径: 收盘涨幅 >= LIMITUP_PCT(9.8%) 即算涨停。
+        #   ★ 用 len(hist)-1 从昨日往前数, 遇到第一根不涨停就停 —— 这样算的是
+        #     「截至昨日的连续涨停天数」, 正是用户说的一进二/二进三的"进"的起点。
+        'lianban_y': _lianban_before(hist),
     }
 
 
@@ -1038,6 +1074,192 @@ def screen(rows, index_pct=None, ann_map=None, log=None):
         'n_no': sum(1 for r in sample if r['verdict'] == 'no'),
         'sample': sample,
     }
+
+
+# ============================================================
+# v2.425 (2026-12-01 用户 m16328) 新结论口径 —— 「结论」列五条规则
+# ============================================================
+# 用户原话逐条抄下(序号即需求里的 1~5):
+#   1. 满足「昨日竞价额 > 3000万」且「量比 > 30」两个条件后, 按竞价涨跌幅排序,
+#      竞价涨幅最低的为红色「主推」, 第二低之后的全部为橙色「推荐」,
+#      但竞价涨幅 >7% 且 <9.8% 的为红色「谨慎」。
+#   2. 满足「昨额 > 3000万」且「量比 > 10」两个条件之后, 按竞价涨幅排序,
+#      最低的为红色「备选」, 第二低之后为橙色「备选*」,
+#      但竞价涨幅 >7% 且 <9.8% 的同样为黄色「谨慎」。
+#   3. 「昨额 > 3000万」与「量比 > 30」这两个条件**仅满足其一**的, 为黄色「观察」,
+#      但竞价涨幅 >7% 且 <9.8% 为灰色「谨慎」。
+#   4. 所有竞价涨幅为涨停的, 结论显示紫色「参考」。
+#   5. 以上没提到的情况一律灰色「观察」, **不再有「淘汰」这个结论**。
+#
+# ★ 为什么 A 组要判在前面: 昨额>3000万 且 量比>30 的票**同时**满足第 2 条的条件,
+#   不按 A → B → C 的次序短路, 同一只票会被两套规则各贴一次标签。
+# ★ 一字板(第 4 条)放最前: 涨停的竞价涨幅必然 >= 9.8%, 天然落在「>7 且 <9.8」这个
+#   开区间之外, 与第 1~3 条的「谨慎」不冲突; 但万一某只票 9.79% 恰好卡在边界,
+#   涨停判据仍然优先 —— 用户把「参考」列在最后一条之前的独立一条, 意思就是它最高级。
+AY_STRONG = 3e7        # 昨日竞价额门槛: 3000 万 (元)
+VR_STRONG = 30.0       # 量比强档
+VR_MID = 10.0          # 量比中档
+CAUT_LO = 7.0          # 「谨慎」窗口下沿 (开区间)
+CAUT_HI = 9.8          # 「谨慎」窗口上沿 (开区间)
+
+# 结论 → 前端染色键 (前端 vCol 按这个走, 不要在前端再判一遍字符串)
+VERDICT_COLOR_KEY = {
+    '主推': 'main', '推荐': 'rec', '备选': 'alt', '备选*': 'alt2',
+    '谨慎': 'caut', '观察': 'obs', '参考': 'ref',
+}
+
+_CN_NUM = ('零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十',
+           '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十')
+
+
+def _cn_num(n):
+    """1..20 → 中文; 超过 20 直接给阿拉伯数字 (用户「不设上限」, 总不能写「二十三进二十四」犯难)"""
+    try:
+        n = int(n)
+    except Exception:
+        return str(n)
+    if 0 <= n < len(_CN_NUM):
+        return _CN_NUM[n]
+    return str(n)
+
+
+def type_text(r):
+    """v2.425 「类型」列文本 —— 首板 / 弱转强 / 一进二 / 二进三 / …
+
+    ★ 优先级: 弱转强 > 首板 (用户原话「弱转强优先级＞首板, 如果满足弱转强则不再显示首板」)
+    ★ 弱转强判据必须与前端 aucW2S() 完全一致, 否则同一只票两处显示不同:
+        前端 terminal.html 的 aucW2S(r): prev_yin && prev_up_vol && prev_vr5 >= 1.2
+        这里逐字复刻 (AUC_W2S_VR = 1.2)
+    ★ 只有「昨日没涨停」时才可能是首板/弱转强 —— 昨日涨停了就是 n 进 n+1,
+      那是"连板晋级"问题, 不是"首板"问题。
+    """
+    lb = r.get('lianban_y') or 0
+    if lb >= 1:
+        # lb = 截至昨日的连续涨停根数; lb=1 表示昨日是首板(第1个板) → 今天冲击第2个板
+        #   ⇒ 「一进二」= _cn_num(lb) 进 _cn_num(lb+1)
+        return '%s进%s' % (_cn_num(lb), _cn_num(lb + 1))
+    # 昨日没涨停 —— 弱转强优先
+    _v = r.get('prev_vr5')
+    _v = None if _v is None else float(_v)
+    if r.get('prev_yin') and r.get('prev_up_vol') and (_v is not None and _v >= 1.2):
+        return '弱转强'
+    return '首板'
+
+
+def judge_verdicts(rows, log=None):
+    """v2.425 给每行写 verdict_tx / type_tx / vgrp / vrank (原地改 rows 里的 dict)
+
+    返回统计字典, 供 scan() 补 note 与计数。
+    """
+    log = log or (lambda *a: None)
+    sample = list(rows or [])
+    grp = {'A': [], 'B': [], 'C': [], '': []}
+
+    for r in sample:
+        ay = r.get('auct_amt_yday')
+        vr = r.get('vol_ratio')
+        try:
+            ay = None if ay is None else float(ay)
+        except Exception:
+            ay = None
+        try:
+            vr = None if vr is None else float(vr)
+        except Exception:
+            vr = None
+        ay_ok = (ay is not None and ay > AY_STRONG)
+        vr30 = (vr is not None and vr > VR_STRONG)
+        vr10 = (vr is not None and vr > VR_MID)
+        if ay_ok and vr30:
+            k = 'A'
+        elif ay_ok and vr10:
+            k = 'B'
+        elif ay_ok != vr30:          # 仅满足其一
+            k = 'C'
+        else:                        # 两个都不满足
+            k = ''
+        r['_vgrp'] = k
+        grp[k].append(r)
+
+    # 组内按竞价涨幅升序 (最低的排第一) —— 用户原话「按竞价涨跌幅排序, 竞价涨幅最低的为…」
+    def _ap(x):
+        v = x.get('auct_pct')
+        try:
+            return float(v)
+        except Exception:
+            return 0.0
+
+    for k in ('A', 'B', 'C'):
+        grp[k].sort(key=_ap)
+
+    def _in_caut(r):
+        v = _ap(r)
+        return (v > CAUT_LO) and (v < CAUT_HI)
+
+    stats = {'主推': 0, '推荐': 0, '备选': 0, '备选*': 0, '谨慎': 0, '观察': 0, '参考': 0}
+
+    for r in sample:
+        # ① 第 4 条: 涨停 → 参考 (最高优先)
+        #   ★ 两层判据: 能用 prev 算出涨停价的, 用价格精确对齐(容差 0.005 元);
+        #     拿不到 prev 的(比如从 to_scan_rows 的产物回灌进来、缓存行没有 prev 字段),
+        #     退化成「竞价涨幅是否够到涨停幅度」—— 主板 10% / 双创 20% / 北证 30%,
+        #     容差 0.02 个百分点。两条任一成立即算涨停。
+        _p = r.get('price') or 0.0
+        _prev = r.get('prev') or 0.0
+        _is_zt = False
+        try:
+            zt = zt_price(r.get('code') or '', _prev)
+        except Exception:
+            zt = None
+        if zt and abs(_p - zt) < 0.005:
+            _is_zt = True
+        if not _is_zt:
+            try:
+                _lp = limit_up_pct(r.get('code') or '')
+            except Exception:
+                _lp = 10.0
+            if (_ap(r) >= _lp - 0.02) and (_ap(r) > 0):
+                _is_zt = True
+        if _is_zt:
+            r['verdict_tx'] = '参考'
+            r['vrank'] = 0
+            stats['参考'] += 1
+            r['type_tx'] = type_text(r)
+            continue
+
+        k = r.get('_vgrp') or ''
+        rank = None
+        tx = '观察'
+        if k == 'A':
+            rank = grp['A'].index(r) + 1
+            if _in_caut(r):
+                tx = '谨慎'
+            else:
+                tx = '主推' if rank == 1 else '推荐'
+        elif k == 'B':
+            rank = grp['B'].index(r) + 1
+            if _in_caut(r):
+                tx = '谨慎'
+            else:
+                tx = '备选' if rank == 1 else '备选*'
+        elif k == 'C':
+            rank = grp['C'].index(r) + 1
+            tx = '谨慎' if _in_caut(r) else '观察'
+        else:
+            rank = 0
+            tx = '观察'          # 第 5 条: 其余一律观察, 不再有淘汰
+
+        r['verdict_tx'] = tx
+        r['vrank'] = rank
+        r['type_tx'] = type_text(r)
+        stats[tx] = stats.get(tx, 0) + 1
+
+    log('[结论] v2.425 新口径 → 主推%d / 推荐%d / 备选%d / 备选*%d / 谨慎%d / 观察%d / 参考%d'
+        % (stats['主推'], stats['推荐'], stats['备选'], stats['备选*'],
+           stats['谨慎'], stats['观察'], stats['参考']))
+    log('[结论] 分组: A(昨额>3000万且量比>30) %d 只 / B(昨额>3000万且量比>10) %d 只 / '
+        'C(仅满足其一) %d 只 / 都不满足 %d 只'
+        % (len(grp['A']), len(grp['B']), len(grp['C']), len(grp[''])))
+    return stats
 
 
 # ============================================================
@@ -1483,6 +1705,34 @@ def scan(progress_callback=None, log=None, with_ann=False, limit=0):
         '分子=收盘涨停≥%.1f%%), 耗时 %.2f 秒'
         % (n_seal, len(res.get('sample') or []), SEAL_WINDOW,
            SEAL_TOUCH_PCT, SEAL_LOCK_PCT, stages['seal']))
+
+    # ---- v2.425 (2026-12-01 用户 m16328): 新结论五规则 ----
+    #   ★ 必须放在「竞昨比/昨额」之后 —— 规则 1~3 的入场券就是「昨日竞价额 > 3000万」,
+    #     而 auct_amt_yday 是上面那段竞昨比块才填的(腾讯 day/query 只回溯 5 个交易日,
+    #     拿不到的票这里是 None, judge_verdicts 当"不满足"处理, 落到观察/谨慎)。
+    _vstat = {}
+    try:
+        _vstat = judge_verdicts(res.get('sample') or [], log=log)
+    except Exception as _ve:
+        log('[结论] v2.425 新口径判定失败 (退回旧口径): %s' % _ve)
+    if _vstat:
+        res['n_main'] = _vstat.get('主推', 0)
+        res['n_rec'] = _vstat.get('推荐', 0)
+        res['n_alt'] = _vstat.get('备选', 0)
+        res['n_alt2'] = _vstat.get('备选*', 0)
+        res['n_caut'] = _vstat.get('谨慎', 0)
+        res['n_obs'] = _vstat.get('观察', 0)
+        res['n_ref_in_list'] = _vstat.get('参考', 0)
+        # 可买 = 主推 + 推荐 (A 组), 这是新口径下真正"按规则该动手"的那批
+        res['buy'] = (_vstat.get('主推', 0) + _vstat.get('推荐', 0)) > 0
+        _half_txt = ''
+        if res.get('half'):
+            _half_txt = ' · 上证竞价 %+.3f%% < %g%% → 降半仓' % (
+                (idx or 0.0), INDEX_DROP_HALF)
+        res['note'] = ('主推%d · 推荐%d · 备选%d · 备选*%d · 谨慎%d · 观察%d%s'
+                       % (_vstat.get('主推', 0), _vstat.get('推荐', 0),
+                          _vstat.get('备选', 0), _vstat.get('备选*', 0),
+                          _vstat.get('谨慎', 0), _vstat.get('观察', 0), _half_txt))
     # 模式三态: live(9:25~9:30 快照) / locked(9:30 后用 09:30 bar 还原) / replay(取不到)
     if mode == 'replay' and auct_src == 'day0930':
         mode = 'locked'
@@ -1804,19 +2054,19 @@ def to_scan_rows(res):
             'concept': con_map.get(code, ''),
             'zt_cnt': 0,        # 前端 renderTable 会用 /api/sector_zt 的行业家数覆盖它
             'verdict': v,
-            # v2.295 (2026-11-13 用户 m14470): 三档顺序 = 主推 / 备选 / 备选*
-            #   ★ 判断必须按「先 main、再 alt、最后才是备选*」的次序,
-            #     因为 res['main'] / res['alt'] / res['alt2'] 是三个不同对象。
-            # ★ v2.297 BUGFIX: 补第四档。用户原话「除这几类之外的为观察」——
-            #   exec 池里**第 4 名及以后**必须降级成「观察」。
-            #   v2.295 用字典映射只有三个分支, else 落到 '备选*',
-            #   实测 4.5~6% 区间有 5 只时, 第 4/5 名也被挂上了「备选*」(错)。
-            'verdict_tx': (('主推' if r is res.get('main')
-                            else '备选' if r is res.get('alt')
-                            else '备选*' if r is res.get('alt2')
-                            else '观察')
-                           if v == 'exec' else
-                           ('观察' if v == 'watch' else '淘汰')),
+            # v2.425 (2026-12-01 用户 m16328): 「结论」改为五条新规则, 由 judge_verdicts()
+            #   在 scan() 里提前写进每行的 verdict_tx, 这里只取用。
+            #   ★ 旧口径(v2.295 的 主推/备选/备选* 三档 + 淘汰)不再产出 ——
+            #     用户原话「不再有"淘汰"这个结论」。
+            #   ★ 取不到时退回「观察」而不是「淘汰」: 万一 judge_verdicts 抛异常,
+            #     宁可让所有票显示成"观察"(中性), 也不要凭空给人一个"淘汰"的判决。
+            'verdict_tx': (r.get('verdict_tx') or '观察'),
+            # v2.425: 五条规则的中间量 —— 前端浮窗要解释"为什么是这个结论"
+            'vgrp': (r.get('_vgrp') or ''),
+            'vrank': (r.get('vrank') if r.get('vrank') is not None else 0),
+            # v2.425: 「类型」列 (与「结论」表头点一下就对调显示)
+            'type_tx': (r.get('type_tx') or type_text(r)),
+            'lianban_y': (r.get('lianban_y') or 0),
             'reason': r.get('reason', ''),
             # 昨日全天成交额(亿元) —— v2.274 表格不再显示它, 但硬条件⑩的依据留着
             'prev_amt_yi': (round((r.get('prev_amt') or 0) / 1e8, 2)
@@ -1827,6 +2077,9 @@ def to_scan_rows(res):
             'cap_near': r.get('cap_near'),
             'price_over20': r.get('price_over20'),
         })
+    # v2.425: _vgrp 只是判定过程的临时键, 已经转成 vgrp 下发; 清掉免得进归档
+    for r in res.get('sample') or []:
+        r.pop('_vgrp', None)
     return out
 
 

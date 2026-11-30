@@ -634,6 +634,18 @@ a.news-k:hover{color:var(--gold);border-bottom-color:var(--gold)}
 #result-table{width:auto;border-collapse:collapse;font-size:11px;line-height:1.3;table-layout:auto}
 #result-table th{color:var(--tx2);text-align:left;padding:2px 5px;border-bottom:1px solid var(--bd);position:sticky;top:0;background:var(--bg1);cursor:pointer;white-space:nowrap;user-select:none;font-size:10px}
 #result-table th:hover{color:var(--cyan)}
+/* v2.425 (2026-12-01 用户 m16328): 「结论 / 类型」点表头切换。用 body 类驱动, 与
+   竞总比/竞昨比(.hdr-b)完全同一套机制, 只是作用于「结论」那一格。
+   注意: 结论列既有表头 hdr-swap 也有单元格 hdr-swap, 两者共用 .hdr-swap 的样式,
+   所以这里只加"哪一个 i 显形"的规则即可。 */
+body.hdr-ty #result-table th[data-col="verdict_tx"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-ty #result-table th[data-col="verdict_tx"] .hdr-swap>i:nth-child(2){opacity:1}
+body.hdr-ty #result-table td[data-col="verdict_tx"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-ty #result-table td[data-col="verdict_tx"] .hdr-swap>i:nth-child(2){opacity:1}
+body:not(.hdr-ty) #result-table th[data-col="verdict_tx"] .hdr-swap>i:nth-child(2){opacity:0}
+body:not(.hdr-ty) #result-table td[data-col="verdict_tx"] .hdr-swap>i:nth-child(2){opacity:0}
+#result-table td[data-col="verdict_tx"] .hdr-swap>i{left:0;right:0;text-align:center;font-weight:700}
+#result-table th[data-col="verdict_tx"] .hdr-swap>i{left:0;right:0;text-align:center}
 /* v2.309 (2026-11-14 用户 m17854): 股票列表行间距 +2px —— 用户要求「除龙头战法外每个股票的行间距增加 2px,
    包括板块下钻股票列表」。原 padding 上下各 2px ⇒ 改 4px (2+2)。龙头战法行不在 #result-table 里? 见下。 */
 #result-table td{padding:4px 5px;border-bottom:1px solid var(--row-line);white-space:nowrap}
@@ -5449,6 +5461,13 @@ function renderMaMembers(name, color, pct, status, kindLabel, lines){
   // v2.352 (用户 m36368): 下钻/重画时把「沪深科创」4 个框的灰态也算一遍 —— 否则从上一次
   //   竞价打板扫描带过来的 disabled 会一直挂着, 用户看着是"变灰点不动"。幂等, 只是刷 UI。
   try{ boardFilterSync(); }catch(e){}
+  // ★ v2.425 (2026-12-01 用户 m16328): 板块下钻的股票列表**不显示**一字板参考块。
+  //   用户原话「在竞价打板模式股票列表的时候, 如果点击板块下钻股票列表, 一字板参考仍然
+  //   保持显示在列表上方, 改成股票下钻列表不显示」。
+  //   ★ 为什么在这里硬清 DOM 而不是改 aurOn(): aurOn() 还被 aurHitSector/aurHitConcept
+  //     复用(决定行业/概念格要不要紫色呼吸), 把下钻判据塞进去会连呼吸一起关掉。
+  //     下钻列表本来就没有「行业/梯队/概念」那些竞价格, 所以只清容器最安全。
+  try{ var _ab=$('aur-ref-box'); if(_ab){ _ab.style.display='none'; _ab.innerHTML=''; } }catch(e){}
   mhFilterSync();  // v2.96: 板块下钻里 4 个档位框灰掉 —— 该功能**不筛**下钻成分股 (锁定板块后票本就少, 挨个看)
   var rows=applyBoardFilter(maMembers||[]);  // v2.13 板块勾选过滤 (对行业/概念成分股生效)
   // v2.131 (2026-10-01): 市值注入 + 「名称」列点击排序 (按流通市值, 首点升序; 没市值恒沉底)
@@ -8563,7 +8582,11 @@ var AUR_SHOW = 10;                     // 默认展开几只 (用户 m00833 ⑤:
 window._aurRefs = [];                  // 参考名单原样
 window._aurSecs = {};                  // {行业名:[代码...]} 有票的行业
 window._aurCons = {};                  // {概念名:[代码...]} 有票的概念
-window._aurCollapsed = false;          // 收起状态 (收起后染色照旧)
+window._aurCollapsed = true;           // 收起状态 (收起后染色照旧)
+// ★ v2.425 (2026-12-01 用户 m16328): 默认**改成收起**。用户原话「改成默认始终收起全部参考票,
+//   不管是刚刚跑完选股, 还是切换到别的股票列表再切回来的时候都保持全部收起, 只有在我手动点
+//   "展开参考"后展开」。原来初值是 false(默认展开前 10 只), 现在初值 true;
+//   并且 aurSetRefs() 每次都把它重置回 true, 保证"新扫描载入 -> 回到全收"。
 window._aurMore = false;               // 超过 10 只时是否全部展开
 
 function aurOn(){ return (window._scanMode||'')==='auction'; }
@@ -8583,6 +8606,10 @@ function aurSetRefs(list){
     }
   }
   window._aurSecs=sm; window._aurCons=cm;
+  // v2.425: 每一批新的参考名单载入, 一律回到「全收 + 只留前10只」
+  //   这样「刚跑完选股」和「切走再切回」都是收起状态, 只有用户手点「展开参考」才展开
+  window._aurCollapsed = true;
+  window._aurMore = false;
 }
 // ★ v2.376 修正: 命中要「有别的票是一字板」, 不能是自己 —— 用户原话是「同板块内的其他票」。
 //   参考票本身也在主列表里(m00721 ④ 允许重复), 不排自己的话荣联科技 38 个概念全亮,
@@ -8977,7 +9004,13 @@ function resetTableHead(headMode){
     // v2.292/v2.341：「竞价占比」改名「竞总比」并加一层「竞昨比」——竞总比 = 竞价额 ÷ 昨日全天成交额；
     //   竞昨比 = 竞价额 ÷ 昨日竞价额，显示 xN(150% → x1.5)。两档**点表头切换**、状态进 localStorage。
     midTh='<th class="th-flip" data-col="auct_ratio" onclick="qsFlipRatio(event)" style="width:60px" title="竞总比 = 竞价成交额 ÷ 昨日全天成交额 (入选区间 >=2%, v2.296 起不设上限: 太小=没人认可, 越大=竞价阶段资金越关注); 竞昨比 = 今日竞价额 ÷ 昨日竞价额 (x1.5 = 今天是昨天的 150%, 昨日竞价额只能回溯最近5个交易日, 更早显示 --)"><span class="hdr-swap"><i>竞总比</i><i>竞昨比</i></span></th><th data-col="vol_ratio" onclick="sortTable(\'vol_ratio\')" style="width:50px" title="量比 = 竞价量 ÷ (前5日均量 ÷ 240) — 入选条件 >1">量比</th><th data-col="seal_rate" onclick="sortTable(\'seal_rate\')" style="width:56px" title="封板率 (v2.274) = 最近500根K线里「收盘涨停」根数 ÷ 「最高价涨幅>9.5%」根数 × 100% — 分母按最高价算: 盘中摸过9.5%就算一次(含竞价一字/炸板回落), 分子要收盘真封住。K线不足500根则用全部。分母为0(从没摸过9.5%)显示 --">封板率</th>';
-    recTh='<th data-col="turnover" onclick="sortTable(\'turnover\')" style="width:56px" title="换手 = 实际换手率 = 成交量 ÷ 自由流通股本 (v2.274)。10:00 前显示昨日全天换手(方便 9:25 竞价选股), 10:00 后显示当日实时换手(看这只票有没有在出货); 鼠标悬停两行都显示">换手</th><th data-col="verdict_tx" onclick="sortTable(\'verdict_tx\')" style="width:52px" title="结论: 主推(红) / 备选(橙) / 备选*(金) / 观察(灰) / 淘汰(暗) — 区间 4.5%~6% 内按**竞总比降序**取前三(竞总比越大越优先, v2.296 起不设上限); 悬停看逐条判定原因">结论</th>';
+    recTh='<th data-col="turnover" onclick="sortTable(\'turnover\')" style="width:56px" title="换手 = 实际换手率 = 成交量 ÷ 自由流通股本 (v2.274)。10:00 前显示昨日全天换手(方便 9:25 竞价选股), 10:00 后显示当日实时换手(看这只票有没有在出货); 鼠标悬停两行都显示">换手</th>'
+      // v2.425 (2026-12-01 用户 m16328): 这一列表头点一下在「结论 / 类型」之间切换 ——
+      //   用的是和「竞总比/竞昨比」同一套 .hdr-swap 双行叠放机制(不是重画表头, 所以不闪)。
+      //   左边 data-col 仍是 verdict_tx (排序默认按结论), 类型排序用 type_tx。
+      +'<th class="th-flip" data-col="verdict_tx" data-col2="type_tx" onclick="qsFlipVerdict(event)" style="width:56px"'
+      +' title="点一下切换「结论 / 类型」两栏 —— 结论: 主推(红)/推荐(橙)/备选(红)/备选*(橙)/谨慎/观察/参考(紫); 类型: 首板/弱转强/一进二/二进三…(弱转强优先>首板)。悬停看逐条判定原因">'
+      +'<span class="hdr-swap"><i>结论</i><i>类型</i></span></th>';
   }else if(headMode==='rebound'){
     // v2.257 (2026-11-07) 超跌反弹仍用**14 列**: 四个 mid 位 → 距百低/5日低/探底/距百高;
     //   第13列 recTh → 变体(①②③), 悬停可看百高百低的日期与完整判定
@@ -10608,12 +10641,20 @@ function renderTable(filter){
       h+='<tr id="row-'+i+'" data-code="'+r.code+'" onclick="selectStock(\''+r.code+'\','+i+')"><td title="'+escAttr(gTip)+'" style="color:'+gvrCol+'">'+gvrTxt+'</td><td data-zt20="'+bareCode(r.code)+'" style="color:'+zt20Col(ZT20[bareCode(r.code)])+'">'+r.code+'</td><td data-bs-mcap="'+r.code+'"'+(isRainbowRow(r)?' class="rainbow"':'')+'>'+r.name+'</td><td class="'+clr(r.change_pct)+'">'+fmt(r.change_pct,1)+'%</td><td>'+fmt(r.price,2)+'</td><td style="color:var(--tx2)" title="流通市值 (亿元) — 来自本地K线最新一行的同花顺快照列; 缺失显示 --">'+fmtCap(r.mcap_f)+'</td><td data-col="dist_pct" style="color:'+gp5Col+'" title="现价距MA5 — 入选区间 1%~5% (v2.142 起, 旧文 2% 已过期)">'+fmt(gp5v,2)+'%</td><td data-col="p10" style="color:'+gp10Col+'" title="现价距MA10 — 入选区间 2%~7% (v2.142 起, 旧文 5% 已过期)">'+fmt(gp10v,2)+'%</td><td data-col="p21" style="color:'+gp21Col+'" title="现价距MA21 — 入选区间 3%~10%; 点击表头可按它排序">'+fmt(gp21v,2)+'%</td><td class="sec-cell" style="color:'+secColor(r)+'" data-tipfn="indSubTipCell" data-par="'+escAttr(r.sector||'')+'">'+(r.sector||'').substring(0,6)+'</td>'+ztTd(r.sector)+conceptTd(r)+'<td title="'+escAttr(gTip)+'" style="color:'+gGapCol+'">'+gGapTxt+'</td></tr>';
     // >>> AUCTION BEGIN (v2.249 2026-11-06) 竞价打板行: 14 列, 顺序/字段对齐 resetTableHead('auction')
     }else if(mode==='auction'){
-      // 结论染色: 主推=红(可买) / 备选=橙 / 备选*=黄灰 / 观察=灰 / 淘汰=暗
-      var vc={exec:'var(--up)',watch:'var(--tx2)',no:'var(--tx3)'};
-      var vCol=vc[r.verdict]||'var(--tx3)';
-      if(r.verdict==='exec'){
-        vCol=(r.verdict_tx==='主推')?'var(--up)':((r.verdict_tx==='备选')?'var(--orange)':'var(--gold)');
+      // v2.425 (2026-12-01 用户 m16328) 新结论五规则的染色:
+      //   主推=红 / 推荐=橙 / 备选=红 / 备选*=橙 / 谨慎=黄 / 观察=灰 / 参考=紫
+      //   ★ 谨慎在三个组里颜色不同(A组红/B组黄/C组灰), 后端已经在 judge_verdicts() 里
+      //     把颜色意向算进 verdict_tx 之外的 vgrp, 这里按 vgrp 决定谨慎用哪种色。
+      var vCol;
+      var _vtx=r.verdict_tx||'';
+      if(_vtx==='主推'||_vtx==='备选')      vCol='var(--up)';
+      else if(_vtx==='推荐'||_vtx==='备选*') vCol='var(--orange)';
+      else if(_vtx==='参考')                 vCol='var(--purple)';
+      else if(_vtx==='谨慎'){
+        vCol=(r.vgrp==='A')?'var(--red)':((r.vgrp==='B')?'var(--gold)':'var(--tx3)');
       }
+      else if(_vtx==='观察')                 vCol='var(--tx2)';
+      else                                   vCol='var(--tx3)';
       // v2.421 (2026-11-30 用户 m15136): 染色改成回测分档, 与主推区间(仍 4.5%~6%)解耦
       //   1~3% 绿 / 3~5% 红 / 5~8% 中性 / >=8% 金  —— 详见 aucApCol()
       var apCol=aucApCol(r.auct_pct);
@@ -10737,7 +10778,10 @@ function renderTable(filter){
         +'<td data-col="turnover" style="color:'+tvCol+'" title="'+escAttr(tvTip)+'">'+tvTxt+'</td>'
         +'<td data-col="verdict_tx" style="color:'+vCol+';font-weight:700;cursor:help"'
         +' onmouseenter="aucSumShow(event,\''+r.code+'\')" onmousemove="aucSumMove(event)" onmouseleave="hideTvTip()"'
-        +'>'+(r.verdict_tx||'--')+'</td>'
+        +'><span class="hdr-swap">'
+        +'<i style="color:'+vCol+'">'+(r.verdict_tx||'--')+'</i>'
+        +'<i style="color:'+(r.lianban_y>0?'var(--gold)':'var(--tx1)')+'">'+(r.type_tx||'--')+'</i>'
+        +'</span></td>'
         +''
         +'</tr>';
     // <<< AUCTION END
@@ -18506,6 +18550,33 @@ function mktRenderAll(){
      所以下面还有一段**内联立即执行**的恢复代码（就在这个 <script> 里、函数定义之前跑不了，
      因为 DOM 还没建；真正的首帧恢复在 <head> 之后的 syncAucRatioSide() 里，见 A 段的
      hdrRatioBoot —— 这里只保证「用户点过之后」的状态一致）。 */
+// ═══ v2.425 (2026-12-01 用户 m16328): 「结论 / 类型」列点表头切换 ═══
+//   和竞总比/竞昨比同一套 .hdr-swap 机制 —— body 加/去 hdr-b 类即可切换显示哪一行,
+//   不重画表头也不重画行, 所以切换不闪、不丢滚动位置。
+//   ★ 为什么用 body 类而不是改 innerHTML: 行里有 79 行、每行 13 格, 重画一次要重建
+//     700+ 个 DOM 节点, 用户点一下要等一帧白屏; 双行叠放是纯 CSS opacity, 零成本。
+var AUC_VCOL_LS = 'qt_auc_vcol_side';
+var AUC_VCOL_SIDE = 'concl';           // 'concl' = 结论 / 'type' = 类型
+function hdrVcolApply(){
+  document.body.classList.toggle('hdr-ty', AUC_VCOL_SIDE === 'type');
+}
+function hdrVcolRead(){
+  try{
+    var v = localStorage.getItem(AUC_VCOL_LS);
+    if(v === 'type' || v === 'concl') AUC_VCOL_SIDE = v;
+  }catch(e){}
+}
+function qsFlipVerdict(ev){
+  if(ev){ ev.preventDefault(); ev.stopPropagation(); }
+  // ★ 只有竞价打板模式有「类型」这一栏, 别的模式点它不做事(防止用户以为坏了)
+  if((window._scanMode||'') !== 'auction') return;
+  AUC_VCOL_SIDE = (AUC_VCOL_SIDE === 'type') ? 'concl' : 'type';
+  try{ localStorage.setItem(AUC_VCOL_LS, AUC_VCOL_SIDE); }catch(e){}
+  hdrVcolApply();
+}
+window.qsFlipVerdict = qsFlipVerdict;
+window.hdrVcolApply  = hdrVcolApply;
+
 var AUC_RATIO_LS = 'qt_auc_ratio_side';        // 'total' = 竞总比 | 'yoy' = 竞昨比
 var AUC_RATIO_SIDE = 'total';
 
@@ -18531,6 +18602,7 @@ function qsFlipRatio(ev){
   function boot(){
     hdrRatioRead();
     hdrRatioApply();
+    try{ hdrVcolRead(); hdrVcolApply(); }catch(e){}   /* v2.425: 恢复「结论/类型」切换态 */
     try{ idxSlotsFetch(); }catch(e){}   /* v2.360d: 拉一次两格的候选表 */
   }
 /* ---- v2.360d: 顶栏指数栏右键菜单 ---------------------------------------------

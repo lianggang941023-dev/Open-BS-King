@@ -2858,6 +2858,39 @@ def _remote_data_date_http(timeout=20.0):
     return _data_last_date_text(txt)
 
 
+def _rejudge_old_auction_rows(rows, mode):
+    """v2.425 (2026-12-01 用户 m16328): 把旧缓存的 verdict_tx 用新五条规则重算一遍
+
+    只在 /api/scan/cache 下发路径调用 —— 不改磁盘、不改归档, 纯内存重算。
+    非竞价模式、或行里没有 auct_pct 的, 原样返回。
+    """
+    if not rows or mode != 'auction':
+        return rows
+    try:
+        import auction_scan as _A            # server.py:2120 用的就是这种(同目录顶层)
+    except Exception:
+        try:
+            import quant_terminal.auction_scan as _A
+        except Exception:
+            return rows
+    # 已经带 lianban_y 的 = 新口径扫出来的, 不必重判
+    if all(r.get('lianban_y') is not None for r in rows if r.get('code')):
+        return rows
+    try:
+        _A.judge_verdicts(rows, log=None)
+    except Exception:
+        return rows
+    # 类型列判不了(缺 lianban_y / prev_yin), 统一给 -- 让前端显示短横线
+    for r in rows:
+        if r.get('lianban_y') is None:
+            r['type_tx'] = '--'
+        # _vgrp 是判定过程的临时键, 前端要的是 vgrp (谨慎那一格按 A/B/C 组挑颜色)
+        if r.get('vgrp') is None and r.get('_vgrp') is not None:
+            r['vgrp'] = r.get('_vgrp')
+        r.pop('_vgrp', None)
+    return rows
+
+
 def _do_data_sync():
     """v2.386 (2026-11-25 用户 m04205): 「数据同步」—— 只拉行情数据, 不动代码。
 
@@ -6470,6 +6503,13 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                                      # v2.376: 一字板参考名单 (读缓存路径也要还原)
                                      'auction_refs': slot.get('auction_refs'),
                                      # <<< AUCTION END
+                                     # >>> v2.425 (2026-12-01 用户 m16328): 旧缓存用新口径重判
+                                     #   ★ 落盘里的 verdict_tx 是旧口径(主推/备选/备选*/观察/淘汰),
+                                     #     而用户明确「不再有淘汰」—— 不重判的话打开终端还挂着"淘汰",
+                                     #     新规则要等下一次扫描才生效。这里 Cost 很低(纯内存, 79 行)。
+                                     #   ★ 「类型」判不了: 缓存行没有 lianban_y/prev_yin/prev_up_vol,
+                                     #     硬算会把所有票都判成"首板"。所以 type_tx 统一给 '--',
+                                     #     下一次真扫描就补齐。
                                      # >>> REBOUND BEGIN (v2.257 2026-11-07) 超跌反弹的观察日/漏斗
                                      #   ★ 上面这个 'slot' 字典是**白名单**, 不在这里列出的键
                                      #     一律不下发 —— 落盘里有、API 里没有就是这个原因
@@ -6484,7 +6524,9 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                                      #   直接换这个数组, 不必重新扫一遍
                                      'wave_combos': slot.get('wave_combos'),
                                      # <<< WAVE END
-                                     'results': slot.get('results') or []}})
+                                     'results': _rejudge_old_auction_rows(
+                                         slot.get('results') or [],
+                                         slot.get('mode') or key['mode'])}})
 
             elif path == '/api/index/status':  # v2.57: 指数日K本地文件状态 (exists/count/first/last)
                 self._json(_index_local_status())
