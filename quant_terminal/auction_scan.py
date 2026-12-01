@@ -1252,15 +1252,21 @@ def judge_verdicts(rows, log=None):
             zt = zt_price(r.get('code') or '', _prev)
         except Exception:
             zt = None
-        # 第 1 层: price 还是竞价定格价时, 直接和涨停价比 (容差半分钱)
-        if zt and _p and abs(_p - zt) < 0.005:
-            _is_zt = True
-        # 第 2 层: price 可能已被前端实时价回写覆盖(_patch_scan_slot 会改 price 字段),
-        #   这时只能用「昨收 + auct_pct」反推竞价开盘价, 再四舍五入到分去比涨停价。
-        #   auct_pct 是扫描那一刻算死的, 永不覆盖。
+        # 🔴 判「竞价即涨停」只能用 auct_pct 反推, **绝不能拿 price 去比涨停价**。
+        #   price 在 evaluate_one() 里确实是竞价开盘价, 但 _patch_scan_slot() 会把它
+        #   连同 change_pct 一起用实时行情覆盖成「现价(收盘价)」。拿它比涨停价, 判出来
+        #   的是「今天收盘涨停」而不是「竞价涨停」—— v2.430 第一版就栽在这里:
+        #   17 只「参考」里有 10 只是收盘才涨停的(振华股份 竞价 +7.73%、收在涨停;
+        #   华懋科技 竞价 +4.93%、收在涨停 …), 用户 m18428 一眼看出「你把现价涨停的
+        #   都变成参考了, 我说的是竞价涨幅是涨停的」。
+        #   auct_pct 是扫描那一刻按竞价快照算死写进缓存的, 不在 _patch_scan_slot 的
+        #   白名单里, 永远不会被覆盖 —— 它才是唯一可靠依据。
+        #
+        # 主线: 用「昨收 + 竞价涨幅」反推竞价开盘价, 四舍五入到分, 再和涨停价比。
         #   顺景科技 603007: prev=3.91, auct_pct=9.97 -> 3.91*1.0997=4.2999 -> 进位 4.30
-        #     == zt_price(3.91)=4.30 ✔  (它缓存里的 price=4.20 是收盘价, 所以第 1 层会漏)
-        if (not _is_zt) and zt and _prev:
+        #     == zt_price(3.91)=4.30 ✔  (它缓存里的 price=4.20 是收盘价, 靠 price 必漏)
+        #   宁科生物 600165: prev=2.77, auct_pct=9.75 -> 反推 3.04, 而 zt=3.05 ✘ (竞价没涨停)
+        if zt and _prev:
             try:
                 _pv = float(r.get('auct_pct'))
                 if _pv > 0:
@@ -1270,13 +1276,15 @@ def judge_verdicts(rows, log=None):
                         _is_zt = True
             except Exception:
                 pass
-        # 第 3 层兜底: 连昨收都拿不到时, 才退回「涨幅够不够涨停幅度」(容差 0.02 个百分点)
+        # 兜底: 昨收拿不到(理论上 backfill 已补齐, 这里只是保险)才退回「涨幅够不够涨停幅度」。
+        #   容差放到 ±0.20 个百分点 —— 低价股四舍五入后 真实涨停的 auct_pct 可能只有 9.97
+        #   (3.91 -> 4.30 = 9.9744%), 反之 2.77 -> 3.05 会算成 10.11%。卡太死两头都会错。
         if (not _is_zt) and (not _prev):
             try:
                 _lp = limit_up_pct(r.get('code') or '')
             except Exception:
                 _lp = 10.0
-            if (_ap(r) >= _lp - 0.02) and (_ap(r) > 0):
+            if (_ap(r) > 0) and (abs(_ap(r) - _lp) <= 0.20):
                 _is_zt = True
         if _is_zt:
             r['verdict_tx'] = '参考'
