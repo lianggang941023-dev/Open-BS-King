@@ -1252,9 +1252,26 @@ def judge_verdicts(rows, log=None):
             zt = zt_price(r.get('code') or '', _prev)
         except Exception:
             zt = None
-        if zt and abs(_p - zt) < 0.005:
+        # 第 1 层: price 还是竞价定格价时, 直接和涨停价比 (容差半分钱)
+        if zt and _p and abs(_p - zt) < 0.005:
             _is_zt = True
-        if not _is_zt:
+        # 第 2 层: price 可能已被前端实时价回写覆盖(_patch_scan_slot 会改 price 字段),
+        #   这时只能用「昨收 + auct_pct」反推竞价开盘价, 再四舍五入到分去比涨停价。
+        #   auct_pct 是扫描那一刻算死的, 永不覆盖。
+        #   顺景科技 603007: prev=3.91, auct_pct=9.97 -> 3.91*1.0997=4.2999 -> 进位 4.30
+        #     == zt_price(3.91)=4.30 ✔  (它缓存里的 price=4.20 是收盘价, 所以第 1 层会漏)
+        if (not _is_zt) and zt and _prev:
+            try:
+                _pv = float(r.get('auct_pct'))
+                if _pv > 0:
+                    _imp = _prev * (1.0 + _pv / 100.0)
+                    _imp = math.floor(_imp * 100.0 + 0.5) / 100.0
+                    if abs(_imp - zt) < 0.005:
+                        _is_zt = True
+            except Exception:
+                pass
+        # 第 3 层兜底: 连昨收都拿不到时, 才退回「涨幅够不够涨停幅度」(容差 0.02 个百分点)
+        if (not _is_zt) and (not _prev):
             try:
                 _lp = limit_up_pct(r.get('code') or '')
             except Exception:
@@ -1872,7 +1889,11 @@ def backfill_prev_fields(rows, data_date=None):
 
     返回补成功的行数。
     """
-    need = [r for r in (rows or []) if r.get('code') and r.get('prev_zt5') is None]
+    # v2.430 (用户 m18068): prev 也要算进 need —— v2.427 已经把 prev_zt5 补进旧缓存了,
+    #   只看 prev_zt5 会让 need 为空, prev 永远补不上(4 线档就是这样, 顺景科技/丽尚国潮
+    #   在 4 线档一直是「观察」)。
+    need = [r for r in (rows or [])
+            if r.get('code') and (r.get('prev_zt5') is None or not r.get('prev'))]
     if not need:
         return 0
     day = data_date or _today()
@@ -1890,6 +1911,11 @@ def backfill_prev_fields(rows, data_date=None):
             continue
         yday = hist[-1]
         _pv5 = _prev5_vol_before(hist)
+        # v2.430: 昨收也要补 —— 判涨停靠它 (见 to_scan_rows 里的注释)
+        if r.get('prev') is None:
+            r['prev'] = yday['close']
+        if r.get('yday_close') is None:
+            r['yday_close'] = yday['close']
         if r.get('prev_yin') is None:
             r['prev_yin'] = yday['close'] < yday['open']
         if r.get('prev_up_vol') is None:
@@ -2112,6 +2138,11 @@ def to_scan_rows(res):
             'code': code,
             'name': r['name'],
             'price': r['price'],
+            # v2.430 (用户 m18068): 昨收必须下发 —— 判「开盘即涨停」要用涨停价
+            #   zt_price(code, prev) 精确对齐。缺这个字段时缓存重判只能退化成
+            #   「auct_pct >= 涨停幅度-0.02」, 而 9.9744% 四舍五入成 9.97 < 9.98,
+            #   好端端的一字板就会被判成「观察」(顺景科技 603007 / 丽尚国潮 600738 就是这样)。
+            'prev': r.get('prev'),
             'change_pct': r['auct_pct'],
             'auct_pct': r['auct_pct'],
             'auct_ratio': r['auct_ratio'],

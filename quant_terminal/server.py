@@ -2881,7 +2881,12 @@ def _rejudge_old_auction_rows(rows, mode, data_date=None):
     #   已经下发 lianban_y 了, 于是 v2.425 扫出来的旧缓存(弱转强门槛还是 1.2、
     #   没有「5 日内有过涨停」)被误判成新口径直接跳过, 前端照样显示「福元医药 /
     #   华润双鹤 = 弱转强」。改判 v2.426 才有的 prev_zt5 才对。
-    if all(r.get('prev_zt5') is not None for r in rows if r.get('code')):
+    # v2.430 (用户 m18068): 守卫再把 prev 也算进去 —— 判「开盘即涨停」要用
+    #   zt_price(code, prev) 精确对齐。v2.426/427 已经把 prev_zt5 补进旧缓存了,
+    #   只看 prev_zt5 会直接 return, backfill 不再跑, prev 永远补不上,
+    #   顺景科技 603007 / 丽尚国潮 600738 这类一字板就一直判成「观察」。
+    if all((r.get('prev_zt5') is not None and r.get('prev') is not None)
+           for r in rows if r.get('code')):
         return rows
     # 缺 prev_* 字段的旧行, 从本地 K 线按现口径补算(只补空值)
     try:

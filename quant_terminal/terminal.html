@@ -2960,7 +2960,12 @@ function renderIndices(indices, regimes){
   //   前提: 前 5 格必须都拿到行情(indices[k] 存在), 任一格缺价 → 不满足, 宁可不着色也不误染。
   var items=[], t5c=0, t5u=0;
   for(var i=0;i<order.length;i++){
-    var k=order[i]; var v=indices[k]; if(!v)continue;
+    var k=order[i]; var v=indices[k];
+    /* v2.430 (用户 m18068): 拿不到行情**不能 continue**。
+       用户把「沪深300」那格换成纳指, 夜里纳指取价失败 -> 整格不渲染 ->
+       顶栏剩 6 格, 而右键菜单是绑在被跳过那个 span 上的 => 再也换不回来。
+       改成占位: 照样出 span、照样挂右键, 只是数字显示 --。 */
+    if(!v){ v={_miss:1}; }
     var r=regimes?regimes[k]:null;
     var _is5=(i<5);                                  // 位置 <5 = 前五格(固定格)
     if(_is5){ t5c++; if(r&&r.regime==='上升趋势') t5u++; }
@@ -2974,7 +2979,8 @@ function renderIndices(indices, regimes){
   var h='';
   for(var j=0;j<items.length;j++){
     var it=items[j], k=it.k, v=it.v, r=it.r;
-    var c=v.change_pct>0?'up':'dn', n=names[k];  // 0% 归绿
+    var _ms=!!v._miss;                                  // v2.430: 无行情占位格
+    var c=_ms?'dn':(v.change_pct>0?'up':'dn'), n=names[k];  // 0% 归绿
     var tc=r?(REGIME_COLORS[r.regime]||'var(--tx2)'):'var(--tx2)';
     // v2.422: 彩虹只给前五格(且需前五格全升); 后两格即使全升也不染彩虹, 仍走单升金
     var nmCls=(it.top5&&top5AllUp)?' rainbow':((r&&r.regime==='上升趋势')?' gold':'');
@@ -2989,12 +2995,14 @@ function renderIndices(indices, regimes){
     // v2.104 (2026-09-19): 名称↔点数之间补 1 个等宽空格(&nbsp;) —— 这两个 span 原来紧贴,
     //   和右边「点数↔涨跌 2 空格」摆在同一排, 显得名称和数字粘在一起(用户 9/19 指出)。
     // v2.62~c (2026-09-08): 价/涨跌 2 位小数; 价↔涨跌 2 空格(等宽&nbsp;); 涨跌↔趋势 1 空格
-    h+='<span class="price '+c+'">'+fmt(v.price,2)+'</span>';
+    h+='<span class="price '+c+'">'+(_ms?'--':fmt(v.price,2))+'</span>';
     h+='&nbsp;&nbsp;';
-    h+='<small class="'+c+'">'+fmt(v.change_pct,2)+'%</small>&nbsp;';
-    h+='<small style="color:'+tc+'">'+(r?r.regime:'')+'</small>';
+    h+='<small class="'+c+'">'+(_ms?'--':(fmt(v.change_pct,2)+'%'))+'</small>&nbsp;';
+    h+='<small style="color:'+(_ms?'var(--tx3)':tc)+'">'+(_ms?'无行情':(r?r.regime:''))+'</small>';
     h+='</span>';
   }
+  /* v2.430: 占位格不能污染 _lastSentiment.indices —— idxOvsTick 会在这份上原地改,
+     写进去就等于把「没有这只指数的行情」记成事实, 后面判断"有没有变化"会失真。 */
   window._lastSentiment={indices:indices, index_regimes:regimes};
   $('idx-bar').innerHTML=h;
 }

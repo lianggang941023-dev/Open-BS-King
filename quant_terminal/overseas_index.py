@@ -117,7 +117,33 @@ def _http(url, ref, timeout=None, enc='utf-8'):
     """
     import urllib.request
     req = urllib.request.Request(url, headers={'User-Agent': _UA, 'Referer': ref})
-    r = urllib.request.urlopen(req, timeout=timeout or _TIMEOUT)
+    # v2.430 (用户 m18068): 这里原来直接 urlopen —— 在 Windows 上它**会读注册表走系统代理**,
+    #   和注释说的「直连」不符。用户的 SSR 常挂, 东财 push2 经代理一律 502
+    #   (实测: 默认 opener -> HTTPError 502 'No data received from server or forwarder',
+    #    空 ProxyHandler -> 0.11 秒拿到 JSON)。
+    #   后果是 /api/idx_live 的 items 永远空 -> 顶栏海外指数一格价都没有 -> 整格不渲染。
+    #   必须显式挂空 ProxyHandler 才是真直连。
+    #   ⚠ 但东财 push2 / push2his 反过来: **强制 IPv4 会被直接掐断**
+    #     (实测 netv4.install() 后 `build_opener(ProxyHandler({}))` 一律
+    #      `RemoteDisconnected: Remote end closed connection without response`,
+    #      恢复双栈解析立刻 0.09~0.15 秒拿到 JSON; 强制 IPv6 也正常)。
+    #     所以这里要**临时恢复双栈解析**, 请求完再装回去 —— 不能只挂空 ProxyHandler 就完事。
+    import socket as _sk
+    _saved = _sk.getaddrinfo
+    try:
+        try:
+            from quant_terminal import netv4 as _n4
+        except Exception:
+            try:
+                import netv4 as _n4
+            except Exception:
+                _n4 = None
+        if _n4 is not None and _n4.is_installed():
+            _sk.getaddrinfo = _n4._orig_getaddrinfo
+        _op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        r = _op.open(req, timeout=timeout or _TIMEOUT)
+    finally:
+        _sk.getaddrinfo = _saved
     raw = r.read()
     if (r.headers.get('Content-Encoding') or '').lower() == 'gzip':
         import gzip
