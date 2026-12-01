@@ -1859,6 +1859,55 @@ def _csv_name(code):
     return ('SH' if c.startswith(('6', '9')) else 'SZ') + c
 
 
+def backfill_prev_fields(rows, data_date=None):
+    """v2.427 (2026-12-01): 给缺 prev_* 字段的旧缓存行, 从本地 K 线补算弱转强判据
+
+    背景：`to_scan_rows()` 从 v2.392 到 v2.425 从来没下发 prev_yin / prev_up_vol /
+    prev_vr5 / prev_vr1 / prev_date 这 5 个字段, v2.426 才补上 prev_zt5 一并下发。
+    所以 v2.425 及以前落盘的缓存行里, verdict_tx / type_tx 是按**当时**的判据算的
+    (弱转强门槛 1.2、没有「5 日内有过涨停」), 直接显示会与现在的规则不符。
+
+    这里按行里的 code + 扫描日, 重新读本地 K 线 CSV, 用与 evaluate_one() 完全相同的
+    口径把这几个字段补出来 —— 只补空值, 已有的字段一律不动。
+
+    返回补成功的行数。
+    """
+    need = [r for r in (rows or []) if r.get('code') and r.get('prev_zt5') is None]
+    if not need:
+        return 0
+    day = data_date or _today()
+    d = kline_dir()
+    n_ok = 0
+    for r in need:
+        try:
+            krows = read_csv_tail(os.path.join(d, _csv_name(r.get('code')) + '.csv'), 90)
+        except Exception:
+            continue
+        if not krows:
+            continue
+        hist = [x for x in krows if x.get('date') and x['date'] < day]
+        if len(hist) < 21:
+            continue
+        yday = hist[-1]
+        _pv5 = _prev5_vol_before(hist)
+        if r.get('prev_yin') is None:
+            r['prev_yin'] = yday['close'] < yday['open']
+        if r.get('prev_up_vol') is None:
+            r['prev_up_vol'] = (len(hist) >= 2 and yday['vol'] > hist[-2]['vol'])
+        if r.get('prev_vr5') is None:
+            r['prev_vr5'] = (round(yday['vol'] / _pv5, 2) if _pv5 > 0 else None)
+        if r.get('prev_vr1') is None:
+            r['prev_vr1'] = (round(yday['vol'] / hist[-2]['vol'], 2)
+                             if len(hist) >= 2 and hist[-2]['vol'] > 0 else None)
+        if r.get('prev_date') is None:
+            r['prev_date'] = yday['date']
+        r['prev_zt5'] = _limitup_within(hist, W2S_ZT_LOOKBACK)
+        if r.get('lianban_y') is None:
+            r['lianban_y'] = _lianban_before(hist)
+        n_ok += 1
+    return n_ok
+
+
 def scan_refs(quotes=None, date_str=None, log=None):
     """一字板参考名单 —— 开盘即涨停(非ST), 覆盖沪深主板+创业板+科创板+北交所
 

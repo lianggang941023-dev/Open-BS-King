@@ -20,6 +20,92 @@
 ---
 
 ---
+# v2.427 — 2026-12-01 修「旧缓存不重判」：v2.426 的门槛改了但界面还显示旧结果
+
+## 现象
+
+v2.426 发完后，用户在自己的终端（**3 线档**）刷新页面，福元医药、华润双鹤**仍然显示「弱转强」**——而 4 线档（当晚 21:45 新扫的）已经是对的。用户第一反应是「是不是改的开源版不是自用版」。
+
+## 根因
+
+不是版本搞错，是 `server.py` 的 `_rejudge_old_auction_rows()` 守卫条件写错了。
+
+这个函数负责把磁盘上旧缓存的 `verdict_tx` / `type_tx` 用当前规则在内存里重算一遍（不改磁盘、不改归档）。它的跳过条件是：
+
+```python
+# 旧代码
+if all(r.get('lianban_y') is not None for r in rows if r.get('code')):
+    return rows          # ← 以为「有 lianban_y 就是新口径」
+```
+
+但 `lianban_y` 是 **v2.425 的 `to_scan_rows()` 就已经下发**的字段。于是：
+
+- 3 线档缓存 = 2026-12-01 **09:25:48** 由 **v2.425** 扫出来的
+- 行里有 `lianban_y` ⇒ 被判成「已是新口径」⇒ **直接 return，一次都没重判**
+- 而它的 `verdict_tx` / `type_tx` 是按 v2.425 的规则写死的：弱转强门槛 **1.2**、**没有**「5 日内有过涨停」
+
+真正的分水岭应该是 `prev_zt5`——那是 **v2.426 才新增**的字段。
+
+## 改法
+
+### `quant_terminal/server.py`
+
+守卫改判 `prev_zt5`：
+
+```python
+if all(r.get('prev_zt5') is not None for r in rows if r.get('code')):
+    return rows
+```
+
+并且新增一步：缺字段的旧行**从本地 K 线现场补算**，补完再重判：
+
+```python
+try:
+    _A.backfill_prev_fields(rows, data_date)
+except Exception:
+    pass
+try:
+    _A.judge_verdicts(rows, log=None)
+except Exception:
+    return rows
+```
+
+`_rejudge_old_auction_rows()` 签名加 `data_date=None`，调用处从 `slot['auction_info']['date']` 取扫描日传进去。
+
+「类型列判不了给 `--`」的条件也从 `lianban_y is None` 扩成 `lianban_y is None or prev_zt5 is None`。
+
+### `quant_terminal/auction_scan.py`
+
+新增 `backfill_prev_fields(rows, data_date=None)`：
+
+按行里的 `code` + 扫描日，重新读本地 K 线 CSV（`read_csv_tail` + `_csv_name`，北交所走 `BZ` 前缀），用与 `evaluate_one()` **完全相同**的口径补出 6 个字段——`prev_yin` / `prev_up_vol` / `prev_vr5` / `prev_vr1` / `prev_date` / `prev_zt5`，另外 `lianban_y` 缺失时也补。
+
+**只补空值，已有字段一律不动**（`if r.get('prev_yin') is None:` 逐个判）。返回补成功的行数。
+
+## 实测
+
+重启服务后逐个档位验证：
+
+| 档位 | 缓存扫描时间 | 由谁扫的 | 补算后 `prev_zt5` | 弱转强 | 福元医药 / 华润双鹤 |
+|---|---|---|---|---|---|
+| 3 线 | 12-01 09:25:48 | v2.425（旧规则） | 54/54 | 仅大胜达 | 观察 · 首板 ✅ |
+| 4 线 | 12-01 21:45:37 | v2.426 | 54/54 | 仅大胜达 | 观察 · 首板 ✅ |
+
+浏览器实测（切到 3 线档 + `viewCached('auction')`）：
+
+- `td.rainbow` 全表 1 处 = 大胜达
+- `601089 福元医药`：`cls=""`，类型列「首板」，结论「观察」
+- `600062 华润双鹤`：`cls=""`，类型列「首板」，结论「观察」
+- `type_tx` 分布：首板 20 / 一进二 15 / 二进三 13 / 三进四 4 / **弱转强 1** / 五进六 1
+
+## 教训
+
+**「加了新字段」之后，守卫条件必须指向那个新字段，不能指向上一版就有的字段。** 否则旧数据会被误判成新数据，改动看着生效、实际一点没跑。
+
+这也是 v2.426 只验证了 4 线档（新扫的）而没验证 3 线档（旧缓存）的代价——以后凡是「改判定口径」，**每个档位都要验，旧缓存那条路径尤其要看**。
+
+---
+
 # v2.426 — 2026-12-01 弱转强门槛 1.2 → 1.5，并新增「5 日内有过涨停」前置条件；顺带修好从 v2.392 起就一直是死的彩虹染色
 
 ## 为什么改

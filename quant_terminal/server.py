@@ -2858,11 +2858,15 @@ def _remote_data_date_http(timeout=20.0):
     return _data_last_date_text(txt)
 
 
-def _rejudge_old_auction_rows(rows, mode):
+def _rejudge_old_auction_rows(rows, mode, data_date=None):
     """v2.425 (2026-12-01 用户 m16328): 把旧缓存的 verdict_tx 用新五条规则重算一遍
 
     只在 /api/scan/cache 下发路径调用 —— 不改磁盘、不改归档, 纯内存重算。
     非竞价模式、或行里没有 auct_pct 的, 原样返回。
+
+    v2.427: 补 backfill_prev_fields() —— v2.425 及以前落盘的行缺 prev_yin /
+      prev_up_vol / prev_vr5 / prev_zt5, judge_verdicts() 判不出「弱转强」,
+      于是沿用磁盘里按旧阈值(1.2)写死的 type_tx。补算后才按现口径(1.5 + 5日内涨停)。
     """
     if not rows or mode != 'auction':
         return rows
@@ -2873,16 +2877,24 @@ def _rejudge_old_auction_rows(rows, mode):
             import quant_terminal.auction_scan as _A
         except Exception:
             return rows
-    # 已经带 lianban_y 的 = 新口径扫出来的, 不必重判
-    if all(r.get('lianban_y') is not None for r in rows if r.get('code')):
+    # v2.427 (2026-12-01 修): 守卫原来判 lianban_y —— 但 v2.425 的 to_scan_rows 就
+    #   已经下发 lianban_y 了, 于是 v2.425 扫出来的旧缓存(弱转强门槛还是 1.2、
+    #   没有「5 日内有过涨停」)被误判成新口径直接跳过, 前端照样显示「福元医药 /
+    #   华润双鹤 = 弱转强」。改判 v2.426 才有的 prev_zt5 才对。
+    if all(r.get('prev_zt5') is not None for r in rows if r.get('code')):
         return rows
+    # 缺 prev_* 字段的旧行, 从本地 K 线按现口径补算(只补空值)
+    try:
+        _A.backfill_prev_fields(rows, data_date)
+    except Exception:
+        pass
     try:
         _A.judge_verdicts(rows, log=None)
     except Exception:
         return rows
-    # 类型列判不了(缺 lianban_y / prev_yin), 统一给 -- 让前端显示短横线
+    # 类型列判不了(缺 lianban_y / prev_yin / prev_zt5), 统一给 -- 让前端显示短横线
     for r in rows:
-        if r.get('lianban_y') is None:
+        if r.get('lianban_y') is None or r.get('prev_zt5') is None:
             r['type_tx'] = '--'
         # _vgrp 是判定过程的临时键, 前端要的是 vgrp (谨慎那一格按 A/B/C 组挑颜色)
         if r.get('vgrp') is None and r.get('_vgrp') is not None:
@@ -6526,7 +6538,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                                      # <<< WAVE END
                                      'results': _rejudge_old_auction_rows(
                                          slot.get('results') or [],
-                                         slot.get('mode') or key['mode'])}})
+                                         slot.get('mode') or key['mode'],
+                                         (slot.get('auction_info') or {}).get('date'))}})
 
             elif path == '/api/index/status':  # v2.57: 指数日K本地文件状态 (exists/count/first/last)
                 self._json(_index_local_status())
