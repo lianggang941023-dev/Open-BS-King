@@ -646,6 +646,24 @@ body:not(.hdr-ty) #result-table th[data-col="verdict_tx"] .hdr-swap>i:nth-child(
 body:not(.hdr-ty) #result-table td[data-col="verdict_tx"] .hdr-swap>i:nth-child(2){opacity:0}
 #result-table td[data-col="verdict_tx"] .hdr-swap>i{left:0;right:0;text-align:center;font-weight:700}
 #result-table th[data-col="verdict_tx"] .hdr-swap>i{left:0;right:0;text-align:center}
+/* v2.428 (2026-12-02 用户 m17570): 「封板率 / 昨总额(亿)」与「换手 / 乖离率」两组点表头切换。
+   与上面的 hdr-ty 完全同一套 body 类机制 —— 纯 CSS opacity, 不重画表格, 所以不闪。 */
+body.hdr-sl #result-table th[data-col="seal_rate"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-sl #result-table th[data-col="seal_rate"] .hdr-swap>i:nth-child(2){opacity:1}
+body.hdr-sl #result-table td[data-col="seal_rate"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-sl #result-table td[data-col="seal_rate"] .hdr-swap>i:nth-child(2){opacity:1}
+body:not(.hdr-sl) #result-table th[data-col="seal_rate"] .hdr-swap>i:nth-child(2){opacity:0}
+body:not(.hdr-sl) #result-table td[data-col="seal_rate"] .hdr-swap>i:nth-child(2){opacity:0}
+#result-table td[data-col="seal_rate"] .hdr-swap>i{left:0;right:0;text-align:center}
+#result-table th[data-col="seal_rate"] .hdr-swap>i{left:0;right:0;text-align:center}
+body.hdr-tb #result-table th[data-col="turnover"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-tb #result-table th[data-col="turnover"] .hdr-swap>i:nth-child(2){opacity:1}
+body.hdr-tb #result-table td[data-col="turnover"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-tb #result-table td[data-col="turnover"] .hdr-swap>i:nth-child(2){opacity:1}
+body:not(.hdr-tb) #result-table th[data-col="turnover"] .hdr-swap>i:nth-child(2){opacity:0}
+body:not(.hdr-tb) #result-table td[data-col="turnover"] .hdr-swap>i:nth-child(2){opacity:0}
+#result-table td[data-col="turnover"] .hdr-swap>i{left:0;right:0;text-align:center}
+#result-table th[data-col="turnover"] .hdr-swap>i{left:0;right:0;text-align:center}
 /* v2.309 (2026-11-14 用户 m17854): 股票列表行间距 +2px —— 用户要求「除龙头战法外每个股票的行间距增加 2px,
    包括板块下钻股票列表」。原 padding 上下各 2px ⇒ 改 4px (2+2)。龙头战法行不在 #result-table 里? 见下。 */
 #result-table td{padding:4px 5px;border-bottom:1px solid var(--row-line);white-space:nowrap}
@@ -8464,12 +8482,31 @@ function aucTvCol(v){
   if(v<22)return 'var(--gold)';
   return 'var(--red)';
 }
-// 乖离率(偏离MA20): <10 灰 / 10~15 金 / >=15 红
+// 乖离率(昨日收盘偏离 MA20 %) — v2.428 重定档 (13 天 328 只 + 7 年 39.9 万条交叉验证):
+//   0~15%   灰   最差「半山腰」: 7年 0~5% 只有 40.21%(全档最低) / 5~10% 40.72%; 13 天 5~10% 只有 29.8%
+//   15~30%  淡黄 7年 43.0%~44.4%
+//   -15~-5% 金   7年 44.4%~49.5% (越超跌越好)
+//   < -15%  红   7年 53.99% / 均 +0.655% / t=+14.94 —— 全档最好, 显著性极强
+//   ⚠ 13 天小样本在深跌端与 7 年相反 (-20~-10% 只有 37.8%), 但 n 仅 7~37, 以 7 年为准。
 function aucBiasCol(v){
   if(v==null||isNaN(v))return 'var(--tx3)';
   v=Number(v);
-  if(v<10)return 'var(--tx3)';
-  if(v<15)return 'var(--gold)';
+  if(v< -15)return 'var(--red)';
+  if(v< -5) return 'var(--gold)';
+  if(v<0)   return 'var(--lyellow)';
+  if(v<15)  return 'var(--tx3)';
+  return 'var(--lyellow)';
+}
+// 昨总额(亿) = 昨日全天成交额 — v2.428 新增 (13 天 328 只可买样本, 今开买->次开卖):
+//   <1亿 29.1%/均-1.75% | 1~2亿 41.8% | 2~4亿 44.9% | 4~8亿 55.9% | >=8亿 63.6%
+//   <1亿 是三份样本唯一一致的差档 (13天 29.1% / 7年 42.67% 最低 / 2026 年 43.40% 最低)
+//   ⚠ 7 年 39.9 万条大样本里「越大越好」不成立 (反而单调略降 0.25pp) ⇒ 高档只算倾向。
+function aucPaCol(v){
+  if(v==null||isNaN(v))return 'var(--tx3)';
+  v=Number(v);
+  if(v<1)return 'var(--tx3)';
+  if(v<2)return 'var(--lyellow)';
+  if(v<8)return 'var(--gold)';
   return 'var(--red)';
 }
 // 竞价涨幅分档 (v2.421 2026-11-30 回测 220 只可买样本实测):
@@ -8509,6 +8546,51 @@ function aucAyTxt(v){
   if(v<10)return (Math.round(v*10)/10).toFixed(1);
   return String(Math.floor(v+1e-9));   // floor: 1499.9 显示 1499 而不是 1500, 与染色档位保持一致
 }
+// ==== v2.428 (用户 m17570): 封板率↔昨总额(亿) / 换手↔乖离率 的浮窗文本 ====
+// 提成顶层函数, 是为了「点表头切换后把每行的 data-bs-tip 就地换掉」时能直接复用 ——
+// bsConv 只在启动时把 title 搬成 data-bs-tip, 之后不会再改, 所以必须手动补。
+function _aucTodayAmtYi(r){          // 今日至今成交额(亿) — 用今日换手反推成交量, 再乘现价
+  var tt=(r.turnover_t==null?null:Number(r.turnover_t));
+  var fs=(r.free_shares==null?null:Number(r.free_shares));
+  var px=(r.price==null?null:Number(r.price));
+  if(tt==null||fs==null||px==null)return null;
+  if(!(tt>0)||!(fs>0)||!(px>0))return null;
+  return tt*fs*px/1e6;               // 换手% × 股本(万股) × 价 / 1e6 = 亿元
+}
+function aucSealTip(r){
+  var sr=(r.seal_rate==null?null:Number(r.seal_rate));
+  if(sr==null)return '最近500根K线内没有一天最高涨幅 >9.5% — 这只票没有打板属性';
+  return '封板率 '+fmt(sr,1)+'% (收盘涨停 '+r.seal_locked+' 次 / 最高涨幅>9.5% '+r.seal_touched+' 次)\n'
+    +'分母按最高价算: 盘中摸过9.5%就算一次(含竞价一字开盘、炸板回落)\n'
+    +'分子要收盘真封住 (收盘涨幅≥9.8%)。K线不足500根时用全部可用K线。';
+}
+function aucPaTip(r){
+  var pa=(r.prev_amt_yi==null?null:Number(r.prev_amt_yi));
+  var now=(r.auct_amt==null?null:Number(r.auct_amt));
+  var est=_aucTodayAmtYi(r);
+  return '昨总额(亿) = 昨日全天成交额 (昨收 × 昨日全天成交量)\n'
+    +'· 昨日全天 '+(pa==null?'--':(fmt(pa,2)+' 亿'))+'\n'
+    +'· 今日至今 '+(est==null?'--(缺自由流通股本, 算不出)':('≈'+fmt(est,2)+' 亿'))+'\n'
+    +'· 今日竞价 '+(now==null?'--':_aucAmtW(now))+'\n'
+    +'· 回测(13天328只): <1亿 29.1% / 1~2亿 41.8% / 2~4亿 44.9% / 4~8亿 55.9% / >=8亿 63.6%';
+}
+function aucTurnTip(r){
+  var tv=(r.turnover==null?null:Number(r.turnover));
+  var tx=r.turnover_src==='today'?'今日':'昨日';
+  return '换手 '+(tv==null?'--':(fmt(tv,2)+'%'))+' — 当前显示的是「'+tx+'」实际换手率 (成交量 ÷ 自由流通股本)'
+    +'\n· 昨日全天: '+(r.turnover_y==null?'--':(fmt(r.turnover_y,2)+'%'))
+    +'\n· 今日实时: '+(r.turnover_t==null?'--':(fmt(r.turnover_t,2)+'%'))
+    +'\n· 10:00 前默认显示昨日(方便 9:25 竞价选股), 10:00 后默认显示当日(看有没有出货)'
+    +(r.free_shares?('\n· 自由流通股本 '+fmt(r.free_shares,1)+' 万股'):'\n· ⚠ 该票 CSV 还没有第9列自由流通股本, 算不出换手');
+}
+function aucBiasTip(r){
+  var bv=(r.bias_val==null?null:Number(r.bias_val));
+  return '乖离率 = 昨日收盘价偏离 MA20 的百分比  '+(bv==null?'--':(fmt(bv,2)+'%'))+'\n'
+    +'· 越低越好: <-15% 最好(7年 53.99%), -15~-5% 次之(44.4~49.5%)\n'
+    +'· 0~15% 是「半山腰」最差档 (7年 40.21~43.4%), 13 天 5~10% 只有 29.8%\n'
+    +'· >=15% 反而回升一点, 但不如深跌端\n'
+    +'· 染色: 灰(0~15) → 淡黄(0~-5 与 >=15) → 金(-15~-5) → 红(<-15)';
+}
 var _aucTipRows = {};   // 代码 → 当前渲染的整行对象 (只在竞价打板模式填)
 function _aucAmtW(v){   // 元 → 万/亿 人读
   if(v==null||isNaN(v))return '--';
@@ -8547,7 +8629,7 @@ function aucSumHtml(r){
   h+=row('竞价金额（今）', _aucAmtW(r.auct_amt), 'var(--tx1)');
   var _ayw=(r.auct_amt_yday==null?null:(r.auct_amt_yday/1e4));
   h+=row('竞价金额（昨）', (_ayw==null?'--':(fmt(_ayw,1)+' 万')), aucAyCol(_ayw));
-  h+=row('昨日成交额', (pa==null?'--':(fmt(pa,2)+' 亿')), paCol);
+  h+=row('昨日成交额', (pa==null?'--':(fmt(pa,2)+' 亿')), aucPaCol(pa));   // v2.428 同款四档
   h+=row('封板率', (sr==null?'--':(fmt(sr,1)+'%')), srCol);
   h+=row('乖离率', (r.bias_val==null?'--':(fmt(r.bias_val,2)+'%')), aucBiasCol(r.bias_val));
   if(r.verdict_tx)h+=row('结论', escAttr(r.verdict_tx)+(r.reason?(' · '+escAttr(r.reason)):''), 'var(--tx1)');
@@ -9011,8 +9093,8 @@ function resetTableHead(headMode){
     //   ③「结论」挪到最后(换手之后) —— 操作列永远最后，所以是倒数第二。
     // v2.292/v2.341：「竞价占比」改名「竞总比」并加一层「竞昨比」——竞总比 = 竞价额 ÷ 昨日全天成交额；
     //   竞昨比 = 竞价额 ÷ 昨日竞价额，显示 xN(150% → x1.5)。两档**点表头切换**、状态进 localStorage。
-    midTh='<th class="th-flip" data-col="auct_ratio" onclick="qsFlipRatio(event)" style="width:60px" title="竞总比 = 竞价成交额 ÷ 昨日全天成交额 (入选区间 >=2%, v2.296 起不设上限: 太小=没人认可, 越大=竞价阶段资金越关注); 竞昨比 = 今日竞价额 ÷ 昨日竞价额 (x1.5 = 今天是昨天的 150%, 昨日竞价额只能回溯最近5个交易日, 更早显示 --)"><span class="hdr-swap"><i>竞总比</i><i>竞昨比</i></span></th><th data-col="vol_ratio" onclick="sortTable(\'vol_ratio\')" style="width:50px" title="量比 = 竞价量 ÷ (前5日均量 ÷ 240) — 入选条件 >1">量比</th><th data-col="seal_rate" onclick="sortTable(\'seal_rate\')" style="width:56px" title="封板率 (v2.274) = 最近500根K线里「收盘涨停」根数 ÷ 「最高价涨幅>9.5%」根数 × 100% — 分母按最高价算: 盘中摸过9.5%就算一次(含竞价一字/炸板回落), 分子要收盘真封住。K线不足500根则用全部。分母为0(从没摸过9.5%)显示 --">封板率</th>';
-    recTh='<th data-col="turnover" onclick="sortTable(\'turnover\')" style="width:56px" title="换手 = 实际换手率 = 成交量 ÷ 自由流通股本 (v2.274)。10:00 前显示昨日全天换手(方便 9:25 竞价选股), 10:00 后显示当日实时换手(看这只票有没有在出货); 鼠标悬停两行都显示">换手</th>'
+    midTh='<th class="th-flip" data-col="auct_ratio" onclick="qsFlipRatio(event)" style="width:60px" title="竞总比 = 竞价成交额 ÷ 昨日全天成交额 (入选区间 >=2%, v2.296 起不设上限: 太小=没人认可, 越大=竞价阶段资金越关注); 竞昨比 = 今日竞价额 ÷ 昨日竞价额 (x1.5 = 今天是昨天的 150%, 昨日竞价额只能回溯最近5个交易日, 更早显示 --)"><span class="hdr-swap"><i>竞总比</i><i>竞昨比</i></span></th><th data-col="vol_ratio" onclick="sortTable(\'vol_ratio\')" style="width:50px" title="量比 = 竞价量 ÷ (前5日均量 ÷ 240) — 入选条件 >1">量比</th><th class="th-flip" data-col="seal_rate" data-col2="prev_amt_yi" onclick="qsFlipSeal(event)" style="width:68px" title="点一下切换「封板率 / 昨总额(亿)」—— 封板率 = 最近500根K线里「收盘涨停」根数 ÷ 「最高价涨幅>9.5%」根数 × 100% (分母按最高价算: 盘中摸过9.5%就算一次, 分子要收盘真封住); 昨总额 = 昨日全天成交额(亿), <1亿最差"><span class="hdr-swap"><i>封板率</i><i>昨总额(亿)</i></span></th>';
+    recTh='<th class="th-flip" data-col="turnover" data-col2="bias_val" onclick="qsFlipTurn(event)" style="width:60px" title="点一下切换「换手 / 乖离率」—— 换手 = 成交量 ÷ 自由流通股本 (10:00 前是昨日全天, 之后是当日实时); 乖离率 = 昨日收盘偏离 MA20 的百分比, 越低越好, 0~15% 是「半山腰」最差档"><span class="hdr-swap"><i>换手</i><i>乖离率</i></span></th>'
       // v2.425 (2026-12-01 用户 m16328): 这一列表头点一下在「结论 / 类型」之间切换 ——
       //   用的是和「竞总比/竞昨比」同一套 .hdr-swap 双行叠放机制(不是重画表头, 所以不闪)。
       //   左边 data-col 仍是 verdict_tx (排序默认按结论), 类型排序用 type_tx。
@@ -9043,6 +9125,9 @@ function resetTableHead(headMode){
   $('tbl-head').setAttribute('data-peak', peakMark(headMode));
   // v2.341: 表头整块重建, 重建后要把显示档位重新套上(否则一直停在竞总比)
   try{ if(typeof hdrRatioApply==='function') hdrRatioApply(); }catch(e){}
+  /* v2.428: 表头整块重建后, 「封板率/昨总额」与「换手/乖离率」的档位也要重新套上 */
+  try{ if(typeof hdrSealApply==='function') hdrSealApply(); }catch(e){}
+  try{ if(typeof hdrTurnApply==='function') hdrTurnApply(); }catch(e){}
 }
 
 // ═══ v2.170: 三源轮换实时刷新 —— 停在哪页就刷哪页 ═══
@@ -10666,6 +10751,9 @@ function renderTable(filter){
       // v2.421 (2026-11-30 用户 m15136): 染色改成回测分档, 与主推区间(仍 4.5%~6%)解耦
       //   1~3% 绿 / 3~5% 红 / 5~8% 中性 / >=8% 金  —— 详见 aucApCol()
       var apCol=aucApCol(r.auct_pct);
+      // v2.428: 两个切换档的当前方向 (每行读一次 localStorage 太浪费, 这里只读全局变量)
+      var _sealSide=(typeof AUC_SEAL_SIDE==='string'?AUC_SEAL_SIDE:'seal');
+      var _turnSide=(typeof AUC_TURN_SIDE==='string'?AUC_TURN_SIDE:'turn');
       // 流通市值: 160 亿以上标红(不合格), 155~165 亿标黄(口径临界, 要人工复核)
       var mc=(r.mkt_cap==null?null:r.mkt_cap);
       var mcCol=(mc==null)?'var(--tx3)':((mc>=160)?'var(--red)':((r.cap_near)?'var(--gold)':'var(--tx2)'));
@@ -10711,11 +10799,7 @@ function renderTable(filter){
       var sr=(r.seal_rate==null?null:r.seal_rate);
       var srCol=(sr==null)?'var(--tx3)':((sr>=50)?'var(--green);font-weight:700':((sr>=30)?'var(--gold)':'var(--red)'));
       var srTxt=(sr==null)?'--':(fmt(sr,1)+'%');
-      var srTip=(sr==null)
-        ? '最近500根K线内没有一天最高涨幅 >9.5% — 这只票没有打板属性'
-        : ('封板率 '+fmt(sr,1)+'% (收盘涨停 '+r.seal_locked+' 次 / 最高涨幅>9.5% '+r.seal_touched+' 次)\n'
-           +'分母按最高价算: 盘中摸过9.5%就算一次(含竞价一字开盘、炸板回落)\n'
-           +'分子要收盘真封住 (收盘涨幅≥9.8%)。K线不足500根时用全部可用K线。');
+      var srTip=aucSealTip(r);   // v2.428: 提到顶层函数, 切换表头时就地改 tip 也用它
       // v2.274: 换手 = 实际换手率 = 成交量 ÷ 自由流通股本
       //   10:00 前后端给的是昨日全天换手, 之后给的是当日实时换手 (见 auction_scan.TURN_SWITCH_MIN)
       //   悬停同时显示昨日与今日两个值 —— 用户 m09088 明确要求
@@ -10724,16 +10808,17 @@ function renderTable(filter){
       var tvCol=aucTvCol(tv);
       var tvTxt=(tv==null)?'--':(fmt(tv,2)+'%');
       var tvTx=r.turnover_src==='today'?'今日':'昨日';
-      var tvTip='换手 '+fmt(tv,2)+'% — 当前显示的是「'+tvTx+'」实际换手率 (成交量 ÷ 自由流通股本)'
-        +'\n· 昨日全天: '+(r.turnover_y==null?'--':fmt(r.turnover_y,2)+'%')
-        +'\n· 今日实时: '+(r.turnover_t==null?'--':fmt(r.turnover_t,2)+'%')
-        +'\n· 10:00 前默认显示昨日(方便 9:25 竞价选股), 10:00 后默认显示当日(看有没有出货)'
-        +(r.free_shares?('\n· 自由流通股本 '+fmt(r.free_shares,1)+' 万股'):'\n· ⚠ 该票 CSV 还没有第9列自由流通股本, 算不出换手');
+      var tvTip=aucTurnTip(r);   // v2.428: 提到顶层函数
+      // v2.428: 乖离率是三档(换手列的切换档)
+      var biasCol=aucBiasCol(r.bias_val);
+      var biasTxt=(r.bias_val==null?'--':(fmt(r.bias_val,2)+'%'));
+      var biasTip=aucBiasTip(r);
       // 昨额列: 昨日全天成交额(亿元) — 硬条件⑩ 要求 >1 亿, <1 亿标红
       // v2.274: 表格不再显示这一列(位置换成「换手」), 但判定依据仍在, 这里保留变量备用
       var pa=(r.prev_amt_yi==null?null:r.prev_amt_yi);
-      var paCol=(pa==null)?'var(--tx3)':((pa<1)?'var(--red)':'var(--tx2)');
+      var paCol=aucPaCol(pa);         // v2.428: <1亿 灰 / 1~2 淡黄 / 2~8 金 / >=8 红
       var paTxt=(pa==null)?'--':fmt(pa,2);
+      var paTip=aucPaTip(r);
       // v2.398 (用户 m08007): 去掉「现价 >20 元」的 ⚠ 标红提醒 —— 20 元上限 v2.254 起
       //   就已放宽到 50 元不淘汰, 这个提示只制造噪音, 用户要求不再显示。
       //   后端仍返回 price_over20 字段(不影响任何淘汰判定), 仅前端不再消费。
@@ -10781,11 +10866,15 @@ function renderTable(filter){
         +'<i style="color:'+arCol+'">'+(ar==null?'--':(fmt(ar,2)+'%'))+'</i>'
         +'<i style="color:'+ayyCol+'">'+ayyTxt+'</i></span></td>'
         +'<td data-col="vol_ratio" style="color:'+vrCol+'">'+(vr==null?'--':fmt(vr,2))+'</td>'
-        +'<td data-col="seal_rate" style="color:'+srCol+'" title="'+escAttr(srTip)+'">'+srTxt+'</td>'
+        +'<td data-col="seal_rate" title="'+escAttr(_sealSide==='amt'?paTip:srTip)+'"><span class="hdr-swap">'
+        +'<i style="color:'+srCol+'">'+srTxt+'</i>'
+        +'<i style="color:'+paCol+'">'+paTxt+'</i></span></td>'
         +aurSecTd(r)   // v2.376: 行业里有票一字板 → 趋势色↔紫 呼吸
         +ztTd(r.sector)
         +conceptTd(r)
-        +'<td data-col="turnover" style="color:'+tvCol+'" title="'+escAttr(tvTip)+'">'+tvTxt+'</td>'
+        +'<td data-col="turnover" title="'+escAttr(_turnSide==='bias'?biasTip:tvTip)+'"><span class="hdr-swap">'
+        +'<i style="color:'+tvCol+'">'+tvTxt+'</i>'
+        +'<i style="color:'+biasCol+'">'+biasTxt+'</i></span></td>'
         +'<td data-col="verdict_tx" style="color:'+vCol+';font-weight:700;cursor:help"'
         +' onmouseenter="aucSumShow(event,\''+r.code+'\')" onmousemove="aucSumMove(event)" onmouseleave="hideTvTip()"'
         +'><span class="hdr-swap">'
@@ -18607,12 +18696,54 @@ function qsFlipRatio(ev){
   try { localStorage.setItem(AUC_RATIO_LS, AUC_RATIO_SIDE); } catch(e){}
   hdrRatioApply();
 }
+/* ═══ v2.428 (2026-12-02 用户 m17570) 封板率↔昨总额(亿) / 换手↔乖离率 ═══════════════════
+   和「竞总比/竞昨比」「结论/类型」同一套: body 类 + CSS opacity, 不重画表格, 所以不闪。
+   额外一步: 切完把每行的 data-bs-tip 就地换成对应那一档的说明 —— 两档悬停内容不同,
+   而 bsConv() 只在启动时把 title 搬成 data-bs-tip, 之后不会再改。 */
+var AUC_SEAL_LS='qt_auc_seal_side';
+var AUC_SEAL_SIDE='seal';        /* 'seal' = 封板率 | 'amt' = 昨总额(亿) */
+var AUC_TURN_LS='qt_auc_turn_side';
+var AUC_TURN_SIDE='turn';        /* 'turn' = 换手 | 'bias' = 乖离率 */
+function hdrSealApply(){ document.body.classList.toggle('hdr-sl', AUC_SEAL_SIDE==='amt'); }
+function hdrSealRead(){ try{ var v=localStorage.getItem(AUC_SEAL_LS); if(v==='amt'||v==='seal')AUC_SEAL_SIDE=v; }catch(e){} }
+function hdrTurnApply(){ document.body.classList.toggle('hdr-tb', AUC_TURN_SIDE==='bias'); }
+function hdrTurnRead(){ try{ var v=localStorage.getItem(AUC_TURN_LS); if(v==='bias'||v==='turn')AUC_TURN_SIDE=v; }catch(e){} }
+function _aucSwapTip(col, fn){
+  var tds=document.querySelectorAll('#tbl-body tr[data-code] td[data-col="'+col+'"]');
+  for(var i=0;i<tds.length;i++){
+    var tr=tds[i].parentNode;
+    var code=tr?tr.getAttribute('data-code'):'';
+    var r=(window._aucTipRows||{})[code];
+    if(!r)continue;
+    try{ tds[i].setAttribute('data-bs-tip', fn(r)); }catch(e){}
+  }
+}
+function qsFlipSeal(ev){
+  if(ev){ ev.preventDefault(); ev.stopPropagation(); }
+  if((window._scanMode||'')!=='auction')return;
+  AUC_SEAL_SIDE=(AUC_SEAL_SIDE==='amt')?'seal':'amt';
+  try{ localStorage.setItem(AUC_SEAL_LS, AUC_SEAL_SIDE); }catch(e){}
+  hdrSealApply();
+  _aucSwapTip('seal_rate', AUC_SEAL_SIDE==='amt'?aucPaTip:aucSealTip);
+}
+function qsFlipTurn(ev){
+  if(ev){ ev.preventDefault(); ev.stopPropagation(); }
+  if((window._scanMode||'')!=='auction')return;
+  AUC_TURN_SIDE=(AUC_TURN_SIDE==='bias')?'turn':'bias';
+  try{ localStorage.setItem(AUC_TURN_LS, AUC_TURN_SIDE); }catch(e){}
+  hdrTurnApply();
+  _aucSwapTip('turnover', AUC_TURN_SIDE==='bias'?aucBiasTip:aucTurnTip);
+}
+try{ window.qsFlipSeal=qsFlipSeal; window.qsFlipTurn=qsFlipTurn;
+     window.hdrSealApply=hdrSealApply; window.hdrTurnApply=hdrTurnApply; }catch(e){}
 /* 首帧：<body> 一出现就套上（DOMContentLoaded 之前 body 还没有，所以退到 DOMContentLoaded） */
 (function(){
   function boot(){
     hdrRatioRead();
     hdrRatioApply();
     try{ hdrVcolRead(); hdrVcolApply(); }catch(e){}   /* v2.425: 恢复「结论/类型」切换态 */
+    try{ hdrSealRead(); hdrSealApply(); }catch(e){}   /* v2.428: 恢复「封板率/昨总额」切换态 */
+    try{ hdrTurnRead(); hdrTurnApply(); }catch(e){}   /* v2.428: 恢复「换手/乖离率」切换态 */
     try{ idxSlotsFetch(); }catch(e){}   /* v2.360d: 拉一次两格的候选表 */
   }
 /* ---- v2.360d: 顶栏指数栏右键菜单 ---------------------------------------------
