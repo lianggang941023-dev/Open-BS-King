@@ -863,6 +863,29 @@ body:not(.hdr-tb) #result-table td[data-col="turnover"] .hdr-swap>i:nth-child(2)
    若不显式给宽度, 这一列会被 table-layout:auto 压到 31px 宽 (实测), 「28.49%」和
    「x695.49」直接压在量比列上。56px 是实测能同时容下 7 位数百分比和 xN.NN 的宽度。 */
 .hdr-swap{position:relative;display:block;height:1.15em;line-height:1.15em;white-space:nowrap;min-width:54px;text-align:right}
+/* ★ v2.429 (2026-12-02 用户 m17835「昨额(万)和竞昨比之间空闲空间稍大, 类型被挤出窗口」):
+   上面那个 min-width:54px 是 v2.292 专门为「竞总比(x695.49 = 46px)」定的。现在四组双档
+   共用同一个 .hdr-swap, 就变成一刀切:
+     竞总比 需要 46px / 封板率组(昨总额(亿) 52px 最宽) 需要 52 / 换手组 需要 39 / 结论组 需要 33
+   但全都吃 54px ⇒ 结论那一格白占 21px、换手白占 15px、竞总比白占 8px, 合计 44px 的空。
+   表格本来 778px 而容器只有 762px, 于是从右边被挤掉的就是最后一列「类型」(用户所说
+   "后面的类型表头被挤出窗口外部")。
+   ⇒ 按每列真实内容给 min-width, 一个像素都不多给。数值来源 = canvas measureText 实测
+      (10px 表头字 / 11px 数据字) + 左右各 5px padding, 已留 2px 余量:
+         auct_ratio  46  (数据 "103.87%" 46, 表头 "竞总比" 30)
+         seal_rate   52  (表头 "昨总额(亿)" 52, 数据 "100.0%" 39)
+         turnover    39  (数据 "-0.56%"/"63.83%" 39, 表头 "乖离率" 30)
+         verdict_tx 33  (数据 "二进三" 33, 表头 "结论/类型" 20)
+   ⚠ 全局 min-width:54px 保留做**兜底** —— 以后新加的双档列若没在上面登记, 仍按 54px
+     走 (宁可宽一点, 也不会被 table-layout:auto 压到 31px 打架)。 */
+#result-table th[data-col="auct_ratio"]>.hdr-swap,
+#result-table td[data-col="auct_ratio"]>.hdr-swap{min-width:46px}
+#result-table th[data-col="seal_rate"]>.hdr-swap,
+#result-table td[data-col="seal_rate"]>.hdr-swap{min-width:52px}
+#result-table th[data-col="turnover"]>.hdr-swap,
+#result-table td[data-col="turnover"]>.hdr-swap{min-width:39px}
+#result-table th[data-col="verdict_tx"]>.hdr-swap,
+#result-table td[data-col="verdict_tx"]>.hdr-swap{min-width:33px}
 .hdr-swap>i{font-style:normal;position:absolute;left:0;right:0;top:0;text-align:inherit;
   white-space:nowrap;will-change:opacity}
 /* v2.292c: 改用 <body> 类切换驱动 (原来用 @keyframes)。
@@ -871,10 +894,28 @@ body:not(.hdr-tb) #result-table td[data-col="turnover"] .hdr-swap>i:nth-child(2)
    好处二: 表头/表格重建 (resetTableHead / renderTable) 后新节点自动继承 body 状态,
    不需要重挂定时器。 */
 .hdr-swap>i{transition:opacity .30s ease-in-out}
-body:not(.hdr-b) .hdr-swap>i:nth-child(1){opacity:1}
-body:not(.hdr-b) .hdr-swap>i:nth-child(2){opacity:0}
-body.hdr-b       .hdr-swap>i:nth-child(1){opacity:0}
-body.hdr-b       .hdr-swap>i:nth-child(2){opacity:1}
+/* ★ v2.429 (2026-12-02 用户 m17835「从昨总额(亿)切回封板率, 封板率整列不可见(含表头)」):
+   ★★ 这四条原来是**无作用域**的 body.hdr-b .hdr-swap>i{...} —— v2.292 写的时候只有
+      「竞总比/竞昨比」一组双档, 全局压 opacity 没问题; 但 v2.425 加了「结论/类型」,
+      v2.428 又加了「封板率/昨总额(亿)」「换手/乖离率」, 这条全局规则会把**所有**双档格的
+      第 1 行压成 opacity:0, 而后面三组自己的"未选中"规则只负责把第 2 行也压成 0
+      ⇒ 两个 <i> 同时透明 = 整格全空, 表头和数据一起消失 (用户截图里量比和行业之间的
+      封板率、概念和类型之间的换手, 就是这两格)。
+   ★ 修法: 给 hdr-b 加作用域, 只驱动 auct_ratio 那一格 (它本来就是为竞总比写的)。
+   ★ 同时补一条**兜底默认**(第1行显/第2行隐): 以后再加双档列忘了写规则, 也只会有
+     一格不切换, 不会整列全瞎 —— 全透明的失败模式比不切换难查太多。
+   ★ 注意特异性: 兜底规则是 (0,1,1), 各组自己的规则是 (1,4,x), 组规则照样赢,
+     所以兜底不会盖掉 hdr-ty / hdr-sl / hdr-tb 的切换。 */
+.hdr-swap>i:nth-child(1){opacity:1}
+.hdr-swap>i:nth-child(2){opacity:0}
+body:not(.hdr-b) #result-table th[data-col="auct_ratio"] .hdr-swap>i:nth-child(1),
+body:not(.hdr-b) #result-table td[data-col="auct_ratio"] .hdr-swap>i:nth-child(1){opacity:1}
+body:not(.hdr-b) #result-table th[data-col="auct_ratio"] .hdr-swap>i:nth-child(2),
+body:not(.hdr-b) #result-table td[data-col="auct_ratio"] .hdr-swap>i:nth-child(2){opacity:0}
+body.hdr-b       #result-table th[data-col="auct_ratio"] .hdr-swap>i:nth-child(1),
+body.hdr-b       #result-table td[data-col="auct_ratio"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-b       #result-table th[data-col="auct_ratio"] .hdr-swap>i:nth-child(2),
+body.hdr-b       #result-table td[data-col="auct_ratio"] .hdr-swap>i:nth-child(2){opacity:1}
 /* ★ v2.292b (2026-11-13 用户 m13937「交替显示没做出来，还是固定为竞总比」):
    这里原本有一条 @media (prefers-reduced-motion:reduce) 降级 —— 把第二档 display:none。
    实测用户机器的 Windows「在窗口中显示动画控件和元素」是**关闭**的
@@ -9093,12 +9134,12 @@ function resetTableHead(headMode){
     //   ③「结论」挪到最后(换手之后) —— 操作列永远最后，所以是倒数第二。
     // v2.292/v2.341：「竞价占比」改名「竞总比」并加一层「竞昨比」——竞总比 = 竞价额 ÷ 昨日全天成交额；
     //   竞昨比 = 竞价额 ÷ 昨日竞价额，显示 xN(150% → x1.5)。两档**点表头切换**、状态进 localStorage。
-    midTh='<th class="th-flip" data-col="auct_ratio" onclick="qsFlipRatio(event)" style="width:60px" title="竞总比 = 竞价成交额 ÷ 昨日全天成交额 (入选区间 >=2%, v2.296 起不设上限: 太小=没人认可, 越大=竞价阶段资金越关注); 竞昨比 = 今日竞价额 ÷ 昨日竞价额 (x1.5 = 今天是昨天的 150%, 昨日竞价额只能回溯最近5个交易日, 更早显示 --)"><span class="hdr-swap"><i>竞总比</i><i>竞昨比</i></span></th><th data-col="vol_ratio" onclick="sortTable(\'vol_ratio\')" style="width:50px" title="量比 = 竞价量 ÷ (前5日均量 ÷ 240) — 入选条件 >1">量比</th><th class="th-flip" data-col="seal_rate" data-col2="prev_amt_yi" onclick="qsFlipSeal(event)" style="width:68px" title="点一下切换「封板率 / 昨总额(亿)」—— 封板率 = 最近500根K线里「收盘涨停」根数 ÷ 「最高价涨幅>9.5%」根数 × 100% (分母按最高价算: 盘中摸过9.5%就算一次, 分子要收盘真封住); 昨总额 = 昨日全天成交额(亿), <1亿最差"><span class="hdr-swap"><i>封板率</i><i>昨总额(亿)</i></span></th>';
-    recTh='<th class="th-flip" data-col="turnover" data-col2="bias_val" onclick="qsFlipTurn(event)" style="width:60px" title="点一下切换「换手 / 乖离率」—— 换手 = 成交量 ÷ 自由流通股本 (10:00 前是昨日全天, 之后是当日实时); 乖离率 = 昨日收盘偏离 MA20 的百分比, 越低越好, 0~15% 是「半山腰」最差档"><span class="hdr-swap"><i>换手</i><i>乖离率</i></span></th>'
+    midTh='<th class="th-flip" data-col="auct_ratio" onclick="qsFlipRatio(event)" style="width:56px" title="竞总比 = 竞价成交额 ÷ 昨日全天成交额 (入选区间 >=2%, v2.296 起不设上限: 太小=没人认可, 越大=竞价阶段资金越关注); 竞昨比 = 今日竞价额 ÷ 昨日竞价额 (x1.5 = 今天是昨天的 150%, 昨日竞价额只能回溯最近5个交易日, 更早显示 --)"><span class="hdr-swap"><i>竞总比</i><i>竞昨比</i></span></th><th data-col="vol_ratio" onclick="sortTable(\'vol_ratio\')" style="width:50px" title="量比 = 竞价量 ÷ (前5日均量 ÷ 240) — 入选条件 >1">量比</th><th class="th-flip" data-col="seal_rate" data-col2="prev_amt_yi" onclick="qsFlipSeal(event)" style="width:62px" title="点一下切换「封板率 / 昨总额(亿)」—— 封板率 = 最近500根K线里「收盘涨停」根数 ÷ 「最高价涨幅>9.5%」根数 × 100% (分母按最高价算: 盘中摸过9.5%就算一次, 分子要收盘真封住); 昨总额 = 昨日全天成交额(亿), <1亿最差"><span class="hdr-swap"><i>封板率</i><i>昨总额(亿)</i></span></th>';
+    recTh='<th class="th-flip" data-col="turnover" data-col2="bias_val" onclick="qsFlipTurn(event)" style="width:50px" title="点一下切换「换手 / 乖离率」—— 换手 = 成交量 ÷ 自由流通股本 (10:00 前是昨日全天, 之后是当日实时); 乖离率 = 昨日收盘偏离 MA20 的百分比, 越低越好, 0~15% 是「半山腰」最差档"><span class="hdr-swap"><i>换手</i><i>乖离率</i></span></th>'
       // v2.425 (2026-12-01 用户 m16328): 这一列表头点一下在「结论 / 类型」之间切换 ——
       //   用的是和「竞总比/竞昨比」同一套 .hdr-swap 双行叠放机制(不是重画表头, 所以不闪)。
       //   左边 data-col 仍是 verdict_tx (排序默认按结论), 类型排序用 type_tx。
-      +'<th class="th-flip" data-col="verdict_tx" data-col2="type_tx" onclick="qsFlipVerdict(event)" style="width:56px"'
+      +'<th class="th-flip" data-col="verdict_tx" data-col2="type_tx" onclick="qsFlipVerdict(event)" style="width:44px"'
       +' title="点一下切换「结论 / 类型」两栏 —— 结论: 主推(红)/推荐(橙)/备选(红)/备选*(橙)/谨慎/观察/参考(紫); 类型: 首板/弱转强/一进二/二进三…(弱转强优先>首板)。悬停看逐条判定原因">'
       +'<span class="hdr-swap"><i>结论</i><i>类型</i></span></th>';
   }else if(headMode==='rebound'){
