@@ -141,7 +141,15 @@ HARD_PREV_AMT_MIN = YDAY_AMT_MIN  # 昨日成交额 >= 5000 万
 #   用户原话:「"主推"改成竞价涨幅在4.5%-6%区间，包含4.5%和6%，按竞总比排序」
 AUCT_PCT_MAIN_LO = 4.5   # 主推区间下限 (%) —— 闭区间, =4.5 算进
 AUCT_PCT_MAIN_HI = 6.0   # 主推区间上限 (%) —— 闭区间, =6.0 算进
+# v2.426 (2026-12-01 用户 m17070): 弱转强门槛 1.2 -> 1.5
+#   依据: 11-26 定 1.2 当天命中的 4 只里, 真正涨上去的两只 VR5 是 2.62 / 1.59,
+#   而卡在 1.2~1.3 那两只(北京科锐 1.27 / 创新医疗 1.29)恰恰是失败案例。
+#   全市场统计(11-30): 阴线+放量 259 只, VR5>=1.2 有 197 只(几乎没筛),
+#   >=1.5 只有 86 只, >=2.0 只有 21 只 ⇒ 1.2 基本等于不筛。
+W2S_VR_MIN = 1.5         # 弱转强: 昨日 5 日量比下限
+W2S_ZT_LOOKBACK = 5      # 弱转强: 昨日及之前几个交易日内必须出现过涨停
 AUCT_PCT_HI = 7.0        # v2.295: ≥7% 判淘汰(原来是 MAIN_HI 兼任, 现在两者分开了)
+
 VOLRATIO_MIN = 5.0       # 量比下限 (v2.262: 由 1.0 提高到 5.0, 与 HARD_VOLRATIO_MIN 同步)
 LIMITUP_DAYS = 20        # 「20日内现涨停」窗口
 LIMITUP_PCT = 9.8        # 涨停判定阈值 (收盘涨幅 %)
@@ -747,6 +755,33 @@ def had_limit_up(rows, back=LIMITUP_DAYS):
     return False
 
 
+def _limitup_within(hist, n=W2S_ZT_LOOKBACK):
+    """v2.426 (2026-12-01 用户 m17070): 昨日及之前 n 个交易日内是否出现过涨停
+
+    hist 是「数据日之前」的 K 线(hist[-1] = 昨日), 与 had_limit_up /
+    _lianban_before 用的是同一份序列、同一个涨停判据(收盘涨幅 >= LIMITUP_PCT)。
+
+      had_limit_up(hist, back=20)   → 最近 20 日内有没有涨停过 (粗, 连板梯队用)
+      _lianban_before(hist)         → 从昨日往前**连续**几根涨停 (类型列 一进二/二进三 用)
+      _limitup_within(hist, n=5)    → 昨日往前 n 根内**任意一根**涨停 (弱转强用)
+
+    ★ 用户原话「跑选股的前5日内有过涨停」—— 目的是剔除「没有涨停基因、
+      成交本来就清淡」的票(华润双鹤 1.53 倍 / 福元医药 1.24 倍就是这类):
+      它们量比过线只是相对自己前 5 天略微放大, 不是游资进场的放量。
+    """
+    if not hist or len(hist) < 2:
+        return False
+    lo = max(1, len(hist) - n)
+    for i in range(lo, len(hist)):
+        pc = hist[i - 1].get('close') or 0.0
+        cc = hist[i].get('close') or 0.0
+        if pc <= 0:
+            continue
+        if (cc - pc) / pc * 100.0 >= LIMITUP_PCT:
+            return True
+    return False
+
+
 def _lianban_before(hist):
     """v2.425 (2026-12-01 用户 m16328): 截至昨日收盘的连续涨停根数
 
@@ -923,6 +958,10 @@ def evaluate_one(code, name, rows, quote, prev_amt=None, prev5_vol=None,
         #   ★ 用 len(hist)-1 从昨日往前数, 遇到第一根不涨停就停 —— 这样算的是
         #     「截至昨日的连续涨停天数」, 正是用户说的一进二/二进三的"进"的起点。
         'lianban_y': _lianban_before(hist),
+        # v2.426 (2026-12-01 用户 m17070): 弱转强要加一条「有涨停基因」——
+        #   昨日及之前 5 个交易日内出现过涨停才算。没有涨停的票成交量本来就清淡,
+        #   它的 5 日量比过线只是相对自己略微放大, 不是真放量。
+        'prev_zt5': _limitup_within(hist, W2S_ZT_LOOKBACK),
     }
 
 
@@ -1128,8 +1167,9 @@ def type_text(r):
 
     ★ 优先级: 弱转强 > 首板 (用户原话「弱转强优先级＞首板, 如果满足弱转强则不再显示首板」)
     ★ 弱转强判据必须与前端 aucW2S() 完全一致, 否则同一只票两处显示不同:
-        前端 terminal.html 的 aucW2S(r): prev_yin && prev_up_vol && prev_vr5 >= 1.2
-        这里逐字复刻 (AUC_W2S_VR = 1.2)
+        前端 terminal.html 的 aucW2S(r):
+          prev_yin && prev_up_vol && prev_vr5 >= 1.5 && prev_zt5
+        这里逐字复刻 (W2S_VR_MIN = 1.5, 前端 AUC_W2S_VR = 1.5)
     ★ 只有「昨日没涨停」时才可能是首板/弱转强 —— 昨日涨停了就是 n 进 n+1,
       那是"连板晋级"问题, 不是"首板"问题。
     """
@@ -1139,9 +1179,11 @@ def type_text(r):
         #   ⇒ 「一进二」= _cn_num(lb) 进 _cn_num(lb+1)
         return '%s进%s' % (_cn_num(lb), _cn_num(lb + 1))
     # 昨日没涨停 —— 弱转强优先
+    # v2.426 (用户 m17070): 门槛 1.2 -> 1.5, 且必须「5 日内有过涨停」
     _v = r.get('prev_vr5')
     _v = None if _v is None else float(_v)
-    if r.get('prev_yin') and r.get('prev_up_vol') and (_v is not None and _v >= 1.2):
+    if (r.get('prev_yin') and r.get('prev_up_vol') and r.get('prev_zt5')
+            and (_v is not None and _v >= W2S_VR_MIN)):
         return '弱转强'
     return '首板'
 
@@ -2060,6 +2102,16 @@ def to_scan_rows(res):
             #     用户原话「不再有"淘汰"这个结论」。
             #   ★ 取不到时退回「观察」而不是「淘汰」: 万一 judge_verdicts 抛异常,
             #     宁可让所有票显示成"观察"(中性), 也不要凭空给人一个"淘汰"的判决。
+            # v2.426 (2026-12-01): 补下发弱转强判据字段 —— 前端 aucW2S() 一直读
+            #   prev_yin / prev_up_vol / prev_vr5 这三个, 但 to_scan_rows 从 v2.392
+            #   起就没把它们发出去过 ⇒ 简称彩虹染色从来没生效(实测 7 个版本全都缺)。
+            #   后端 evaluate_one() 早就算好了, 只是倒数据时漏了。
+            'prev_yin': r.get('prev_yin'),
+            'prev_up_vol': r.get('prev_up_vol'),
+            'prev_vr5': r.get('prev_vr5'),
+            'prev_vr1': r.get('prev_vr1'),
+            'prev_date': r.get('prev_date'),
+            'prev_zt5': r.get('prev_zt5'),
             'verdict_tx': (r.get('verdict_tx') or '观察'),
             # v2.425: 五条规则的中间量 —— 前端浮窗要解释"为什么是这个结论"
             'vgrp': (r.get('_vgrp') or ''),
