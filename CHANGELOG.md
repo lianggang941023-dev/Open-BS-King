@@ -20,6 +20,131 @@
 ---
 
 ---
+# v2.432 — 2026-12-03 「类型」列六档染色 + 「竞价涨幅」长按切换成「实体涨幅」
+
+> 起因：用户 m18705 ——
+> 「我想给"类型"表头的不同结果昨染色，"首板"保持现在的白色，"弱转强"改成静态彩虹色和股票简称的彩虹色一致，
+> "一进二"为淡绿色，"二进三"为淡黄色，"三进四"为橙色，"四进五"以及后面更高的均为红色，也就是说红色是上限了。
+> 然后给"竞价涨幅"这个表头做一个长按1秒的交互逻辑，鼠标左键长按1秒可切换成表头"实体涨幅"……」
+
+## 一、「类型」列六档染色
+
+原来类型那格只有两种颜色（`lianban_y>0` 金 / 其余 `--tx1`），信息密度太低。改成按 `lianban_y` 分六档：
+
+| 类型 | `lianban_y` | 颜色 | 变量 |
+|---|---|---|---|
+| 首板 | 0 且非弱转强 | 白 | `--tx1` |
+| 弱转强 | 0 且命中弱转强 | **静态彩虹**（与简称列同一个 `--rainbow`） | `--gold` 打底 → `@supports` 内渐变裁字 |
+| 一进二 | 1 | 淡绿 | `--lgreen` |
+| 二进三 | 2 | 淡黄 | `--lyellow` |
+| 三进四 | 3 | 橙 | `--orange` |
+| 四进五及以上 | >=4 | 红（上限） | `--red` |
+
+弱转强的彩虹**没有新造**，复用简称列那套写法包成 `.rb-txt.on`：
+
+```css
+.rb-txt.on{font-weight:700;color:var(--gold)}
+@supports((-webkit-background-clip:text) or (background-clip:text)){
+  .rb-txt.on{background:var(--rainbow);-webkit-background-clip:text;background-clip:text;
+             -webkit-text-fill-color:transparent;color:transparent}
+}
+```
+
+`--rainbow` 是 v2.292 就定义好的同一个变量（`linear-gradient(90deg,#ff3b3b,#ff9500,#ffd60a,#34c759,#32ade6,#bf5af2,#ff3b3b)`），
+所以类型列的「弱转强」和简称列的彩虹**逐像素一致**，换主题也跟着走。
+
+## 二、「竞价涨幅」长按 1 秒 → 「实体涨幅」
+
+### 为什么必须用长按
+
+「竞价涨幅」这一列本来就有单击排序（高→低 / 低→高），单击是最高频操作。
+如果直接用点击切换列，排序入口就没了。所以定为：**单击 = 排序，长按 1 秒 = 切档**。
+
+实现要点（`_aucEtT` 定时器 + `_aucEtFired` 标志）：
+
+```js
+function aucEtDown(ev){ ...; _aucEtFired=false; _aucEtT=setTimeout(function(){
+    _aucEtT=null; _aucEtFired=true;
+    AUC_ET_SIDE=(AUC_ET_SIDE==='et')?'ap':'et';
+    localStorage.setItem(AUC_ET_LS, AUC_ET_SIDE);
+    hdrEtApply(); _aucSwapTip('auct_pct', AUC_ET_SIDE==='et'?aucEtTip:aucApTip);
+  }, 1000); }
+function aucEtUp(){ if(_aucEtT){ clearTimeout(_aucEtT); _aucEtT=null; } }
+function aucEtClick(ev){ if(_aucEtFired){ _aucEtFired=false; ev.preventDefault(); ev.stopPropagation(); return false; }
+  sortTable('auct_pct'); return false; }
+```
+
+- 短按（<1 秒）：`aucEtUp` 清掉定时器 → `aucEtClick` 照常走 `sortTable`
+- 长按（>=1 秒）：定时器已翻转档位并置 `_aucEtFired=true` → 松开后那次 `click` 被 `preventDefault` 吞掉，**不会顺带排序**
+- 鼠标移出表头也会 `aucEtUp()`，避免"按下去移走"留下悬挂定时器
+
+### 实体涨幅怎么算
+
+`实体涨幅 = (现价 - 开盘价) / 开盘价 × 100%`，现价高于开盘价红色、低于开盘价绿色、相等灰色。
+和「竞价涨幅」（9:25 定格、全天不变）正好互补 —— 一个看你以什么价进场，一个看你进场后走成什么样。
+
+### 老缓存没有 `open` 字段怎么办
+
+`to_scan_rows()` 这次补了 `'open': r.get('open')`，但**历史落盘缓存里没有这个字段**（`_patch_scan_slot()` 的白名单也不含它）。
+所以前端加了反推兜底：
+
+```js
+function _aucOpenOf(r){
+  if(r.open!=null && +r.open>0) return +r.open;              /* 新缓存: 直接用 */
+  if(r.prev!=null && r.auct_pct!=null)
+    return Math.round(+r.prev*(1+(+r.auct_pct)/100)*100)/100; /* 老缓存: 昨收×(1+竞价涨幅) 反推 */
+  return null;
+}
+```
+
+**实测反推精度**：用 5 只票（600468 / 600505 / 603232 / 603687 / 603324）拿 `prev×(1+ap/100)` 反推的开盘价
+与 K 线 CSV 里的真实 `open` 逐个比对，**差 +0.00**，实体涨幅逐只一致。
+
+### 盘中实时重算
+
+挂在已有的 `qcyPaint(map)` 里（和距峰、距均线、换手率同一批重画）：
+拿到本次回包的实时 `v.price` → 用 `_aucOpenOf(rowMap[code])` 取开盘价 → 算 `(v.price-open)/open` 写进第 2 个 `<i>` 的 `textContent` 与 `style.color`。
+不额外发请求、不额外起定时器。
+
+### 状态记忆
+
+`localStorage['qt_auc_et_side']` = `'ap'` | `'et'`，刷新后自动恢复上次那一档（与「竞总比/竞昨比」「封板率/昨总额」「换手/乖离率」「结论/类型」同款机制）。
+
+## 三、顺手修掉：涨停原因浮窗挂错列
+
+`ztReasonDecorate()` 原来是按表头文字找「涨幅」列：
+
+```js
+if((ths[i].textContent||'').indexOf('涨幅')>=0){ idx=i; break; }
+```
+
+v2.432 之前这一列是唯一的「涨幅」，所以没问题。但这轮给「竞价涨幅」也加了自己的浮窗之后暴露出问题：
+**「竞价涨幅」表头也含「涨幅」二字，而且排在第 1 列**，于是 83 条涨停原因全挂在了竞价涨幅格上（26 只里有 12 只被占）。
+
+改成按 `data-col` 精确定位：
+
+```js
+if(ths[i].getAttribute('data-col')==='change_pct'){ idx=i; break; }
+```
+再补一条按全文「涨幅」的回落，兼容下钻表这类没有 `data-col` 的表头。
+
+## 实测记录
+
+- 类型六档色值（深色）：首板 `rgb(196,196,203)` / 一进二 `rgb(156,216,174)` / 二进三 `rgb(240,220,144)` / 三进四 `rgb(240,144,48)` / 四进五+ `rgb(240,64,80)`
+- 弱转强：`class="rb-txt on"`、`color: rgb(240,192,64)`、`background-image: linear-gradient(90deg, rgb(255,59,59), rgb(255,149,0), rgb(255,214,10), …)` —— 与简称列彩虹同一条
+- 浅色主题六档：首板 `rgb(58,67,83)` / 一进二 `rgb(47,125,79)` / 二进三 `rgb(138,109,16)` / 三进四 橙 / 弱转强 `rgb(154,107,0)` + `rb-txt on`
+- 长按链路：`before {side:'ap', body:'hdr-ty', i:['1','0']}` → 按住 1150ms → `{side:'et', body:'hdr-ty hdr-et', i:['0','1']}`，且 `sortCol/sortDir` 未被改动
+- 单击：短按 220ms → 档位不变、`sortDir` 由 `-1` 变 `1` ⇒ 排序生效、互不干扰
+- 刷新保持：reload 后 `AUC_ET_SIDE='et'`、`body='hdr-ty hdr-et'`、`localStorage='et'`
+- 盘中重算：人为把 `603232` 的实时价改成开盘价 × 0.95 → 实体从 `-6.31%` 变 `-5.02%`、颜色转绿
+- 竞价涨幅格浮窗 26/26 全部是新说明；`change_pct` 格上正确挂「涨停原因: 瞳芯半导体+GPU芯片+…」
+
+## 教训
+
+**同一个词出现在两个表头上时，绝不能用 `textContent.indexOf()` 定位列。** 必须用 `data-col`。
+这次是「竞价涨幅」和「涨幅」同时含「涨幅」，恰好「竞价涨幅」在第 1 列、`break` 提前命中，把涨停原因的宿主劫走了 —— 而这一劫发生在**加浮窗之前是看不出来的**（那格原来没有 tip，被劫了也没现象）。
+
+---
 # v2.431 — 2026-12-02 修 v2.430 的判据错误：判的是「收盘涨停」而不是「竞价涨停」
 
 > 起因：v2.430 上线后用户 m18428 一句话点破 ——

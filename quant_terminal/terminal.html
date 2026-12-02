@@ -664,6 +664,17 @@ body:not(.hdr-tb) #result-table th[data-col="turnover"] .hdr-swap>i:nth-child(2)
 body:not(.hdr-tb) #result-table td[data-col="turnover"] .hdr-swap>i:nth-child(2){opacity:0}
 #result-table td[data-col="turnover"] .hdr-swap>i{left:0;right:0;text-align:center}
 #result-table th[data-col="turnover"] .hdr-swap>i{left:0;right:0;text-align:center}
+/* v2.432 (2026-12-03 用户 m18705): 「竞价涨幅 / 实体涨幅」长按 1 秒切换。
+   与 hdr-sl / hdr-tb 完全同一套 body 类机制 (纯 CSS opacity, 不重画, 不闪)。
+   为什么要长按而不是单击: 单击要留给 sortTable('auct_pct') 做高→低/低→高 排序。 */
+body.hdr-et #result-table th[data-col="auct_pct"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-et #result-table th[data-col="auct_pct"] .hdr-swap>i:nth-child(2){opacity:1}
+body.hdr-et #result-table td[data-col="auct_pct"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-et #result-table td[data-col="auct_pct"] .hdr-swap>i:nth-child(2){opacity:1}
+body:not(.hdr-et) #result-table th[data-col="auct_pct"] .hdr-swap>i:nth-child(2){opacity:0}
+body:not(.hdr-et) #result-table td[data-col="auct_pct"] .hdr-swap>i:nth-child(2){opacity:0}
+#result-table td[data-col="auct_pct"] .hdr-swap>i{left:0;right:0;text-align:center}
+#result-table th[data-col="auct_pct"] .hdr-swap>i{left:0;right:0;text-align:center}
 /* v2.309 (2026-11-14 用户 m17854): 股票列表行间距 +2px —— 用户要求「除龙头战法外每个股票的行间距增加 2px,
    包括板块下钻股票列表」。原 padding 上下各 2px ⇒ 改 4px (2+2)。龙头战法行不在 #result-table 里? 见下。 */
 #result-table td{padding:4px 5px;border-bottom:1px solid var(--row-line);white-space:nowrap}
@@ -710,6 +721,17 @@ body:not(.hdr-tb) #result-table td[data-col="turnover"] .hdr-swap>i:nth-child(2)
 .nz-txt.on{font-weight:700;color:var(--gold)}
 @supports((-webkit-background-clip:text) or (background-clip:text)){
   .nz-txt.on{
+    background:var(--rainbow);
+    -webkit-background-clip:text;background-clip:text;
+    -webkit-text-fill-color:transparent;color:transparent;
+  }
+}
+
+/* v2.432 (2026-12-03 用户 m18705): 「类型」列里的「弱转强」也用静态彩虹,
+   与简称列的 .rainbow 完全同一套渐变(同一个 --rainbow 变量), 刻意不加动画。 */
+.rb-txt.on{font-weight:700;color:var(--gold)}
+@supports((-webkit-background-clip:text) or (background-clip:text)){
+  .rb-txt.on{
     background:var(--rainbow);
     -webkit-background-clip:text;background-clip:text;
     -webkit-text-fill-color:transparent;color:transparent;
@@ -9106,7 +9128,12 @@ function resetTableHead(headMode){
     firstTh='<th data-col="sync_pct" onclick="sortTable(\'sync_pct\')" style="width:44px" title="放量倍数 = 今日成交量 ÷ 前5日均量 — 本模式默认按它从小到大排(量比小的在前); 回测(39个月期末样本,持有20个交易日): 原始中位 +0.39%, 叠加放量≥1.2倍后 +1.40%; 可用表头上方「涨停=」勾选框按前 20 日(不含今天)涨停次数过滤">量比</th>';
   }else if(headMode==='auction'){
     // v2.249 (2026-11-06) 竞价打板 14 列 — 第1列=竞价涨幅(也是主排键), 默认按它降序
-    firstTh='<th data-col="auct_pct" onclick="sortTable(\'auct_pct\')" style="width:56px" title="竞价涨幅 = (今开-昨收)/昨收 — 9:25 集合竞价定格价; 主推/备选/备选* 只取 4.5%~6% (含两端, 按竞总比降序取前三): &gt;=7% 淘汰, 1%~4.5% 只观察；颜色=回测分档(与主推区间无关): 1~3% 绿(最优) / 3~5% 红(最差) / 5~8% 中性 / &gt;=8% 金(须量比&gt;=30)">竞价涨幅</th>';
+    /* v2.432 (用户 m18705): 长按 1 秒 <-> 「实体涨幅」; 单击仍旧排序 */
+    firstTh='<th class="th-flip" data-col="auct_pct" data-col2="body_pct"'
+      +' onclick="return aucEtClick(event)" onmousedown="aucEtDown(event)"'
+      +' onmouseup="aucEtUp()" onmouseleave="aucEtUp()" style="width:56px"'
+      +' title="竞价涨幅 = (今开-昨收)/昨收 — 9:25 集合竞价定格价; 颜色=回测分档: 1~3% 绿(最优) / 3~5% 红(最差) / 5~8% 中性 / &gt;=8% 金(须量比&gt;=30)；单击=排序(高→低/低→高); **长按 1 秒**切换成「实体涨幅」=(现价-开盘价)/开盘价, 盘中随实时价重算">'
+      +'<span class="hdr-swap"><i>竞价涨幅</i><i>实体涨幅</i></span></th>';
   }else if(headMode==='rebound'){
     // v2.257 (2026-11-07) 超跌反弹 14 列 — 第1列=自5日低反弹%(也是主排键), 默认按它**升序**
     firstTh='<th data-col="rebound" onclick="sortTable(\'rebound\')" style="width:48px" title="自近5日最低价反弹% = (现价 - 近5日最低价) / 近5日最低价 — 入选上限 +13%; 本模式默认按它从小到大排(反弹越小=越刚启动, 越靠前)">反弹</th>';
@@ -9241,7 +9268,11 @@ function ztReasonDecorate(){
   var idx=-1, ths=null, fr=bd.firstElementChild;
   if(fr&&fr.querySelector&&fr.querySelector('th')) ths=fr.querySelectorAll('th');
   else { var hd=$('tbl-head'); if(hd) ths=hd.querySelectorAll('th'); }
-  if(ths){ for(var i=0;i<ths.length;i++){ if((ths[i].textContent||'').indexOf('涨幅')>=0){ idx=i; break; } } }
+  /* v2.432 (用户 m18705): 按 data-col 精确找「涨幅」列。
+     原来用 (textContent||'').indexOf('涨幅') —— 第 1 列「竞价涨幅」也含「涨幅」二字,
+     所以涨停原因一直挂在竞价涨幅格上, 而竞价涨幅格现在有自己的说明浮窗, 会互相覆盖。 */
+  if(ths){ for(var i=0;i<ths.length;i++){ if(ths[i].getAttribute('data-col')==='change_pct'){ idx=i; break; } } }
+  if(idx<0 && ths){ for(var j=0;j<ths.length;j++){ if((ths[j].textContent||'')==='涨幅'){ idx=j; break; } } }
   if(idx<0)return;
   for(var k=0;k<trs.length;k++){
     var tr=trs[k], code=tr.getAttribute('data-code')||'';
@@ -9462,6 +9493,21 @@ function qcyPaint(map){
                : {nz_open:+(cq.getAttribute('data-nz-open')||0)};
       _paintNz(cq, nzHit(_nzr, v.price));
     }
+    // v2.432 (用户 m18705): 「实体涨幅」盘中随实时价重算 —— 与竞价涨幅同一格的两个 <i>,
+    //   第 1 个定格不动, 第 2 个跟着本次回包的现价算 (现价 vs 开盘价)。
+    try{
+      var _eci=cm['auct_pct'];
+      if(_eci!=null && tr.cells[_eci]){
+        var _eis=tr.cells[_eci].querySelectorAll('.hdr-swap>i');
+        if(_eis && _eis.length>=2){
+          var _erw=(rowMap&&rowMap[code])?rowMap[code]:null;
+          var _eop=_aucOpenOf(_erw||{});
+          var _eon=(_eop && v.price!=null)?((v.price-_eop)/_eop*100):null;
+          _eis[1].textContent=(_eon==null)?'--':(fmt(_eon,2)+'%');
+          _eis[1].style.color=(_eon==null)?'var(--tx3)':((_eon>0)?'var(--up)':((_eon<0)?'var(--dn)':'var(--tx2)'));
+        }
+      }
+    }catch(e){}
     // v2.227: 同一拍把距峰/距均线也算出来写进内存并重绘 (不等下一轮、不重画整表)
     if(rowMap && rowMap[code]){
       var _rw=rowMap[code];
@@ -10800,6 +10846,25 @@ function renderTable(filter){
       // v2.421 (2026-11-30 用户 m15136): 染色改成回测分档, 与主推区间(仍 4.5%~6%)解耦
       //   1~3% 绿 / 3~5% 红 / 5~8% 中性 / >=8% 金  —— 详见 aucApCol()
       var apCol=aucApCol(r.auct_pct);
+      // v2.432 (用户 m18705): 「实体涨幅」= (现价 - 开盘价) / 开盘价, 与竞价涨幅同格双档
+      var _eOpen=_aucOpenOf(r);
+      var _ePx=(r.price==null?null:+r.price);
+      var _eVal=(_eOpen&&_ePx!=null)?((_ePx-_eOpen)/_eOpen*100):null;
+      var etTxt=(_eVal==null)?'--':(fmt(_eVal,2)+'%');
+      var etCol=(_eVal==null)?'var(--tx3)':((_eVal>0)?'var(--up)':((_eVal<0)?'var(--dn)':'var(--tx2)'));
+      var apTxt=(r.auct_pct==null)?'--':(fmt(r.auct_pct,2)+'%');
+      var apTip=aucApTip(r), etTip=aucEtTip(r);
+      // v2.432 (用户 m18705): 「类型」列染色 —— 首板白 / 弱转强静态彩虹 /
+      //   一进二淡绿 / 二进三淡黄 / 三进四橙 / 四进五及以上红(红色是上限)
+      var _tt=r.type_tx||'';
+      var _lb=(r.lianban_y||0);
+      var _ttRb=(_tt==='弱转强');
+      var _ttCol=_ttRb?'var(--gold)'
+        :(_lb>=4)?'var(--red)'
+        :(_lb===3)?'var(--orange)'
+        :(_lb===2)?'var(--lyellow)'
+        :(_lb===1)?'var(--lgreen)'
+        :'var(--tx1)';
       // v2.428: 两个切换档的当前方向 (每行读一次 localStorage 太浪费, 这里只读全局变量)
       var _sealSide=(typeof AUC_SEAL_SIDE==='string'?AUC_SEAL_SIDE:'seal');
       var _turnSide=(typeof AUC_TURN_SIDE==='string'?AUC_TURN_SIDE:'turn');
@@ -10906,7 +10971,9 @@ function renderTable(filter){
       }
       _aucTipRows[r.code]=r;   // v2.420: 结论列浮窗用 (按代码取整行, 过滤后行号会变)
       h+='<tr id="row-'+i+'" data-code="'+r.code+'" onclick="selectStock(\''+r.code+'\','+i+')">'
-        +'<td data-col="auct_pct" style="color:'+apCol+'">'+(r.auct_pct==null?'--':(fmt(r.auct_pct,2)+'%'))+'</td>'
+        +'<td data-col="auct_pct" title="'+escAttr(AUC_ET_SIDE==='et'?etTip:apTip)+'"><span class="hdr-swap">'
+        +'<i style="color:'+apCol+'">'+apTxt+'</i>'
+        +'<i style="color:'+etCol+'">'+etTxt+'</i></span></td>'
         +'<td data-zt20="'+bareCode(r.code)+'" style="color:'+zt20Col(ZT20[bareCode(r.code)])+'">'+r.code+'</td>'
         +'<td data-bs-mcap="'+r.code+'"'+(_arbT?' class="rainbow"':'')+(_arbTip?(' data-bs-tip="'+escAttr(_arbTip)+'"'):'')+' style="'+_arbS+'">'+r.name+'</td>'
         +'<td class="'+clr(r.change_pct)+'">'+fmt(r.change_pct,1)+'%</td>'
@@ -10928,7 +10995,7 @@ function renderTable(filter){
         +' onmouseenter="aucSumShow(event,\''+r.code+'\')" onmousemove="aucSumMove(event)" onmouseleave="hideTvTip()"'
         +'><span class="hdr-swap">'
         +'<i style="color:'+vCol+'">'+(r.verdict_tx||'--')+'</i>'
-        +'<i style="color:'+(r.lianban_y>0?'var(--gold)':'var(--tx1)')+'">'+(r.type_tx||'--')+'</i>'
+        +'<i'+(_ttRb?' class="rb-txt on"':'')+' style="color:'+_ttCol+'">'+((r.type_tx)||'--')+'</i>'
         +'</span></td>'
         +''
         +'</tr>';
@@ -18749,10 +18816,78 @@ function qsFlipRatio(ev){
    和「竞总比/竞昨比」「结论/类型」同一套: body 类 + CSS opacity, 不重画表格, 所以不闪。
    额外一步: 切完把每行的 data-bs-tip 就地换成对应那一档的说明 —— 两档悬停内容不同,
    而 bsConv() 只在启动时把 title 搬成 data-bs-tip, 之后不会再改。 */
+/* v2.432 (用户 m18705): 「竞价涨幅 / 实体涨幅」—— 用**长按 1 秒**切换,
+   单击仍然交给 sortTable('auct_pct') 排序。长按判定: mousedown 起 1000ms 定时器,
+   到点翻转并把 _aucEtFired 置真; 随后的 mouseup/click 看到这个标志就把这次单击吞掉,
+   否则长按会「先切档又排一次序」。鼠标移出表头也清定时器(避免按住拖走还触发)。 */
+var AUC_ET_LS='qt_auc_et_side';
+var AUC_ET_SIDE='ap';            /* 'ap' = 竞价涨幅 | 'et' = 实体涨幅 */
+var _aucEtT=null, _aucEtFired=false;
+function hdrEtApply(){ document.body.classList.toggle('hdr-et', AUC_ET_SIDE==='et'); }
+function hdrEtRead(){ try{ var v=localStorage.getItem(AUC_ET_LS); if(v==='et'||v==='ap')AUC_ET_SIDE=v; }catch(e){} }
+function aucEtDown(ev){
+  if((window._scanMode||'')!=='auction') return;
+  if(ev && ev.button!=null && ev.button!==0) return;
+  _aucEtFired=false;
+  if(_aucEtT){ clearTimeout(_aucEtT); _aucEtT=null; }
+  _aucEtT=setTimeout(function(){
+    _aucEtT=null; _aucEtFired=true;
+    AUC_ET_SIDE=(AUC_ET_SIDE==='et')?'ap':'et';
+    try{ localStorage.setItem(AUC_ET_LS, AUC_ET_SIDE); }catch(e){}
+    hdrEtApply();
+    try{ _aucSwapTip('auct_pct', AUC_ET_SIDE==='et'?aucEtTip:aucApTip); }catch(e){}
+  }, 1000);
+}
+function aucEtUp(){
+  if(_aucEtT){ clearTimeout(_aucEtT); _aucEtT=null; }
+}
+function aucEtClick(ev){
+  if(_aucEtFired){                     /* 刚才那次是长按, 吞掉这次 click 的排序 */
+    _aucEtFired=false;
+    if(ev){ ev.preventDefault(); ev.stopPropagation(); }
+    return false;
+  }
+  sortTable('auct_pct');
+  return false;
+}
 var AUC_SEAL_LS='qt_auc_seal_side';
 var AUC_SEAL_SIDE='seal';        /* 'seal' = 封板率 | 'amt' = 昨总额(亿) */
 var AUC_TURN_LS='qt_auc_turn_side';
 var AUC_TURN_SIDE='turn';        /* 'turn' = 换手 | 'bias' = 乖离率 */
+/* v2.432 (用户 m18705): 「实体涨幅」= (现价 - 开盘价) / 开盘价。
+   开盘价 = 9:25 集合竞价定格价(即今开)。**不能直接读 r.price** ——
+   _patch_scan_slot() 会拿实时行情把 price 覆盖成现价, 那样实体涨幅永远是 0。
+   优先用后端下发的 r.open; 老缓存没有这个字段时, 用「昨收 + 竞价涨幅」反推
+   (价格只到分, 反推再四舍五入到分就是真开盘价, 与 K 线逐只核对过)。 */
+function _aucOpenOf(r){
+  if(!r) return null;
+  var o=r.open;
+  if(o!=null && isFinite(o) && +o>0) return +o;
+  var p=r.prev, ap=r.auct_pct;
+  if(p!=null && ap!=null && isFinite(p) && isFinite(ap) && +p>0){
+    return Math.round((+p)*(1+(+ap)/100)*100)/100;
+  }
+  return null;
+}
+function aucApTip(r){
+  var ap=(r&&r.auct_pct==null)?null:(+r.auct_pct);
+  return '竞价涨幅 = (今开 - 昨收) / 昨收 — 9:25 集合竞价定格价, 全天不再变。'
+    +'\n· 今日: '+(ap==null?'--':(fmt(ap,2)+'%'))
+    +'\n· 颜色 = 回测分档: <1% 灰 / 1~3% 绿(最优) / 3~5% 红(最差) / 5~8% 中性 / >=8% 金(须量比>=30)'
+    +'\n· 单击表头 = 排序(高→低 / 低→高)'
+    +'\n· **长按 1 秒** = 切换成「实体涨幅」';
+}
+function aucEtTip(r){
+  var o=_aucOpenOf(r);
+  var px=(r&&r.price==null)?null:(+r.price);
+  var v=(o&&px!=null)?((px-o)/o*100):null;
+  return '实体涨幅 = (现价 - 开盘价) / 开盘价 —— 开盘后这一天的真实涨跌, 盘中随实时价重算。'
+    +'\n· 开盘价 '+(o==null?'--':fmt(o,2))+' / 现价 '+(px==null?'--':fmt(px,2))
+    +'\n· 实体: '+(v==null?'--':(fmt(v,2)+'%'))
+    +'\n· 红=现价高于开盘 / 绿=现价低于开盘'
+    +'\n· 与「竞价涨幅」的区别: 竞价涨幅看的是**开盘那一刻**高开多少(定格), 实体涨幅看的是**开盘之后**走了多少'
+    +'\n· **长按 1 秒** = 切回「竞价涨幅」';
+}
 function hdrSealApply(){ document.body.classList.toggle('hdr-sl', AUC_SEAL_SIDE==='amt'); }
 function hdrSealRead(){ try{ var v=localStorage.getItem(AUC_SEAL_LS); if(v==='amt'||v==='seal')AUC_SEAL_SIDE=v; }catch(e){} }
 function hdrTurnApply(){ document.body.classList.toggle('hdr-tb', AUC_TURN_SIDE==='bias'); }
@@ -18785,6 +18920,8 @@ function qsFlipTurn(ev){
 }
 try{ window.qsFlipSeal=qsFlipSeal; window.qsFlipTurn=qsFlipTurn;
      window.hdrSealApply=hdrSealApply; window.hdrTurnApply=hdrTurnApply; }catch(e){}
+try{ window.aucEtDown=aucEtDown; window.aucEtUp=aucEtUp; window.aucEtClick=aucEtClick;
+     window.hdrEtApply=hdrEtApply; window._aucOpenOf=_aucOpenOf; }catch(e){}
 /* 首帧：<body> 一出现就套上（DOMContentLoaded 之前 body 还没有，所以退到 DOMContentLoaded） */
 (function(){
   function boot(){
@@ -18793,6 +18930,7 @@ try{ window.qsFlipSeal=qsFlipSeal; window.qsFlipTurn=qsFlipTurn;
     try{ hdrVcolRead(); hdrVcolApply(); }catch(e){}   /* v2.425: 恢复「结论/类型」切换态 */
     try{ hdrSealRead(); hdrSealApply(); }catch(e){}   /* v2.428: 恢复「封板率/昨总额」切换态 */
     try{ hdrTurnRead(); hdrTurnApply(); }catch(e){}   /* v2.428: 恢复「换手/乖离率」切换态 */
+    try{ hdrEtRead(); hdrEtApply(); }catch(e){}       /* v2.432: 恢复「竞价涨幅/实体涨幅」切换态 */
     try{ idxSlotsFetch(); }catch(e){}   /* v2.360d: 拉一次两格的候选表 */
   }
 /* ---- v2.360d: 顶栏指数栏右键菜单 ---------------------------------------------
