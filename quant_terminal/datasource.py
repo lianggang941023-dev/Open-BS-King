@@ -751,6 +751,9 @@ def _fetch_tencent(codes: list) -> dict:
             'open': float(fs[5]) if fs[5] else 0,
             'volume': int(float(fs[6])) if fs[6] else 0,   # 腾讯成交量=手
             'amount_yi': round(float(fs[37]) / 10000, 2) if len(fs) > 37 and fs[37] else 0,  # 成交额万→亿
+            # v2.434: [38] 换手率%(流通股本口径) / [49] 量比 —— 详情页「换手(现)」「量比」直接用
+            'turnover': (float(fs[38]) if len(fs) > 38 and fs[38] else None),
+            'vol_ratio2': (float(fs[49]) if len(fs) > 49 and fs[49] else None),
             'change_pct': round(chg, 2),
             # v2.118: fs[30]='20260924161401' (14位=日期+时分秒), _norm_qdate 取前 8 位
             'qdate': _norm_qdate(fs[30]) if len(fs) > 30 else '',

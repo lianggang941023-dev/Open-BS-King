@@ -1917,7 +1917,9 @@ class AShareVerifier:
         self.n = len(kline_data)
         self.closes = [d['close'] for d in kline_data]
         self.sector_returns = sector_returns or {}
-        self.bias20 = Indicators.bias(kline_data, 20)
+        # v2.434: 乖离率口径由 MA20 改为 MA21 (用户定案: 与终端 MA5/10/21/55/120/250 体系对齐)
+        #   变量名保留 bias20 不改 —— 全项目只有本文件两处引用 (此处赋值 / check_bias 取值)
+        self.bias20 = Indicators.bias(kline_data, 21)
 
     def check_sector(self) -> Tuple[bool, float, str]:
         """板块共振: 个股所属板块是否偏强 (>0%)
@@ -1957,7 +1959,7 @@ class AShareVerifier:
         return strength > 0, round(strength, 2), src
 
     def check_bias(self) -> Tuple[bool, float, str]:
-        """BIAS乖离率: 偏离MA20是否过大 (>15%警告)"""
+        """BIAS乖离率: 偏离 MA21 是否过大 (>15% 警告)"""
         bias = self.bias20[-1] if self.bias20[-1] is not None else 0
         if bias > 15: return False, round(bias, 2), '过度拉伸'
         if bias < -15: return True, round(bias, 2), '深度超跌'

@@ -1507,6 +1507,110 @@ def _idx_pct_map():
     return ex, nm
 
 
+# >>> DTL BEGIN v2.434 -- 个股详情页通用字段 (不依赖选股模式)
+def _dtl_extra(full_code, sina_code, num, sector):
+    """详情页新增字段: 成交额(昨/现) 换手(昨/现) 量比 乖离率(MA5/10/21) 20日涨停 行业% 指数乖离率(MA5)
+
+    - 现值三件套走腾讯实时 (新浪没有 amount / 换手 / 量比); 腾讯 [37]万元 [38]% [49] 量比
+    - 昨日两件套走本地 CSV (昨日那根 K 线, 与终端同口径)
+    - 乖离率三档用本地 K 线现算, 与 engine.check_bias 的 MA21 一致
+    - 任一取不到就留 None, 前端显 "--", 绝不写 0 冒充
+    """
+    import auction_scan as _AUCT
+    import dragon as _dragon
+    from quant_terminal import datasource as _ds
+    from quant_terminal import sector_kline as _sk
+
+    o = {}
+
+    # ---- 1) 腾讯实时: 成交额(现) / 换手(现) / 量比 ----
+    try:
+        tq = _ds._fetch_tencent([sina_code]).get(sina_code) or {}
+        _a = tq.get('amount_yi')
+        o['amt_now_yi'] = (round(float(_a), 2) if _a else None)
+        _t = tq.get('turnover')
+        o['turn_now'] = (round(float(_t), 2) if _t is not None else None)
+        _v = tq.get('vol_ratio2')
+        o['vol_ratio_q'] = (round(float(_v), 2) if _v is not None else None)
+    except Exception as _e:
+        _swlog('dtl_tencent', _e)
+        o['amt_now_yi'] = None
+        o['turn_now'] = None
+        o['vol_ratio_q'] = None
+
+    # ---- 2) 本地 CSV: 昨日成交额 / 昨日换手 ----
+    o['amt_yday_yi'] = None
+    o['turn_yday'] = None
+    try:
+        _fp = os.path.join(_AUCT.kline_dir(), full_code + '.csv')
+        rows = _AUCT.read_csv_tail(_fp, 30) if os.path.exists(_fp) else []
+        if rows:
+            free = _AUCT._free_of(rows)
+            _today = datetime.now().strftime('%Y-%m-%d')
+            # 尾根若就是今天(盘中/盘后刚写完), 昨根要退一位
+            yday = rows[-2] if (len(rows) >= 2 and rows[-1].get('date') == _today) else rows[-1]
+            try:
+                _amt = (float(yday.get('vol') or 0) * 100.0 * (
+                    (float(yday.get('high') or 0) + float(yday.get('low') or 0)
+                     + float(yday.get('close') or 0)) / 3.0))
+                o['amt_yday_yi'] = round(_amt / 1e8, 2) if _amt > 0 else None
+            except Exception:
+                pass
+            try:
+                _ty = _AUCT.turnover_pct(yday.get('vol'), free)
+                o['turn_yday'] = (round(float(_ty), 2) if _ty is not None else None)
+            except Exception:
+                pass
+    except Exception as _e:
+        _swlog('dtl_csv', _e)
+
+    # ---- 3) 乖离率 MA5 / MA10 / MA21 + 20日涨停 ----
+    o['bias5'] = None
+    o['bias10'] = None
+    o['bias21'] = None
+    o['zt20'] = None
+    try:
+        kl = load_csv_kline(full_code) or []
+        for _p, _k in ((5, 'bias5'), (10, 'bias10'), (21, 'bias21')):
+            if len(kl) >= _p + 1:
+                _arr = Indicators.bias(kl, _p)
+                _val = _arr[-1] if _arr else None
+                o[_k] = (round(float(_val), 2) if _val is not None else None)
+        if len(kl) >= 21:
+            o['zt20'] = int(_dragon.count_limit20(kl, full_code))
+    except Exception as _e:
+        _swlog('dtl_bias', _e)
+
+    # ---- 4) 行业涨跌幅 + 细分行业指数乖离率(MA5) ----
+    # 注意: 键名不能叫 sector_pct —— 扫描行里已有同名字段(行业趋势强度, 不是当日涨幅)
+    o['sec_pct'] = None
+    o['idx_bias5'] = None
+    try:
+        _s = str(sector or '').strip()
+        if _s:
+            _p = _idx_pct(_s)
+            if _p and _p.get('pct') is not None:
+                o['sec_pct'] = round(float(_p['pct']), 2)
+            _rows = _sk.ma_cache_rows() or {}
+            _want = ''.join(_s.split())
+            for _tc, _v in _rows.items():
+                if not isinstance(_v, dict):
+                    continue
+                if ''.join(str(_v.get('name') or '').split()) != _want:
+                    continue
+                _ma = _v.get('ma') or {}
+                _m5 = _ma.get('5') or _ma.get(5)
+                _cl = _v.get('close')
+                if _m5 and _cl:
+                    o['idx_bias5'] = round((float(_cl) - float(_m5)) / float(_m5) * 100.0, 2)
+                break
+    except Exception as _e:
+        _swlog('dtl_sector', _e)
+
+    return o
+# <<< DTL END
+
+
 def _idx_pct(name):
     """→ {'pct','z5','z20','z60'} 或 {} (查不到就是空, 前端显 --)"""
     _n = str(name or '')
@@ -3235,6 +3339,46 @@ def _do_git_pull():
     except Exception as e:
         return {'ok': False, 'changed': False, 'how': 'git', 'before': '',
                 'msg': '更新时出错：%s' % e}
+
+
+def _sim_effective_date(now=None):
+    """模拟盘「当日盈亏」算哪一天 —— v2.437 (用户 m19923 报: 0 点一过当日盈亏就变 0)。
+
+    原来直接用 datetime.now() 的日期去筛「今日买入 / 今日卖出记录」和「昨收」,
+    00:00 一过记录全被排除、昨收也换成刚收盘那根 ⇒ 当日盈亏瞬间归 0。
+    但 A股 9:25 才出开盘价, 凌晨那几小时本来就该看到刚收盘那天的盈亏。
+
+    规则:
+      ① 08:00 之前仍算「前一天」—— 开盘前不清空
+      ② 再往前退到最近一个交易日 —— 周六/周日/节假日凌晨也能看到最后一个交易日的盈亏
+    日历(tonghuashun)取不到时退回「跳过周六周日」, 绝不因此把盈亏算成 0。
+    """
+    now = now or datetime.now()
+    d = now.date()
+    if now.hour < 8:
+        d = d - timedelta(days=1)
+    _fl = None
+    cal_ok = False
+    try:
+        from quant_terminal import fuyao_limit as _fl0
+        _fl = _fl0
+        cal_ok = bool(_fl.trading_days())
+    except Exception:
+        cal_ok = False
+    for _i in range(30):
+        if cal_ok and _fl is not None:
+            try:
+                _ft = _fl.is_trading_day(d.strftime('%Y-%m-%d'))
+            except Exception:
+                _ft = None
+            if _ft is True:
+                break
+            if _ft is None:
+                cal_ok = False        # 日历这条腿断了 → 立刻改走周末判断
+        if (not cal_ok) and d.weekday() < 5:
+            break
+        d = d - timedelta(days=1)
+    return d.strftime('%Y-%m-%d')
 
 
 def get_trading_status():
@@ -6319,6 +6463,29 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 code = qs.get('code', '000938')
                 self._serve_stock_detail(code)
 
+            # v2.434: 详情页「通用字段」轻量接口 —— 只算 成交额/换手/量比/乖离率/20日涨停/行业%/指数乖离,
+            #   不走 scan_single, 实测 0.1 秒 (对比 /api/stock 的 4~7 秒)。
+            #   用途: 点列表行时前端手里只有扫描行(没有这些字段), 拿这个补一次即可。
+            elif path == '/api/detail_extra':
+                _c = (qs.get('code') or '').strip()
+                _num = _c[2:] if _c[:2].upper() in ('SH', 'SZ') else _c
+                try:
+                    _pre = 'SH' if (_num.startswith('6') or _num.startswith('9')) else 'SZ'
+                    _full = _pre + _num
+                    _sec = ''
+                    try:
+                        _im, _cm = load_industry_concept_maps()
+                        _sec = _im.get(_num, '') or ''
+                    except Exception:
+                        pass
+                    _o = _dtl_extra(_full, _pre.lower() + _num, _num, _sec)
+                    _o['ok'] = True
+                    _o['code'] = _num
+                    _o['sector'] = _sec
+                    self._json(_o)
+                except Exception as _e:
+                    self._json({'ok': False, 'error': str(_e)})
+
             elif path == '/api/scan/start':
                 mode = qs.get('mode', '20')
                 lines = qs.get('lines', '4') if qs.get('lines', '4') in ('3', '4', '5', '6') else '4'
@@ -7895,7 +8062,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
 
             elif path == '/api/sim/state':
                 account = SimAccount()
-                today = datetime.now().strftime('%Y-%m-%d')
+                # v2.437: 当日盈亏 08:00 才换日 (0 点归零会让凌晨看不到刚收盘那天的盈亏)
+                today = _sim_effective_date()
                 # 今日买卖记录 (回放记录带 bt_date, 天然被排除)
                 buy_today = {}
                 sell_recs = {}
@@ -9739,6 +9907,13 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
         engine.load_data()
         info = engine.pool.get(full_code, {'code': full_code, 'name': rt.get('name', num),
                                             'sector': '', 'concept': ''})
+        # v2.434: 池子里的 name 存的是「SH601601」这种代码, 不是中文简称 ——
+        #   详情页标题会显示成 "601601 SH601601"。这里统一用新浪返回的真名覆盖。
+        #   池子本身不改 (改 load_data 影响面太大), 只在本接口的副本上纠正。
+        _rn = (rt.get('name') or '').strip()
+        if _rn and (not info.get('name') or str(info.get('name')).upper() == full_code):
+            info = dict(info)
+            info['name'] = _rn
         # v2.13 手动输入代码: 非池内股票补行业/概念 (本地map, 供详情面板显示)
         if not info.get('sector'):
             try:
@@ -9752,7 +9927,14 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
         r = engine.scan_single(full_code, info, price, change_pct)
 
         # v2.13 手动输入代码: 返回平铺结构(同扫描行), 前端直接复用 renderStockDetail
-        self._json(self._summarize_result(r, mode='20'))
+        out = self._summarize_result(r, mode='20')
+        # v2.434: 补详情页通用字段 (成交额/换手/量比/乖离率/20日涨停/行业%/指数乖离率)
+        if isinstance(out, dict):
+            try:
+                out.update(_dtl_extra(full_code, sina_code, num, info.get('sector') or ''))
+            except Exception as _e:
+                _swlog('dtl_extra', _e)
+        self._json(out)
 
     # ============================================================
     # v2.40 (2026-09-03): 行业/概念列状态染色 — trend_data.json 查表 (mtime缓存)

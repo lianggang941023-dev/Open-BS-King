@@ -801,12 +801,28 @@ body:not(.hdr-et) #result-table td[data-col="auct_pct"] .hdr-swap>i:nth-child(2)
    ⚠ 代价(用户已知情并选了这条): 内容超过 146px 的票会比以前(内容区上限 155px)更早触顶出滚动条;
      板块下钻(64px)/空态 会在底部留白 —— 那是「固定」的必然产物, 不是没修干净。
    v2.94x 遗留: 盒子不再随内容变, 文件末尾那条 ResizeObserver 退化成双保险 (留着, 见那里的注释)。 */
-#stock-detail{padding:4px 8px 0;font-size:9px;border-top:1px solid var(--bd);height:151px;overflow-y:auto;flex-shrink:0}
+/* v2.435: 用户要求「更大的文字 + 不要大面积空白」。
+   原来每行是 justify-content:space-between 塞 3 个 span -> 标签贴最左、值贴最右,
+   中间几百像素全空(用户截图红框处)。改成 4 等分 grid, 每格内部「标签 值」只隔 5px,
+   行数从 5 行压到 3 行, 省下的高度全部让给字号 (9px -> 12px)。 */
+#stock-detail{padding:5px 10px 0;font-size:12px;line-height:1.5;border-top:1px solid var(--bd);height:164px;overflow-y:auto;flex-shrink:0}
 #stock-detail .dl{display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid var(--hairline)}
+#stock-detail .dl.g4{display:grid;grid-template-columns:repeat(4,1fr);column-gap:6px;padding:4.5px 0}
+/* v2.436: 基本面/股东户数里的「数字部分」高亮 (.v 是详情区通用值色, .hl 再提亮一档) */
+#stock-detail .hl{color:var(--tx0);font-weight:700}
+#stock-detail .dl .c{display:flex;align-items:baseline;gap:5px;min-width:0;white-space:nowrap;overflow:hidden}
 #stock-detail .dl .l{color:var(--tx2)}
-#stock-detail .dl .v{color:var(--tx0)}
+#stock-detail .dl .v{color:var(--tx0);font-weight:700}
+#stock-detail .hdr{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:3px;gap:10px}
+#stock-detail .hdr .nm{color:var(--cyan);font-size:14px;font-weight:700;white-space:nowrap}
+#stock-detail .hdr .p{font-size:13px;font-weight:700;white-space:nowrap}
 #stock-detail .modules{margin-top:4px;display:flex;flex-direction:column;gap:3px}
-#stock-detail .mod{padding:4px 6px;background:var(--bg2);border-radius:3px;border-left:3px solid var(--bd2)}
+/* v2.434: .up/.dn 只定义在 #hd / .mk-row / #result-table 之下, 详情区原先没有规则 ⇒ 写 class 也不染色 */
+#stock-detail .up{color:var(--up)}
+#stock-detail .dn{color:var(--dn)}
+/* v2.434: 一个 .dl 行里并排放两组「标签 值」-- v2.435 起改为 4 列 grid, .k 保留兼容旧引用 */
+#stock-detail .dl .k{color:var(--tx2);font-weight:400}
+#stock-detail .mod{padding:3px 7px;background:var(--bg2);border-radius:3px;border-left:3px solid var(--bd2);line-height:1.45;font-size:10.5px}
 #stock-detail .mod.m1{border-left-color:var(--cyan)}
 #stock-detail .mod.m2{border-left-color:var(--purple)}
 #stock-detail .mod.m3{border-left-color:var(--orange)}
@@ -1367,6 +1383,14 @@ var _tierLim=function(c){                      // 涨跌停幅度
   if(/^(43|83|87|88|92)/.test(c))return 30;    // 北交所
   return 10;
 };
+/* v2.437 (用户 m19923): "涨停红光"这一批观感不好且没什么用 → 前端全部停掉:
+     · zt-glow  涨停行整行红色呼吸 (2.7s 一呼一吸)
+     · lb-pulse 连板格 opacity 脉冲
+     · lb-hi    连板>=3 叠红色 text-shadow 辉光
+   CSS 与 @keyframes ztRowGlow / lbPulse 一个字没删 —— 把对应开关改 true 即可原样恢复。
+   (一字板参考块的紫色呼吸 aur-hb 是另一套, 用户明确要的, 不受影响) */
+var TIER_ZT_GLOW=false;
+var TIER_LB_PULSE=false;
 function tierPulse(skipGlow){
   var tb=document.getElementById('tbl-body');
   if(!tb)return;
@@ -1390,10 +1414,10 @@ function tierPulse(skipGlow){
        真涨停可能是 9.96% 显示成 "+10.0%"), 或该行挂了连板标记 (首板也是今天涨停)
        ★ skipGlow: 龙头战法/涨停突破/涨停回调整表都是当日涨停票, 全在呼吸等于没有重点
             → 这三处不打红光, 但连板脉冲照留 (龙头榜里连板数就是排名依据, 脉冲正好标出高连板) */
-    if(!skipGlow&&((pct!==null&&pct>=_tierLim(code)-.05)||lb!==null))tr.classList.add('zt-glow');
+    if(TIER_ZT_GLOW&&!skipGlow&&((pct!==null&&pct>=_tierLim(code)-.05)||lb!==null))tr.classList.add('zt-glow');
     else tr.classList.remove('zt-glow');
     for(j=0;j<tds.length;j++)tds[j].classList.remove('lb-pulse','lb-hi');
-    if(lb!==null&&lb>=2){
+    if(TIER_LB_PULSE&&lb!==null&&lb>=2){
       for(j=0;j<tds.length;j++){
         txt=(tds[j].textContent||'').replace(/\s/g,'');
         if(/^(\d+)连板/.test(txt)||/^(\d+)板/.test(txt)){
@@ -13135,12 +13159,157 @@ function drawMinuteChart(){
 }
 
 // ---- STOCK DETAIL ----
+// >>> DTL v2.434 -- 详情页通用字段的格式化 (与选股模式无关)
+function dtlAmt(v){                        // 成交额: >=1亿 用亿, 否则用万
+  if(v==null||v===''||isNaN(v))return '--';
+  var n=Number(v);
+  if(n>=1)return fmt(n,2)+'亿';
+  if(n>=0.01)return fmt(n*10000,0)+'万';
+  return n>0?'<0.01亿':'--';
+}
+function dtlPct(v,d){                      // 不带号的百分比 (换手率这种绝对值用)
+  if(v==null||v===''||isNaN(v))return '--';
+  return fmt(Number(v),(d==null?2:d))+'%';
+}
+function dtlSgn(v,d){                      // 带正负号的百分比
+  if(v==null||v===''||isNaN(v))return '--';
+  var n=Number(v);
+  return (n>0?'+':'')+fmt(n,(d==null?2:d))+'%';
+}
+// --- v2.436 详情页染色: 全部按 266 万样本回测定阈值 (无未来函数, 今开买->次开卖) ---
+// 成交额: 与竞价打板「昨总额(亿)」同一套 (<1灰 / <2淡黄 / <8金 / >=8红)
+function dtlPaCol(v){
+  if(v==null||v===''||isNaN(v))return 'var(--tx3)';
+  var n=Number(v);
+  if(n<1)return 'var(--tx3)';
+  if(n<2)return 'var(--lyellow)';
+  if(n<8)return 'var(--gold)';
+  return 'var(--red)';
+}
+// 换手: 与竞价打板「换手」同一套 (<10灰 / 10~15淡黄 / 15~22金 / >=22红)
+function dtlTvCol(v){
+  if(v==null||v===''||isNaN(v))return 'var(--tx3)';
+  var n=Number(v);
+  if(n<10)return 'var(--tx3)';
+  if(n<15)return 'var(--lyellow)';
+  if(n<22)return 'var(--gold)';
+  return 'var(--red)';
+}
+// 实时量比: 与竞价量比(动辄几十倍)完全不同 —— 收盘量比几乎不超 8 倍。
+//   回测: 0.5~2.0 最好(47.2~47.6%) / 2~3 转差(45.6~44.3%) / 3~5.5 更差(43.9~42.9%)
+//         / >=5.5 最差(42.4~39.8%, 均 -0.59%) ⇒ 温和放量=红, 巨量=绿(警示)
+function dtlVrCol(v){
+  if(v==null||v===''||isNaN(v))return 'var(--tx3)';
+  var n=Number(v);
+  if(n<0.5) return 'var(--tx3)';
+  if(n<1)   return 'var(--lyellow)';
+  if(n<2)   return 'var(--red)';
+  if(n<3)   return 'var(--lyellow)';
+  if(n<5.5) return 'var(--orange)';
+  return 'var(--green)';
+}
+// 行业涨跌: 涨红 / 跌绿 / 平白
+function dtlSecCol(v){
+  if(v==null||v===''||isNaN(v))return 'var(--tx3)';
+  var n=Number(v);
+  if(n>0)return 'var(--up)';
+  if(n<0)return 'var(--dn)';
+  return 'var(--tx0)';
+}
+// MA5 乖离 (<=-10红 54.3% / -10~-3金 / -3~5灰 / 5~10淡黄 / >=10绿 42.0%)
+function dtlBias5Col(v){
+  if(v==null||v===''||isNaN(v))return 'var(--tx3)';
+  var n=Number(v);
+  if(n<=-10)return 'var(--red)';
+  if(n<-3)  return 'var(--gold)';
+  if(n<5)   return 'var(--tx3)';
+  if(n<10)  return 'var(--lyellow)';
+  return 'var(--green)';
+}
+// MA10 乖离 (<=-15红 55.9% / -15~-5金 / -5~7灰 / 7~12淡黄 / >=12绿 42.5%)
+function dtlBias10Col(v){
+  if(v==null||v===''||isNaN(v))return 'var(--tx3)';
+  var n=Number(v);
+  if(n<=-15)return 'var(--red)';
+  if(n<-5)  return 'var(--gold)';
+  if(n<7)   return 'var(--tx3)';
+  if(n<12)  return 'var(--lyellow)';
+  return 'var(--green)';
+}
+// MA21 乖离 (<=-15红 52.6% / -15~-5金 / -5~10灰 / 10~20淡黄 / >=20绿 41.7%)
+//   ⚠ 与竞价打板的 aucBiasCol 有意不同: 那套把 >=15 画淡黄, 但 266 万样本实测
+//     >=25 只有 40.94%/均 -0.97% —— 高分档用绿(警示)才符合「越高越差」的单调性。
+function dtlBias21Col(v){
+  if(v==null||v===''||isNaN(v))return 'var(--tx3)';
+  var n=Number(v);
+  if(n<=-15)return 'var(--red)';
+  if(n<-5)  return 'var(--gold)';
+  if(n<10)  return 'var(--tx3)';
+  if(n<20)  return 'var(--lyellow)';
+  return 'var(--green)';
+}
+// 指数乖离(细分行业指数距 MA5): 与个股 MA5 同一套阈值
+function dtlIdxBiasCol(v){ return dtlBias5Col(v); }
+// 筹码集中度: 非常分散=绿 -> 较分散=淡绿 -> 较集中=金 -> 非常集中=红 (与项目原有 rc() 同向:
+//   户数减少=筹码集中=吸筹偏多)
+function dtlFocusCol(f){
+  var t=String(f||'');
+  if(t.indexOf('非常集中')>=0)return 'var(--red)';
+  if(t.indexOf('较集中')>=0)  return 'var(--gold)';
+  if(t.indexOf('较分散')>=0)  return 'var(--lgreen)';
+  if(t.indexOf('非常分散')>=0)return 'var(--green)';
+  return 'var(--tx2)';
+}
+function dtlBiasTip(r){                    // 乖离率浮窗: 主值 MA21 + 补 MA5/MA10
+  var b21=(r.bias21==null?null:Number(r.bias21));
+  var b10=(r.bias10==null?null:Number(r.bias10));
+  var b5 =(r.bias5 ==null?null:Number(r.bias5));
+  return '乖离率 = 收盘价偏离 MA21 的百分比  '+(b21==null?'--':fmt(b21,2)+'%')+'\n'
+    +'· 均线越短越敏感, 三档一起看更清楚:\n'
+    +'    MA5   '+dtlSgn(b5)+'   (近 5 日均价, 反应最快)\n'
+    +'    MA10  '+dtlSgn(b10)+'   (近 10 日均价)\n'
+    +'    MA21  '+dtlSgn(b21)+'   (本月主口径, 与竞价打板一致)\n'
+    +'· 越低越好: <-15% 最好(7年 53.99%), -15~-5% 次之(44.4~49.5%)\n'
+    +'· 0~15% 是「半山腰」最差档 (7年 40.21~43.4%), 13 天 5~10% 只有 29.8%\n'
+    +'· >=15% 反而回升一点, 但不如深跌端\n'
+    +'· 染色: 灰(0~15) -> 淡黄(0~-5 与 >=15) -> 金(-15~-5) -> 红(<-15)';
+}
+// 点列表行时手里只有扫描行(没有这些字段) -> 拿轻量接口补一次, 合并后重绘
+var _dtlCur=null, _dtlCache={};
+async function dtlFill(code){
+  var bare=String(code||'').replace(/^(SH|SZ|sh|sz)/,'');
+  if(!bare)return;
+  var c=_dtlCache[bare], d=null;
+  if(c && (Date.now()-c.ts)<60000){ d=c.v; }
+  else{
+    d=await api('/api/detail_extra?code='+bare);
+    if(d && !d._err && d.ok!==false) _dtlCache[bare]={ts:Date.now(),v:d};
+    else d=null;
+  }
+  if(!d)return;
+  // 已经切到别的票了 -> 丢弃这次回包 (快速切股不会串)
+  var cur=$('k-code');
+  var now=(cur?String(cur.value||''):'').replace(/^(SH|SZ|sh|sz)/,'');
+  if(now && now!==bare)return;
+  if(!_dtlCur || _dtlCur.bare!==bare)return;
+  var o=_dtlCur.obj;
+  var keys=['amt_yday_yi','amt_now_yi','turn_yday','turn_now','vol_ratio_q',
+            'bias5','bias10','bias21','zt20','sec_pct','idx_bias5'];
+  for(var i=0;i<keys.length;i++){
+    var k=keys[i];
+    // 这 11 项一律以接口为准 —— 扫描行里即使有同名字段(如 sector_pct)含义也不同, 不能留
+    if(d[k]!==undefined) o[k]=d[k];
+  }
+  renderStockDetail(o);
+}
+// <<< DTL
+
 function renderStockDetail(r){
   var h='';
-  h+='<div style=\"display:flex;justify-content:space-between;margin-bottom:4px\">';
-  h+='<b style=\"color:var(--cyan);font-size:11px\">'+r.code+' '+r.name+'</b>';
-  h+='<span class=\"'+clr(r.change_pct)+'\">'+fmt(r.change_pct,2)+'%</span>';
-  h+='<span>¥'+fmt(r.price,2)+'</span>';
+  h+='<div class="hdr">';
+  h+='<b class="nm">'+r.code+' '+r.name+'</b>';
+  h+='<span class="p '+clr(r.change_pct)+'">'+fmt(r.change_pct,2)+'%</span>';
+  h+='<span class="p '+clr(r.change_pct)+'">¥'+fmt(r.price,2)+'</span>';
   // v2.72 (2026-09-12): 行业展示加两级「上级-细分」(如 元件-印制电路板) — 映射 IND_PARENT 随行业趋势一起加载
   // (无映射 或 上级==细分 时只显示细分名; 色仍对齐行业趋势面板)
   var _sec=r.sector||'', _par=IND_PARENT[_sec]||'';
@@ -13149,44 +13318,45 @@ function renderStockDetail(r){
   //   拿上级名去会静默串到别家 (与 v2.133 "上级行不下钻"同一条理由)。
   h+='<span id=\"dtl-sec\" data-sec=\"'+escAttr(_sec)+'\" style=\"color:'+ratingColor(r.sector_status,r.sector_pct)+'\">'+((_par&&_par!==_sec)?(_par+'-'+_sec):_sec)+'</span></div>'; // v2.51: 行业名色对齐行业趋势面板 (无状态回退灰)
 
-  var sc=r.cons_score||0;
-  var base=(r.cons_base_score!=null?r.cons_base_score:sc)||0;
-  var bn=(r.cons_bonus||0);
-  var bnNotes=r.cons_bonus_notes||[];
-  // v2.33 评级着色: 按评级文本 (红橙黄绿青), 与表格一致
-  var recColor=recColorOf(r.cons_rec);
-  // v2.12 加分制: 显示 基础分+加分 (加分仅排序用); 悬停看加分明细
-  var scoreTxt = bn>0 ? (base+'+'+bn) : (''+base);
-  var scoreTip = bn>0 ? ('基础'+base+' + 加分'+bn+'('+bnNotes.join(' ')+')') : ('基础分'+base);
-  h+='<div class=\"dl\"><span class=\"l\">评分</span><span class=\"v\" style=\"color:'+recColor+'\" title=\"'+scoreTip+'\"><b>'+scoreTxt+'</b> '+r.cons_rec+'</span></div>';
+  // v2.434: 删掉「评分 / 通道 / 距峰信号 / 双止损 / A股适配」-- 这些是特定选股模式的产物,
+  //   换个模式就没意义; 换成六个模式都通用的量价字段。
+  //   每个 .dl 行并排放两组「标签 值」, 靠 space-between 均分两列;
+  //   行身份仍是 .l 里的标签文本, dtAnim 的逐行入场照旧, 数值变了也不会换行身份。
+  var _sPct=(r.sec_pct==null?null:Number(r.sec_pct));
+  var _sCls = (_sPct==null||_sPct===0) ? '' : (_sPct>0?'up':'dn');
+  var _tipBias = dtlBiasTip(r).replace(/"/g,'&quot;').replace(/\n/g,'&#10;');
+  // 第 1 行: 昨成交额 / 现成交额 / 昨换手 / 现换手
+  // 第 1 行: 昨成交额 / 现成交额 / 昨换手 / 现换手 (沿用竞价打板同一套颜色规则)
+  h+='<div class="dl g4">'
+    +'<span class="c"><span class="l">昨成交额</span><b class="v" style="color:'+dtlPaCol(r.amt_yday_yi)+'">'+dtlAmt(r.amt_yday_yi)+'</b></span>'
+    +'<span class="c"><span class="l">现成交额</span><b class="v" style="color:'+dtlPaCol(r.amt_now_yi)+'">'+dtlAmt(r.amt_now_yi)+'</b></span>'
+    +'<span class="c"><span class="l">昨换手</span><b class="v" style="color:'+dtlTvCol(r.turn_yday)+'">'+dtlPct(r.turn_yday)+'</b></span>'
+    +'<span class="c"><span class="l">现换手</span><b class="v" style="color:'+dtlTvCol(r.turn_now)+'">'+dtlPct(r.turn_now)+'</b></span>'
+    +'</div>';
+  // 第 2 行: 量比 / 20日涨停 / 行业涨跌 / 指数乖离  (行业涨跌挪到原 MA21 的位置)
+  h+='<div class="dl g4">'
+    +'<span class="c"><span class="l">量比</span><b class="v" style="color:'+dtlVrCol(r.vol_ratio_q)+'">'
+    +(r.vol_ratio_q==null?'--':fmt(r.vol_ratio_q,2))+'</b></span>'
+    +'<span class="c"><span class="l">20日涨停</span><b class="v" style="color:'+zt20Col(r.zt20)+'">'
+    +((r.zt20==null)?'--':(r.zt20+'次'))+'</b></span>'
+    +'<span class="c" title="所属细分行业当日涨跌幅"><span class="l">行业涨跌</span>'
+    +'<b class="v" style="color:'+dtlSecCol(r.sec_pct)+'">'+dtlSgn(r.sec_pct)+'</b></span>'
+    +'<span class="c" title="所属细分行业指数距其 MA5 的偏离率"><span class="l">指数乖离</span>'
+    +'<b class="v" style="color:'+dtlIdxBiasCol(r.idx_bias5)+'">'+dtlSgn(r.idx_bias5)+'</b></span>'
+    +'</div>';
+  // 第 3 行: 三档个股乖离, 按 MA5 -> MA10 -> MA21 由短到长排列
+  h+='<div class="dl g4">'
+    +'<span class="c" title="收盘价距 MA5 的偏离率"><span class="l">乖离MA5</span>'
+    +'<b class="v" style="color:'+dtlBias5Col(r.bias5)+'">'+dtlSgn(r.bias5)+'</b></span>'
+    +'<span class="c" title="收盘价距 MA10 的偏离率"><span class="l">乖离MA10</span>'
+    +'<b class="v" style="color:'+dtlBias10Col(r.bias10)+'">'+dtlSgn(r.bias10)+'</b></span>'
+    +'<span class="c" style="cursor:help" title="'+_tipBias+'"><span class="l">乖离MA21</span>'
+    +'<b class="v" style="color:'+dtlBias21Col(r.bias21)+'">'+dtlSgn(r.bias21)+'</b></span>'
+    +'</div>';
 
-  // 左峰突破信息
-  var peak=r.left_peak||0, distPct=r.dist_pct||0, gapATR=fmt(r.gap_atr||0,2);
-  h+='<div class=\"dl\"><span class=\"l\">通道</span><span class=\"v\">高 ¥'+fmt(peak,2)+' 低 ¥'+fmt(r.recent_low||0,2)+'</span></div>';
-  h+='<div class=\"dl\"><span class=\"l\">距峰/信号</span><span class=\"v\">'+fmt(distPct,1)+'% / '+signalLabel(r.dm_signal)+' 量比'+fmt(r.volume_ratio||r.vol_ratio||0,1)+'</span></div>';
-  // v2.3 双止损: 黄=左峰下5%(框架1) + 红=海龟止损(2N/近期低+硬止损)
-  h+='<div class=\"dl\"><span class=\"l\">双止损</span><span class=\"v\">';
-  h+='<span style=\"color:var(--gold)\">黄·左峰下5% ¥'+fmt(peak*0.95,2)+'</span> ';
-  h+='<span style=\"color:var(--red)\">红·海龟 ¥'+fmt(r.stop_loss||0,2)+'</span></span></div>';
+  // 下面接基本面块 (mod m3) -- 被切掉的那段自带的 modules 开标签在这里补回来
+  h+='<div class="modules">';
 
-  // A股适配 (v2.216: 六个模式全有; 缺数据显 --, 兜底值标明出处)
-  h+='<div class=\"modules\">';
-  h+='<div class=\"mod m4\"><b style=\"color:var(--pink)\">A股适配</b> ';
-  if(r.m4_passed==null){
-    h+='<span style=\"color:var(--tx3)\">-- (本行未算)</span>';
-  }else{
-    h+='<span>通过:'+r.m4_passed+'/'+(r.m4_total||3)+'</span> ';
-    // 板块那一项: 正常是「板块 X%」; 走兜底(个股自身20日涨幅)时必须写明出处,
-    // 否则 16.7% 这种数会被当成板块涨幅 (用户 m06754 踩的就是这个坑)
-    if(r.sector_src==='self20'){
-      h+='<span title="该股所属行业/概念都不在板块涨幅表里, 这里退化成个股自身20日涨幅">自身20日 '+fmt(r.sector_strength||0,1)+'% <span style="color:var(--tx3)">(非板块)</span></span> ';
-    }else{
-      h+='<span>板块:'+fmt(r.sector_strength||0,1)+'% '+(r.sector_ok?'✅':'❌')+'</span> ';
-    }
-    h+='<span>乖离率:'+fmt(r.bias_val||0,1)+'% '+(r.bias_ok?'✅':'⚠')+'</span> ';
-    if(r.limit_exclude)h+='<span style=\"color:var(--red)\">⛔'+(r.limit_label||'')+'</span>';
-  }
-  h+='</div>';
 
   // v2.3 基本面 (技术面过关后的排雷提醒, 可回退)
   h+='<div class=\"mod m3\"><b style=\"color:var(--orange)\">基本面</b> <span id=\"fund-msg\" data-code=\"'+escAttr(r.code)+'\" style=\"color:var(--tx2)\">加载中...</span></div>';
@@ -13194,6 +13364,13 @@ function renderStockDetail(r){
 
   $('stock-detail').innerHTML=h;
   dtAnim();   // v2.93: 详情区逐行入场 (与列表/K线同一套调度)
+  // v2.434: 扫描行只带选股相关字段, 通用字段要补 —— 只补一次(失败也不重试, 防死循环)
+  var _bare=String(r.code||'').replace(/^(SH|SZ|sh|sz)/,'');
+  _dtlCur={code:r.code,bare:_bare,obj:r};
+  if(r.bias21===undefined && !r._dtlNo){
+    r._dtlNo=1;
+    try{ dtlFill(_bare); }catch(e){}
+  }
   dtlSecRelink();   // v2.134: 排 dtAnim 之后 —— _t_v293.js 钉着"innerHTML=h 后紧跟 dtAnim()";
                     //   本函数只写 cursor/title/onclick, 与逐行入场互不干扰。
   loadFundamental(r.code);
@@ -13219,7 +13396,10 @@ async function loadFundamental(code){
     var fmc=function(v){return v>=1000?Math.round(v):v};
     // v2.276 (用户 m09562): 「流通」改成「流通市值」, 并在其后加「流通股本」(亿股 = 流通市值 ÷ 现价)
     var fs=(f.float_shares!=null)?(f.float_shares.toFixed(2)+'亿股'):'--';
-    mc='<b>总市值</b>'+fmc(f.market_cap_total)+'亿 <b>流通市值</b>'+fmc(f.market_cap_float)+'亿 <b>流通股本</b>'+fs+' | ';
+    // v2.436 (用户 m19784): 数字部分高亮 (标签保持灰, 数字用 .hl 提亮加粗)
+    mc='<b>总市值</b><span class="hl">'+fmc(f.market_cap_total)+'亿</span>'
+      +' <b>流通市值</b><span class="hl">'+fmc(f.market_cap_float)+'亿</span>'
+      +' <b>流通股本</b><span class="hl">'+fs+'</span> | ';
   }
   el.innerHTML=mc+(f.report_date||'')+' '+(f.eps!=null?'EPS '+f.eps+' ':'')+warn.join(' ')+
     (roe!=null?' ROE '+roe+'%':'')+(risk?' <b style=\"color:var(--red)\">业绩雷风险</b>':'');
@@ -13243,10 +13423,11 @@ async function loadHolderNum(code){
   var rt=function(v){v=parseFloat(v);return (isNaN(v)?'-':(v>0?'+':'')+v.toFixed(2)+'%')};
   var s='<div data-hnum=\"'+escAttr(code)+'\" style=\"margin-top:4px;padding-top:3px;border-top:1px dashed var(--tx3)\">';
   s+='<b style=\"color:var(--orange)\">股东户数</b> '+(last.report_date||'')+' ';
-  s+='<b>'+num(last.holder_num)+'户</b>';
+  s+='<b class=\"hl\">'+num(last.holder_num)+'户</b>';
   s+=' <span style=\"color:'+rc(last.total_ratio)+'\">'+rt(last.total_ratio)+'</span>';
-  if(last.hold_focus)s+=' <span>筹码:'+last.hold_focus+'</span>';
-  if(last.avg_free_shares)s+=' <span>户均:'+num(last.avg_free_shares)+'股</span>';
+  // v2.436: 筹码集中度按结果染色 (非常分散=绿 ... 非常集中=红), 户均数字高亮
+  if(last.hold_focus)s+=' <span style=\"color:'+dtlFocusCol(last.hold_focus)+'\">筹码:'+last.hold_focus+'</span>';
+  if(last.avg_free_shares)s+=' <span>户均:<b class=\"hl\">'+num(last.avg_free_shares)+'股</b></span>';
   if(tr&&tr.streak>=2){
     var tc=(tr.dir=='down')?'var(--green)':'var(--red)';
     s+=' <b style=\"color:'+tc+'\">连续'+tr.streak+'期'+tr.label+'</b>';
