@@ -5464,6 +5464,7 @@ async function showMaMembers(kind, encName){
 
 // ---- v2.13 板块/概念合成指数日K (点击行业/概念 → K线区显示指数图) ----
 async function loadSectorKline(kind, name){
+  _dtlSkel='';   // v2.438: sector/concept index view (clear first, even if this fetch fails)
   var my=++_klineSeq;   // P2-2 fix: 与loadKline共用序号 — 快速点板块互不作废
   var kindLabel=kind==='sector'?'行业':(kind==='parent'?'上级':'概念');
   var d=await api('/api/sector_kline?kind='+kind+'&name='+encodeURIComponent(name));
@@ -11680,6 +11681,8 @@ function selectStock(code,idx){
   }
   // 加载K线
   $('k-code').value=code;
+  // v2.438 (user m20186): skeleton first -- labels + "--" before the slow fetches land
+  try{ dtlSkeleton(code, dtlNameOf(code)); }catch(e){}
   loadKline();
   // v2.96 (2026-09-16): 点列表里任意一行 = 顺手刷新整个列表的实时价 (⟳刷新按钮已删)。
   //   两道闸在 refreshPrices 里 (同一时刻只跑一次 + 3 秒节流, v2.135), 连点不会把接口打爆。
@@ -11706,7 +11709,11 @@ async function loadKline(){
   var d=await api('/api/kline?code='+code+(_klnMode?('&mode='+encodeURIComponent(_klnMode)):'')+_klnQ);
   // <<< WAVE END
   if(my!==_klineSeq)return;   // P2-2: 已有更新的请求
-  if(d._err||d.error){term('✗ '+(d._err||d.error),'err');return}
+  if(d._err||d.error){
+    term('✗ '+(d._err||d.error),'err');
+    try{ dtlSkelFail(code, d._err||d.error); }catch(e){}
+    return;
+  }
   kd=d;
   kd.code=code;   // v2.16.3 涨跌停识别按板块阈值
   rngStart=rngEnd=null;   // v2.34b 切股清区间
@@ -11729,6 +11736,7 @@ async function loadKline(){
   // v2.34c 指数K线: 详情区渲染指数概况卡片, 不调 /api/stock — 指数代码会被当个股查名称
   // (sh000001→sz000001平安银行/sh000688→国城矿业等; sz399xxx碰巧新浪能识别)
   if(d.is_index){
+    _dtlSkel='';   // v2.438: index branch
     var idxNames={'sh000001':'上证指数','sz399001':'深证成指','sz399006':'创业板指','sh000680':'科创综指','sh000688':'科创50','sh000300':'沪深300','sz399905':'中证500'};
     /* v2.360f: 先查全局 IDX_NAMES（12 只全在里面, 含同花顺全A）, 再落回本函数里的旧七码 */
     var inm=(window.IDX_NAMES&&window.IDX_NAMES[code.toLowerCase()])||idxNames[code.toLowerCase()]||code;
@@ -11767,6 +11775,7 @@ async function loadKline(){
 
 // v2.13 手动输入兜底: 单票分析失败时只显示K线概况+基本面
 function renderStockDetailMinimal(code,d){
+  _dtlSkel='';   // v2.438: fallback view
   var h='';
   h+='<div style="display:flex;justify-content:space-between;margin-bottom:4px">';
   h+='<b style="color:var(--cyan);font-size:11px">'+code+' '+(d.name||'')+'</b>';
@@ -13304,7 +13313,10 @@ async function dtlFill(code){
 }
 // <<< DTL
 
-function renderStockDetail(r){
+// v2.438 (user m20186): skeleton-first -- dtlHtml(pure string builder) + renderStockDetail(render + side effects).
+//   Clicking a row paints every label with "--" first; /api/kline and /api/stock fill the values in afterwards.
+//   Index codes (market / sector / concept) never come here -- guarded by dtlIsIndexCode().
+function dtlHtml(r, skel){
   var h='';
   h+='<div class="hdr">';
   h+='<b class="nm">'+r.code+' '+r.name+'</b>';
@@ -13337,7 +13349,7 @@ function renderStockDetail(r){
   h+='<div class="dl g4">'
     +'<span class="c"><span class="l">量比</span><b class="v" style="color:'+dtlVrCol(r.vol_ratio_q)+'">'
     +(r.vol_ratio_q==null?'--':fmt(r.vol_ratio_q,2))+'</b></span>'
-    +'<span class="c"><span class="l">20日涨停</span><b class="v" style="color:'+zt20Col(r.zt20)+'">'
+    +'<span class="c"><span class="l">20日涨停</span><b class="v" style="color:'+(skel?'var(--tx3)':zt20Col(r.zt20))+'">'
     +((r.zt20==null)?'--':(r.zt20+'次'))+'</b></span>'
     +'<span class="c" title="所属细分行业当日涨跌幅"><span class="l">行业涨跌</span>'
     +'<b class="v" style="color:'+dtlSecCol(r.sec_pct)+'">'+dtlSgn(r.sec_pct)+'</b></span>'
@@ -13359,9 +13371,83 @@ function renderStockDetail(r){
 
 
   // v2.3 基本面 (技术面过关后的排雷提醒, 可回退)
-  h+='<div class=\"mod m3\"><b style=\"color:var(--orange)\">基本面</b> <span id=\"fund-msg\" data-code=\"'+escAttr(r.code)+'\" style=\"color:var(--tx2)\">加载中...</span></div>';
+  // v2.438: skeleton keeps the labels visible, values as --
+  var _fundIn = skel
+    ? ('<b>总市值</b><span class="hl">--</span> <b>流通市值</b><span class="hl">--</span> <b>流通股本</b><span class="hl">--</span>')
+    : '加载中...';
+  h+='<div class=\"mod m3\"><b style=\"color:var(--orange)\">基本面</b> <span id=\"fund-msg\" data-code=\"'+escAttr(r.code)+'\" style=\"color:var(--tx2)\">'+_fundIn+'</span></div>';
   h+='</div>';
 
+
+  return h;
+}
+
+// v2.438: tells whether what is on screen is an unfinished skeleton (used to switch to an error line)
+var _dtlSkel = '';
+
+// name fallback: scan list / drill-down table (manual code input carries no name)
+function dtlNameOf(code){
+  var b=String(code||'').replace(/^(SH|SZ|sh|sz)/,''), i, r;
+  try{
+    for(i=0;i<scanResults.length;i++){
+      r=scanResults[i];
+      if(r && String(r.code||'').replace(/^(SH|SZ|sh|sz)/,'')===b) return r.name||'';
+    }
+  }catch(e){}
+  try{
+    for(i=0;i<maMembers.length;i++){
+      r=maMembers[i];
+      if(r && String(r.code||'').replace(/^(SH|SZ|sh|sz)/,'')===b) return r.name||'';
+    }
+  }catch(e){}
+  return '';
+}
+
+// index code? then never paint a stock skeleton over it
+function dtlIsIndexCode(code){
+  var c=String(code||'').toLowerCase();
+  if(!c) return false;
+  try{ if(window.IDX_NAMES && IDX_NAMES[c]) return true; }catch(e){}
+  try{ if(IDX_SRC && IDX_SRC[c]) return true; }catch(e){}
+  var k, arr, i;
+  try{
+    for(k in INDEX_SLOTS){
+      arr=INDEX_SLOTS[k]||[];
+      for(i=0;i<arr.length;i++) if(arr[i] && String(arr[i].code||'').toLowerCase()===c) return true;
+    }
+  }catch(e){}
+  return false;
+}
+
+// paint the skeleton: labels + "--" only, no requests (loadKline still owns all fetching)
+function dtlSkeleton(code, name){
+  var bare=String(code||'').replace(/^(SH|SZ|sh|sz)/,'');
+  if(!bare) return;
+  if(dtlIsIndexCode(code)) return;
+  var kc=$('k-code');
+  if(kc && String(kc.value||'').replace(/^(SH|SZ|sh|sz)/,'')!==bare) return;
+  var r={code:bare, name:(name||dtlNameOf(bare))};
+  $('stock-detail').innerHTML=dtlHtml(r, true);
+  _dtlSkel=bare;
+  _dtlCur={code:r.code,bare:bare,obj:r};
+  dtAnim();
+}
+
+// skeleton + fetch failure -> show an error line instead of a row of "--"
+function dtlSkelFail(code, msg){
+  var bare=String(code||'').replace(/^(SH|SZ|sh|sz)/,'');
+  if(!_dtlSkel || _dtlSkel!==bare) return;
+  _dtlSkel='';
+  var nm=dtlNameOf(bare), h='';
+  h+='<div class="hdr"><b class="nm">'+bare+(nm?(' '+nm):'')+'</b></div>';
+  h+='<div class="dl"><span class="l">加载失败</span><span class="v" style="color:var(--red)">'+(msg||'未知错误')+'</span></div>';
+  $('stock-detail').innerHTML=h;
+  dtAnim();
+}
+
+function renderStockDetail(r){
+  _dtlSkel='';
+  var h=dtlHtml(r, false);
   $('stock-detail').innerHTML=h;
   dtAnim();   // v2.93: 详情区逐行入场 (与列表/K线同一套调度)
   // v2.434: 扫描行只带选股相关字段, 通用字段要补 —— 只补一次(失败也不重试, 防死循环)
