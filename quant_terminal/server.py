@@ -2989,7 +2989,13 @@ def _rejudge_old_auction_rows(rows, mode, data_date=None):
     #   zt_price(code, prev) 精确对齐。v2.426/427 已经把 prev_zt5 补进旧缓存了,
     #   只看 prev_zt5 会直接 return, backfill 不再跑, prev 永远补不上,
     #   顺景科技 603007 / 丽尚国潮 600738 这类一字板就一直判成「观察」。
-    if all((r.get('prev_zt5') is not None and r.get('prev') is not None)
+    # v2.439 (用户 m20453 改谨慎档口径): 守卫再加「规则版本号」。
+    #   ★ 教训复述: v2.427 的守卫只看 prev_zt5 —— 那是上一个版本就有的字段,
+    #     于是「规则改了、守卫仍判新」, 旧缓存一次都没重判, 用户先发现。
+    #     现在比 rule_v (随规则改动递增), 规则一变旧行必然缺新版本号 → 必然重判。
+    _RVER = getattr(_A, 'RULE_VER', '')
+    if all((r.get('prev_zt5') is not None and r.get('prev') is not None
+            and _RVER and r.get('rule_v') == _RVER)
            for r in rows if r.get('code')):
         return rows
     # 缺 prev_* 字段的旧行, 从本地 K 线按现口径补算(只补空值)
@@ -3001,6 +3007,12 @@ def _rejudge_old_auction_rows(rows, mode, data_date=None):
         _A.judge_verdicts(rows, log=None)
     except Exception:
         return rows
+    # v2.439: 重判完打上本次规则版本 —— 同一进程内第二次请求会命中上面的守卫直接返回。
+    #   (不落盘: 下次真扫描时 to_scan_rows 会写新的 rule_v; 进程重启重判一次也无害, 0.07 秒)
+    if _RVER:
+        for _r in rows:
+            if _r.get('code'):
+                _r['rule_v'] = _RVER
     # 类型列判不了(缺 lianban_y / prev_yin / prev_zt5), 统一给 -- 让前端显示短横线
     for r in rows:
         if r.get('lianban_y') is None or r.get('prev_zt5') is None:
