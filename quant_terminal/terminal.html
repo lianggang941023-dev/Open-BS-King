@@ -675,6 +675,34 @@ body:not(.hdr-et) #result-table th[data-col="auct_pct"] .hdr-swap>i:nth-child(2)
 body:not(.hdr-et) #result-table td[data-col="auct_pct"] .hdr-swap>i:nth-child(2){opacity:0}
 #result-table td[data-col="auct_pct"] .hdr-swap>i{left:0;right:0;text-align:center}
 #result-table th[data-col="auct_pct"] .hdr-swap>i{left:0;right:0;text-align:center}
+/* v2.440 (2026-12-04 用户 m20656): 又两组「长按 1 秒切档」
+   ①「昨竞额(万)」⇄「今竞额(万)」  ②「代码」⇄「流通值」
+   与 hdr-et / hdr-sl / hdr-tb 完全同一套 body 类 + CSS opacity, 不重画表格, 不闪。
+   这两列原来是单值(没有 .hdr-swap), 数据格一并补 .hdr-swap + 两个 <i>, 靠 opacity 切,
+   所以不重画表格, 也就不会打断滚动/选中行。
+   单值列换双档后每列会胀 8~12px, 14 列加起来会顶出窗口(实测 tableW 754 / wrap 762,
+   只剩 7.7px) => th 的 width 已同步收紧(auct_amt_yday 52->54, code 52->50),
+   并把 .hdr-swap 的 min-width 按最长那一档单独登记, 不再吃全局 54px。 */
+body.hdr-am #result-table th[data-col="auct_amt_yday"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-am #result-table th[data-col="auct_amt_yday"] .hdr-swap>i:nth-child(2){opacity:1}
+body.hdr-am #result-table td[data-col="auct_amt_yday"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-am #result-table td[data-col="auct_amt_yday"] .hdr-swap>i:nth-child(2){opacity:1}
+body:not(.hdr-am) #result-table th[data-col="auct_amt_yday"] .hdr-swap>i:nth-child(2){opacity:0}
+body:not(.hdr-am) #result-table td[data-col="auct_amt_yday"] .hdr-swap>i:nth-child(2){opacity:0}
+#result-table th[data-col="auct_amt_yday"] .hdr-swap>i{left:0;right:0;text-align:center}
+#result-table td[data-col="auct_amt_yday"] .hdr-swap>i{left:0;right:0;text-align:center}
+body.hdr-cd #result-table th[data-col="code"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-cd #result-table th[data-col="code"] .hdr-swap>i:nth-child(2){opacity:1}
+body.hdr-cd #result-table td[data-col="code"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-cd #result-table td[data-col="code"] .hdr-swap>i:nth-child(2){opacity:1}
+body:not(.hdr-cd) #result-table th[data-col="code"] .hdr-swap>i:nth-child(2){opacity:0}
+body:not(.hdr-cd) #result-table td[data-col="code"] .hdr-swap>i:nth-child(2){opacity:0}
+#result-table th[data-col="code"] .hdr-swap>i{left:0;right:0;text-align:center}
+#result-table td[data-col="code"] .hdr-swap>i{left:0;right:0;text-align:center}
+#result-table th[data-col="auct_amt_yday"]>.hdr-swap,
+#result-table td[data-col="auct_amt_yday"]>.hdr-swap{min-width:46px}
+#result-table th[data-col="code"]>.hdr-swap,
+#result-table td[data-col="code"]>.hdr-swap{min-width:44px}
 /* v2.309 (2026-11-14 用户 m17854): 股票列表行间距 +2px —— 用户要求「除龙头战法外每个股票的行间距增加 2px,
    包括板块下钻股票列表」。原 padding 上下各 2px ⇒ 改 4px (2+2)。龙头战法行不在 #result-table 里? 见下。 */
 #result-table td{padding:4px 5px;border-bottom:1px solid var(--row-line);white-space:nowrap}
@@ -8620,7 +8648,7 @@ function aucApCol(v){
   if(v<8)return 'var(--tx2)';
   return 'var(--gold)';
 }
-// v2.423 (2026-11-30 用户 m15524): 昨额(万) 五档染色
+// v2.423 (2026-11-30 用户 m15524): 昨竞额(万) 五档染色 [v2.440 起表头改名, 避免与「昨日全天成交额」混淆]
 //   <100 灰 / 100~400 淡绿 / 400~1500 淡黄 / 1500~3000 金 / >=3000 红
 //   依据: 12 天 274 只可买样本回测 (今开买->次开卖, 剔一字板) ——
 //   <100万 24.2% / 100~400万 36.9% / 400~1500万 42.3% / 1500~3000万 43.8% /
@@ -8635,7 +8663,7 @@ function aucAyCol(v){
   if(v<3000)return 'var(--gold)';
   return 'var(--red)';
 }
-// 昨额(万) 显示: 3000 万就写 "3000"; 10 万以下保留一位小数免得全显示 0
+// 昨竞额(万) 显示: 3000 万就写 "3000"; 10 万以下保留一位小数免得全显示 0
 function aucAyTxt(v){
   if(v==null||isNaN(v))return '--';
   v=Number(v);
@@ -8848,12 +8876,12 @@ function aurRefRow(r, i){
   var vrCol=(vr==null)?'var(--tx3)':(vr>=5?'var(--red)':(vr>=2?'var(--gold)':'var(--tx2)'));
   var srTxt=(sr==null)?'--':(fmt(sr,1)+'%');
   var srCol=(sr==null)?'var(--tx3)':(sr>=70?'var(--red)':(sr>=40?'var(--gold)':'var(--tx2)'));
-  // v2.423 (用户 m15524): 参考表第 5 列也换成「昨额(万)」, 与主表同口径同染色
+  // v2.423 (用户 m15524): 参考表第 5 列也换成「昨竞额(万)」(v2.440 改名), 与主表同口径同染色
   var ay=(r.auct_amt_yday==null?null:(r.auct_amt_yday/1e4));
   var ayCol=aucAyCol(ay);
   var ayTxt=aucAyTxt(ay);
   var _ayNow=(r.auct_amt==null?null:(r.auct_amt/1e4));
-  var ayTip='昨额(万) = 昨日 9:25 集合竞价成交额'
+  var ayTip='昨竞额(万) = 昨日 9:25 集合竞价那一笔的成交额 (不是昨日全天成交额)'
     +'\n· 昨日竞价额 '+(ay==null?'--(只能回溯最近5个交易日)':(fmt(ay,1)+' 万 ('+fmt(ay/1e4,2)+' 亿)'))
     +'\n· 今日竞价额 '+(_ayNow==null?'--':(fmt(_ayNow,1)+' 万'))
     +'\n· 回测(12天274只): >=1500万 56.9% / >=3000万 61.9% / <100万 24.2%'
@@ -8901,7 +8929,7 @@ function aurRefHtml(){
   if(!collapsed){
     h+='<table><thead><tr>'
       + '<th style="width:56px">竞价涨幅</th><th style="width:52px">代码</th><th style="width:56px">简称</th>'
-      + '<th style="width:48px">涨幅</th><th style="width:52px" title="昨额(万) = 昨日 9:25 集合竞价成交额 —— 与主表同口径">昨额(万)</th>'
+      + '<th style="width:48px">涨幅</th><th style="width:54px" title="昨竞额(万) = 昨日 9:25 集合竞价那一笔的成交额 —— 只算开盘那一下, 不是昨日全天成交额">昨竞额(万)</th>'
       + '<th style="width:60px">竞总比</th><th style="width:50px">量比</th><th style="width:56px">封板率</th>'
       + '<th style="width:48px">行业</th><th style="width:44px">梯队</th><th style="width:80px">概念</th>'
       + '<th style="width:56px">换手</th>'
@@ -9217,11 +9245,11 @@ function resetTableHead(headMode){
     midTh='<th data-col="left_peak" onclick="sortTable(\'left_peak\')" style="width:52px">左峰</th><th data-col="dist_pct" onclick="sortTable(\'dist_pct\')" style="width:52px">距峰</th><th data-col="sync_pct" onclick="sortTable(\'sync_pct\')" style="width:44px" title="量价同步率: 最近50日 涨放量+跌缩量(平收±10%量) 占比">量价</th><th data-col="body_pct" onclick="sortTable(\'body_pct\')" style="width:44px" title="实体量质: 最近50日量能配K线实体打分 — 放量大阳/缩量阴=健康, 放量十字/放量阴=警示">量质</th>';
     recTh='<th data-col="cons_rec" onclick="sortTable(\'cons_rec\')" style="width:52px"></th>';
   }
-  // v2.423 (用户 m15524): 竞价打板把「现价」列换成「昨额(万)」—— 其余模式仍是现价
+  // v2.423 (用户 m15524): 竞价打板把「现价」列换成「昨竞额(万)」—— 其余模式仍是现价; v2.440 起长按可切「今竞额(万)」
   var priceTh = (headMode==='auction')
-    ? '<th data-col="auct_amt_yday" onclick="sortTable(\'auct_amt_yday\')" style="width:52px" title="昨额(万) = 昨日 9:25 集合竞价那笔的成交额 (万元)。回测 12 天 274 只可买样本(今开买-&gt;次开卖): &lt;100万 24.2% 胜率 / 100~400万 36.9% / 400~1500万 42.3% / 1500~3000万 43.8% / &gt;=3000万 61.9%。&lt;100万那档 t=-3.93 是硬信号; &gt;=1500万那档 t=+0.79 不显著, 只能算倾向。与量比几乎不相关(0.05)。悬停看今昨两天的竞价额; 点击可按它排序">昨额(万)</th>'
+    ? '<th class="th-flip" data-col="auct_amt_yday" data-col2="auct_amt" onclick="return _lpAmtClick(event)" onmousedown="_lpAmtDown(event)" onmouseup="_lpAmtUp()" onmouseleave="_lpAmtUp()" style="width:54px" title="昨竞额(万) / 今竞额(万) = 9:25 集合竞价那一笔的成交额 (万元) — 只算开盘那一下, 不是昨日全天成交额(全天那个在「昨总额(亿)」档)。回测 12 天 274 只: &lt;100万 24.2% 胜率 / 100~400万 36.9% / 400~1500万 42.3% / 1500~3000万 43.8% / &gt;=3000万 61.9%。与量比几乎不相关(0.05)。单击 = 按当前档排序(高→低/低→高); **长按 1 秒** = 切换「昨竞额 ⇄ 今竞额」"><span class="hdr-swap"><i>昨竞额(万)</i><i>今竞额(万)</i></span></th>'
     : '<th data-col="price" onclick="sortTable(\'price\')" style="width:52px">现价</th>';
-  $('tbl-head').innerHTML=firstTh+'<th data-col="code" onclick="sortTable(\'code\')" style="width:52px">代码</th><th data-col="name" onclick="sortTable(\'name\')" style="width:56px">简称</th><th data-col="change_pct" onclick="sortTable(\'change_pct\')" style="width:48px">涨幅</th>'+priceTh+midTh+'<th data-col="sector" onclick="sortTable(\'sector\')" style="width:48px">行业</th><th data-col="zt_cnt" onclick="sortTable(\'zt_cnt\')" style="width:44px" title="该股所属行业的当日涨停家数 — 悬停看涨停梯队">梯队</th><th data-col="concept" onclick="sortTable(\'concept\')" style="width:80px">概念</th>'+recTh;
+  $('tbl-head').innerHTML=firstTh+'<th class="th-flip" data-col="code" data-col2="mcap_f" onclick="return _lpCdClick(event)" onmousedown="_lpCdDown(event)" onmouseup="_lpCdUp()" onmouseleave="_lpCdUp()" style="width:50px" title="代码 / 流通值(亿元) — 单击 = 按当前档排序; **长按 1 秒** = 切换「代码 ⇄ 流通值」"><span class="hdr-swap"><i>代码</i><i>流通值</i></span></th><th data-col="name" onclick="sortTable(\'name\')" style="width:56px">简称</th><th data-col="change_pct" onclick="sortTable(\'change_pct\')" style="width:48px">涨幅</th>'+priceTh+midTh+'<th data-col="sector" onclick="sortTable(\'sector\')" style="width:48px">行业</th><th data-col="zt_cnt" onclick="sortTable(\'zt_cnt\')" style="width:44px" title="该股所属行业的当日涨停家数 — 悬停看涨停梯队">梯队</th><th data-col="concept" onclick="sortTable(\'concept\')" style="width:80px">概念</th>'+recTh;
   // 幂等标记: '1'=峰期头(涨停突破) / 's'=类型头(涨停回调) / 'g'=粘合头(均线粘合) / '0'=评分头(趋势三模式)
   $('tbl-head').setAttribute('data-peak', peakMark(headMode));
   // v2.341: 表头整块重建, 重建后要把显示档位重新套上(否则一直停在竞总比)
@@ -9229,6 +9257,9 @@ function resetTableHead(headMode){
   /* v2.428: 表头整块重建后, 「封板率/昨总额」与「换手/乖离率」的档位也要重新套上 */
   try{ if(typeof hdrSealApply==='function') hdrSealApply(); }catch(e){}
   try{ if(typeof hdrTurnApply==='function') hdrTurnApply(); }catch(e){}
+  /* v2.440: 「昨竞额/今竞额」「代码/流通值」表头重建后也要重新套档位 */
+  try{ if(typeof hdrAmtApply==='function') hdrAmtApply(); }catch(e){}
+  try{ if(typeof hdrCdApply==='function') hdrCdApply(); }catch(e){}
 }
 
 // ═══ v2.170: 三源轮换实时刷新 —— 停在哪页就刷哪页 ═══
@@ -10961,16 +10992,24 @@ function renderTable(filter){
       // v2.398 (用户 m08007): 去掉「现价 >20 元」的 ⚠ 标红提醒 —— 20 元上限 v2.254 起
       //   就已放宽到 50 元不淘汰, 这个提示只制造噪音, 用户要求不再显示。
       //   后端仍返回 price_over20 字段(不影响任何淘汰判定), 仅前端不再消费。
-      // v2.423 (用户 m15524): 昨额(万) = 昨日 9:25 竞价成交额 (元 → 万)
+      // v2.423 (用户 m15524): 昨竞额(万) = 昨日 9:25 竞价成交额 (元 → 万); v2.440 起同格还可切「今竞额」
       var ay=(r.auct_amt_yday==null?null:(r.auct_amt_yday/1e4));
       var ayCol=aucAyCol(ay);
       var ayTxt=aucAyTxt(ay);
       var _ay_now_w=(r.auct_amt==null?null:(r.auct_amt/1e4));
-      var ayTip='昨额(万) = 昨日 9:25 集合竞价成交额'
+      var ayTip='昨竞额(万) = 昨日 9:25 集合竞价那一笔的成交额 (不是昨日全天成交额)'
         +'\n· 昨日竞价额 '+(ay==null?'--(只能回溯最近5个交易日)':(fmt(ay,1)+' 万 ('+fmt(ay/1e4,2)+' 亿)'))
         +'\n· 今日竞价额 '+(_ay_now_w==null?'--':(fmt(_ay_now_w,1)+' 万'))
         +'\n· 回测(12天274只): >=1500万 56.9% / >=3000万 61.9% / <100万 24.2%'
         +'\n· 与量比几乎不相关(0.05) —— 独立的维度';
+      /* v2.440 (用户 m20656): 「昨竞额/今竞额」「代码/流通值」两档的数据与浮窗 */
+      var _ayNowCol=aucAyCol(_ay_now_w), _ayNowTxt=aucAyTxt(_ay_now_w);
+      var amTip=aucAmtTip2(r);
+      var _capF=null;
+      try{ var _mmx=(typeof MCAP!=='undefined')?(MCAP[bareCode(r.code)]||null):null; _capF=_mmx?_mmx[1]:null; }catch(e){}
+      if(_capF==null && r.mcap_f!=null) _capF=+r.mcap_f;
+      var capTxt=(_capF==null?'--':fmtCap(_capF));
+      var aucCodeT=aucCodeTip2(r);
       var vTip=(r.verdict_tx||'')+' · '+(r.reason||'');
       // v2.391 (用户 m06098): 行业/概念趋势色 → 简称染色 (取最高级别; 偏空保持默认白)
       var _arbT=aucRainbowWhy(r);          // v2.392: 弱转强 → 彩虹 (优先级高于趋势色)
@@ -10999,10 +11038,14 @@ function renderTable(filter){
         +'<td data-col="auct_pct" title="'+escAttr(AUC_ET_SIDE==='et'?etTip:apTip)+'"><span class="hdr-swap">'
         +'<i style="color:'+apCol+'">'+apTxt+'</i>'
         +'<i style="color:'+etCol+'">'+etTxt+'</i></span></td>'
-        +'<td data-zt20="'+bareCode(r.code)+'" style="color:'+zt20Col(ZT20[bareCode(r.code)])+'">'+r.code+'</td>'
+        +'<td data-col="code" data-zt20="'+bareCode(r.code)+'" style="color:'+zt20Col(ZT20[bareCode(r.code)])+'" title="'+escAttr(aucCodeT)+'"><span class="hdr-swap">'
+        +'<i>'+r.code+'</i>'
+        +'<i style="color:var(--tx1)">'+capTxt+'</i></span></td>'
         +'<td data-bs-mcap="'+r.code+'"'+(_arbT?' class="rainbow"':'')+(_arbTip?(' data-bs-tip="'+escAttr(_arbTip)+'"'):'')+' style="'+_arbS+'">'+r.name+'</td>'
         +'<td class="'+clr(r.change_pct)+'">'+fmt(r.change_pct,1)+'%</td>'
-        +'<td data-col="auct_amt_yday" style="color:'+ayCol+'" title="'+escAttr(ayTip)+'">'+ayTxt+'</td>'
+        +'<td data-col="auct_amt_yday" title="'+escAttr(amTip)+'"><span class="hdr-swap">'
+        +'<i style="color:'+ayCol+'">'+ayTxt+'</i>'
+        +'<i style="color:'+_ayNowCol+'">'+_ayNowTxt+'</i></span></td>'
         +'<td data-col="auct_ratio" title="'+escAttr(ayyTip)+'"><span class="hdr-swap">'
         +'<i style="color:'+arCol+'">'+(ar==null?'--':(fmt(ar,2)+'%'))+'</i>'
         +'<i style="color:'+ayyCol+'">'+ayyTxt+'</i></span></td>'
@@ -19117,6 +19160,56 @@ function aucEtClick(ev){
   sortTable('auct_pct');
   return false;
 }
+/* ═══ v2.440 (2026-12-04 用户 m20656) 又两组长按 1 秒切档 ═══
+   ①「昨竞额(万)」⇄「今竞额(万)」  ②「代码」⇄「流通值」
+   与 aucEt* 完全同一套: mousedown 起 1000ms 定时器, 到点翻转并把 *_Fired 置真;
+   随后的 click 看到这个标志就把这次单击吞掉(否则长按会「先切档又排一次序」)。
+   单击排序按当前显示的那一档走 — 切到今竞额就按今竞额排, 切到流通值就按市值排。 */
+var AUC_AMT_LS='qt_auc_amt_side';
+var AUC_AMT_SIDE='yday';          /* 'yday' = 昨竞额(万) | 'now' = 今竞额(万) */
+var AUC_CD_LS='qt_auc_cd_side';
+var AUC_CD_SIDE='code';           /* 'code' = 代码 | 'cap' = 流通值 */
+var _lpAmtT=null, _lpAmtFired=false, _lpCdT=null, _lpCdFired=false;
+function hdrAmtApply(){ document.body.classList.toggle('hdr-am', AUC_AMT_SIDE==='now'); }
+function hdrAmtRead(){ try{ var v=localStorage.getItem(AUC_AMT_LS); if(v==='now'||v==='yday')AUC_AMT_SIDE=v; }catch(e){} }
+function hdrCdApply(){ document.body.classList.toggle('hdr-cd', AUC_CD_SIDE==='cap'); }
+function hdrCdRead(){ try{ var v=localStorage.getItem(AUC_CD_LS); if(v==='cap'||v==='code')AUC_CD_SIDE=v; }catch(e){} }
+function _lpAmtDown(ev){
+  if((window._scanMode||'')!=='auction') return;
+  if(ev && ev.button!=null && ev.button!==0) return;
+  _lpAmtFired=false;
+  if(_lpAmtT){ clearTimeout(_lpAmtT); _lpAmtT=null; }
+  _lpAmtT=setTimeout(function(){
+    _lpAmtT=null; _lpAmtFired=true;
+    AUC_AMT_SIDE=(AUC_AMT_SIDE==='now')?'yday':'now';
+    try{ localStorage.setItem(AUC_AMT_LS, AUC_AMT_SIDE); }catch(e){}
+    hdrAmtApply();
+  }, 1000);
+}
+function _lpAmtUp(){ if(_lpAmtT){ clearTimeout(_lpAmtT); _lpAmtT=null; } }
+function _lpAmtClick(ev){
+  if(_lpAmtFired){ _lpAmtFired=false; if(ev){ ev.preventDefault(); ev.stopPropagation(); } return false; }
+  sortTable(AUC_AMT_SIDE==='now'?'auct_amt':'auct_amt_yday');
+  return false;
+}
+function _lpCdDown(ev){
+  if((window._scanMode||'')!=='auction') return;
+  if(ev && ev.button!=null && ev.button!==0) return;
+  _lpCdFired=false;
+  if(_lpCdT){ clearTimeout(_lpCdT); _lpCdT=null; }
+  _lpCdT=setTimeout(function(){
+    _lpCdT=null; _lpCdFired=true;
+    AUC_CD_SIDE=(AUC_CD_SIDE==='cap')?'code':'cap';
+    try{ localStorage.setItem(AUC_CD_LS, AUC_CD_SIDE); }catch(e){}
+    hdrCdApply();
+  }, 1000);
+}
+function _lpCdUp(){ if(_lpCdT){ clearTimeout(_lpCdT); _lpCdT=null; } }
+function _lpCdClick(ev){
+  if(_lpCdFired){ _lpCdFired=false; if(ev){ ev.preventDefault(); ev.stopPropagation(); } return false; }
+  sortTable(AUC_CD_SIDE==='cap'?'mcap_f':'code');
+  return false;
+}
 var AUC_SEAL_LS='qt_auc_seal_side';
 var AUC_SEAL_SIDE='seal';        /* 'seal' = 封板率 | 'amt' = 昨总额(亿) */
 var AUC_TURN_LS='qt_auc_turn_side';
@@ -19155,6 +19248,35 @@ function aucEtTip(r){
     +'\n· 与「竞价涨幅」的区别: 竞价涨幅看的是**开盘那一刻**高开多少(定格), 实体涨幅看的是**开盘之后**走了多少'
     +'\n· **长按 1 秒** = 切回「竞价涨幅」';
 }
+/* v2.440 (2026-12-04 用户 m20656): 「昨竞额/今竞额」「代码/流通值」的浮窗。
+   两档共用一个 tip(内容同时给出两个值) — 切换档位时不用就地改 data-bs-tip,
+   也就不会出现「bsConv 只在启动时搬一次 title」导致的浮窗不同步。 */
+function aucAmtTip2(r){
+  var ay=(r&&r.auct_amt_yday==null)?null:(+r.auct_amt_yday/1e4);
+  var an=(r&&r.auct_amt==null)?null:(+r.auct_amt/1e4);
+  return '昨竞额(万) / 今竞额(万) = 集合竞价那一笔的成交额 — 只算 9:25 开盘那一下'
+    +'\n· 昨日竞价额 '+(ay==null?'--(只能回溯最近5个交易日)':(fmt(ay,1)+' 万 ('+fmt(ay/1e4,2)+' 亿)'))
+    +'\n· 今日竞价额 '+(an==null?'--':(fmt(an,1)+' 万 ('+fmt(an/1e4,2)+' 亿)'))
+    +'\n· 不是昨日全天成交额 — 全天那个看「昨总额(亿)」档'
+    +'\n· 回测(12天274只): <100万 24.2% 胜率 / 100~400万 36.9% / 400~1500万 42.3% / 1500~3000万 43.8% / >=3000万 61.9%'
+    +'\n· 与量比几乎不相关(0.05) — 独立的维度'
+    +'\n· 单击表头 = 按当前显示的那一档排序(高→低/低→高)'
+    +'\n· 长按 1 秒 = 切换「昨竞额 ⇄ 今竞额」';
+}
+function aucCodeTip2(r){
+  var c=(r&&r.code)||'--';
+  var f=null;
+  try{ var mm=(typeof MCAP!=='undefined')?(MCAP[bareCode(c)]||null):null; f=mm?mm[1]:null; }catch(e){}
+  if(f==null && r && r.mcap_f!=null) f=+r.mcap_f;
+  var z=null; try{ z=ZT20[bareCode(c)]; }catch(e){}
+  return '代码 '+c+'   流通值 '+(f==null?'--':fmtCap(f))
+    +'\n· 代码颜色 = 前20个交易日(不含今天)涨停次数: 灰0 / 金1 / 橙2 / 红>=3'
+    +((z==null)?'':('\n· 本票前20日涨停 '+z+' 次'))
+    +'\n· 流通值 = 流通市值(亿元), 取自本地K线最新一行的同花顺快照列'
+    +'\n· 与「简称」列同一排序键(点简称也是按流通市值排)'
+    +'\n· 单击表头 = 按当前显示的那一档排序'
+    +'\n· 长按 1 秒 = 切换「代码 ⇄ 流通值」';
+}
 function hdrSealApply(){ document.body.classList.toggle('hdr-sl', AUC_SEAL_SIDE==='amt'); }
 function hdrSealRead(){ try{ var v=localStorage.getItem(AUC_SEAL_LS); if(v==='amt'||v==='seal')AUC_SEAL_SIDE=v; }catch(e){} }
 function hdrTurnApply(){ document.body.classList.toggle('hdr-tb', AUC_TURN_SIDE==='bias'); }
@@ -19189,6 +19311,10 @@ try{ window.qsFlipSeal=qsFlipSeal; window.qsFlipTurn=qsFlipTurn;
      window.hdrSealApply=hdrSealApply; window.hdrTurnApply=hdrTurnApply; }catch(e){}
 try{ window.aucEtDown=aucEtDown; window.aucEtUp=aucEtUp; window.aucEtClick=aucEtClick;
      window.hdrEtApply=hdrEtApply; window._aucOpenOf=_aucOpenOf; }catch(e){}
+try{ window._lpAmtDown=_lpAmtDown; window._lpAmtUp=_lpAmtUp; window._lpAmtClick=_lpAmtClick;
+     window._lpCdDown=_lpCdDown; window._lpCdUp=_lpCdUp; window._lpCdClick=_lpCdClick;
+     window.hdrAmtApply=hdrAmtApply; window.hdrCdApply=hdrCdApply;
+     window.aucAmtTip2=aucAmtTip2; window.aucCodeTip2=aucCodeTip2; }catch(e){}
 /* 首帧：<body> 一出现就套上（DOMContentLoaded 之前 body 还没有，所以退到 DOMContentLoaded） */
 (function(){
   function boot(){
@@ -19198,6 +19324,8 @@ try{ window.aucEtDown=aucEtDown; window.aucEtUp=aucEtUp; window.aucEtClick=aucEt
     try{ hdrSealRead(); hdrSealApply(); }catch(e){}   /* v2.428: 恢复「封板率/昨总额」切换态 */
     try{ hdrTurnRead(); hdrTurnApply(); }catch(e){}   /* v2.428: 恢复「换手/乖离率」切换态 */
     try{ hdrEtRead(); hdrEtApply(); }catch(e){}       /* v2.432: 恢复「竞价涨幅/实体涨幅」切换态 */
+    try{ hdrAmtRead(); hdrAmtApply(); }catch(e){}     /* v2.440: 恢复「昨竞额/今竞额」切换态 */
+    try{ hdrCdRead(); hdrCdApply(); }catch(e){}       /* v2.440: 恢复「代码/流通值」切换态 */
     try{ idxSlotsFetch(); }catch(e){}   /* v2.360d: 拉一次两格的候选表 */
   }
 /* ---- v2.360d: 顶栏指数栏右键菜单 ---------------------------------------------
