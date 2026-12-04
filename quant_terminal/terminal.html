@@ -8923,7 +8923,7 @@ function aurRefRow(r, i){
     +'\n· 与量比几乎不相关(0.05) —— 独立的维度';
   var tv=(r.turnover_src==='today')?r.turnover_t:r.turnover_y;
   if(tv==null) tv=r.turnover;
-  var tvTxt=(tv==null)?'--':(fmt(tv,2)+'%');
+  var tvTxt=(tv==null)?'--':(fmt(tv,1)+'%');   // v2.442: 一律 1 位小数
   var tvCol=(tv==null)?'var(--tx3)':'var(--tx2)';
   var code=String(r.code||''), bc=bareCode(code);
   var h='<tr class="aur-row" id="aur-row-'+i+'" data-code="'+escAttr(code)+'"'
@@ -8934,8 +8934,8 @@ function aurRefRow(r, i){
       + '<td>'+escAttr(r.name||'')+'</td>'
       + '<td class="'+clr(r.change_pct)+'">'+fmt(r.change_pct,1)+'%</td>'
       + '<td style="color:'+ayCol+'" title="'+escAttr(ayTip)+'">'+ayTxt+'</td>'
-      + '<td style="color:'+arCol+'">'+(ar==null?'--':(fmt(ar,2)+'%'))+'</td>'
-      + '<td style="color:'+vrCol+'">'+(vr==null?'--':fmt(vr,2))+'</td>'
+      + '<td style="color:'+arCol+'">'+(ar==null?'--':(fmt(ar,1)+'%'))+'</td>'
+      + '<td style="color:'+vrCol+'">'+(vr==null?'--':fmt(vr,1))+'</td>'
       + '<td style="color:'+srCol+'">'+srTxt+'</td>'
       + aurSecTd(r)
       + ztTd(r.sector)
@@ -9003,6 +9003,30 @@ function aurRender(){
 function aurToggleCollapse(){ window._aurCollapsed=!window._aurCollapsed; aurRender(); }
 function aurToggleMore(){ window._aurMore=!window._aurMore; aurRender(); }
 
+// v2.442 (2026-12-04 用户 m21392): 概念表头**单击 = 筛选**，不再排序（用户的理由：
+//   「概念没有排序的必要，一只股票有多种概念，本来就乱糟糟的」）。
+//   保留条件 = ① 该概念里有【别的票】一字板（= 会紫色呼吸的） 或 ② 概念趋势「中性及以上」
+//   （tier<=2 即 强多头/偏多/中性；tier=3 偏空 与 tier=4 无数据都隐藏）。
+//   ★ 只影响列表里的显示，悬停浮窗始终给全量（有对照才有意义）。
+var AUC_CON_FILTER=false;
+function aucConClick(ev){
+  if(ev){ ev.preventDefault(); ev.stopPropagation(); }
+  AUC_CON_FILTER=!AUC_CON_FILTER;
+  try{ renderTable(); }catch(e){}
+  try{ aucConHeadApply(); }catch(e){}
+  return false;
+}
+function aucConHeadApply(){
+  var th=document.querySelector('#tbl-head th[data-col="concept"]');
+  if(!th)return;
+  if(AUC_CON_FILTER){
+    th.innerHTML='概念<span style="color:var(--orange);font-weight:700"> · 筛</span>';
+    th.style.color='var(--orange)';
+  }else{
+    th.innerHTML='概念';
+    th.style.color='';
+  }
+}
 function conceptSegs(r){
   var sts=r.concept_status||{};
   var TIER={'强多头':0,'偏多':1,'中性':2,'偏空':3};
@@ -9089,6 +9113,10 @@ function conceptTipCell(el){
 // 单元格显示: 前 maxChars 字符逐段染色 (独立截断, 不影响浮窗)
 function conceptShownHtml(r, maxChars){
   var segs=conceptSegs(r), shown='', used=0, cap=(maxChars==null?12:maxChars);
+  // v2.442: 概念筛选 —— 只留「有别的票一字板」或「趋势中性及以上」
+  if(typeof AUC_CON_FILTER!=='undefined' && AUC_CON_FILTER){
+    segs=segs.filter(function(x){ return !!(x.hit || x.tier<=2); });
+  }
   for(var i=0;i<segs.length;i++){
     var nm=segs[i].nm,d=segs[i].d;
     var col=ratingColor(d?d.status:null,d?d.pct:null);
@@ -9106,6 +9134,10 @@ function conceptShownHtml(r, maxChars){
 function conceptTd(r){
   var shown=conceptShownHtml(r,12), con=String((r&&r.concept)||'');
   if(!shown&&!con)return'<td></td>';
+  // v2.442: 筛选后一个不剩 —— 显灰「--」，让人知道是「筛掉了」而不是「没数据」
+  if(!shown && (typeof AUC_CON_FILTER!=='undefined') && AUC_CON_FILTER){
+    shown='<span style="color:var(--tx3)">--</span>';
+  }
   // v2.222: 浮窗走 data-tipfn 现算 (概念涨跌幅/多头数来自「概念趋势」面板那份响应)
   return '<td class="concept-cell" data-tipfn="conceptTipCell" data-con="'+escAttr(con)+'" style="font-size:9px">'+(shown||'')+'</td>';
 }
@@ -9284,7 +9316,7 @@ function resetTableHead(headMode){
   var priceTh = (headMode==='auction')
     ? '<th class="th-flip" data-col="auct_amt_yday" data-col2="auct_amt" onclick="return _lpAmtClick(event)" onmousedown="_lpAmtDown(event)" onmouseup="_lpAmtUp()" onmouseleave="_lpAmtUp()" style="width:54px" title="昨竞额(万) / 今竞额(万) = 9:25 集合竞价那一笔的成交额 (万元) — 只算开盘那一下, 不是昨日全天成交额(全天那个在「昨总额(亿)」档)。回测 12 天 274 只: &lt;100万 24.2% 胜率 / 100~400万 36.9% / 400~1500万 42.3% / 1500~3000万 43.8% / &gt;=3000万 61.9%。与量比几乎不相关(0.05)。单击 = 按当前档排序(高→低/低→高); **长按 1 秒** = 切换「昨竞额 ⇄ 今竞额」"><span class="hdr-swap"><i>昨竞额(万)</i><i>今竞额(万)</i></span></th>'
     : '<th data-col="price" onclick="sortTable(\'price\')" style="width:52px">现价</th>';
-  $('tbl-head').innerHTML=firstTh+'<th class="th-flip" data-col="code" data-col2="mcap_f" onclick="return _lpCdClick(event)" onmousedown="_lpCdDown(event)" onmouseup="_lpCdUp()" onmouseleave="_lpCdUp()" style="width:50px" title="代码 / 流通值 — 单击 = 按当前档排序; **长按 1 秒** = 切换「代码 ⇄ 流通值」。流通值的单位是亿元, 已四舍五入到整数、不显示单位 (只看盘子大小)"><span class="hdr-swap"><i>代码</i><i>流通值</i></span></th><th data-col="name" onclick="sortTable(\'name\')" style="width:56px">简称</th><th data-col="change_pct" onclick="sortTable(\'change_pct\')" style="width:48px">涨幅</th>'+priceTh+midTh+'<th class="th-flip" data-col="sector" data-col2="sector_par" onclick="return _lpSecClick(event)" onmousedown="_lpSecDown(event)" onmouseup="_lpSecUp()" onmouseleave="_lpSecUp()" style="width:52px" title="行业(细) / 行业(上) —— 细 = 该股所属的细分行业 (与「行业趋势」面板同口径, 悬停看上级与占比); 上 = 它的上级二级行业 (90 类), 用上级行业趋势评级染色。单击 = 按当前档排序; **长按 1 秒** = 切换「行业(细) &#8646; 行业(上)」"><span class="hdr-swap"><i>行业(细)</i><i>行业(上)</i></span></th><th data-col="zt_cnt" onclick="sortTable(\'zt_cnt\')" style="width:44px" title="该股所属行业的当日涨停家数 — 悬停看涨停梯队">梯队</th><th data-col="concept" onclick="sortTable(\'concept\')" style="width:80px">概念</th>'+recTh;
+  $('tbl-head').innerHTML=firstTh+'<th class="th-flip" data-col="code" data-col2="mcap_f" onclick="return _lpCdClick(event)" onmousedown="_lpCdDown(event)" onmouseup="_lpCdUp()" onmouseleave="_lpCdUp()" style="width:50px" title="代码 / 流通值 — 单击 = 按当前档排序; **长按 1 秒** = 切换「代码 ⇄ 流通值」。流通值的单位是亿元, 已四舍五入到整数、不显示单位 (只看盘子大小)"><span class="hdr-swap"><i>代码</i><i>流通值</i></span></th><th data-col="name" onclick="sortTable(\'name\')" style="width:56px">简称</th><th data-col="change_pct" onclick="sortTable(\'change_pct\')" style="width:48px">涨幅</th>'+priceTh+midTh+'<th class="th-flip" data-col="sector" data-col2="sector_par" onclick="return _lpSecClick(event)" onmousedown="_lpSecDown(event)" onmouseup="_lpSecUp()" onmouseleave="_lpSecUp()" style="width:52px" title="行业(细) / 行业(上) —— 细 = 该股所属的细分行业 (与「行业趋势」面板同口径, 悬停看上级与占比); 上 = 它的上级二级行业 (90 类), 用上级行业趋势评级染色。单击 = 按当前档排序; **长按 1 秒** = 切换「行业(细) &#8646; 行业(上)」"><span class="hdr-swap"><i>行业(细)</i><i>行业(上)</i></span></th><th data-col="zt_cnt" onclick="sortTable(\'zt_cnt\')" style="width:44px" title="该股所属行业的当日涨停家数 — 悬停看涨停梯队">梯队</th><th data-col="concept" onclick="return aucConClick(event)" style="width:80px" title="单击 = 筛选概念：只保留「趋势中性及以上（强多头/偏多/中性）」或「有别的票一字板（紫色呼吸）」的概念；再点一次恢复全部。筛选中时表头显示「· 筛」。悬停浮窗始终显示全部概念">概念</th>'+recTh;
   // 幂等标记: '1'=峰期头(涨停突破) / 's'=类型头(涨停回调) / 'g'=粘合头(均线粘合) / '0'=评分头(趋势三模式)
   $('tbl-head').setAttribute('data-peak', peakMark(headMode));
   // v2.341: 表头整块重建, 重建后要把显示档位重新套上(否则一直停在竞总比)
@@ -9297,6 +9329,8 @@ function resetTableHead(headMode){
   try{ if(typeof hdrCdApply==='function') hdrCdApply(); }catch(e){}
   /* v2.441: 「行业(细)/行业(上)」表头重建后也要重新套档位 */
   try{ if(typeof hdrSecApply==='function') hdrSecApply(); }catch(e){}
+  /* v2.442: 概念筛选态的表头标记也要重套 */
+  try{ if(typeof aucConHeadApply==='function') aucConHeadApply(); }catch(e){}
 }
 
 // ═══ v2.170: 三源轮换实时刷新 —— 停在哪页就刷哪页 ═══
@@ -10986,7 +11020,7 @@ function renderTable(filter){
       //   >2 红(今天竞价额是昨天两倍以上=异常放量) / 1~2 绿(放量) / <1 灰(缩量)
       var ayy=(r.auct_ratio_yy==null?null:r.auct_ratio_yy);
       var ayyCol=(ayy==null)?'var(--tx3)':((ayy>=2)?'var(--red);font-weight:700':((ayy>=1)?'var(--green)':'var(--tx2)'));
-      var ayyTxt=(ayy==null)?'--':('x'+ahFmt(ayy,2));
+      var ayyTxt=(ayy==null)?'--':('x'+fmt(ayy,1));   // v2.442: 一律 1 位小数
       // v2.292d (2026-11-13 用户 m14012): 这一列是**两档交替**显示的, 所以浮窗必须**两段都讲**。
       //   之前只写了竞昨比, 用户鼠标停在「竞总比」那几个数字上看到的却是竞昨比的说明。
       //   两段之间用一条分隔线, 每段都给出公式 + 绝对量 + 人话解释。
@@ -11025,18 +11059,18 @@ function renderTable(filter){
       var tv=(r.turnover==null?null:r.turnover);
       // v2.420 (用户 m14763): 换手分档染色 —— <10 灰 / 10~15 淡黄 / 15~22 金 / >=22 红
       var tvCol=aucTvCol(tv);
-      var tvTxt=(tv==null)?'--':(fmt(tv,2)+'%');
+      var tvTxt=(tv==null)?'--':(fmt(tv,1)+'%');   // v2.442: 一律 1 位小数
       var tvTx=r.turnover_src==='today'?'今日':'昨日';
       var tvTip=aucTurnTip(r);   // v2.428: 提到顶层函数
       // v2.428: 乖离率是三档(换手列的切换档)
       var biasCol=aucBiasCol(r.bias_val);
-      var biasTxt=(r.bias_val==null?'--':(fmt(r.bias_val,2)+'%'));
+      var biasTxt=(r.bias_val==null?'--':(fmt(r.bias_val,1)+'%'));   // v2.442: 一律 1 位小数
       var biasTip=aucBiasTip(r);
       // 昨额列: 昨日全天成交额(亿元) — 硬条件⑩ 要求 >1 亿, <1 亿标红
       // v2.274: 表格不再显示这一列(位置换成「换手」), 但判定依据仍在, 这里保留变量备用
       var pa=(r.prev_amt_yi==null?null:r.prev_amt_yi);
       var paCol=aucPaCol(pa);         // v2.428: <1亿 灰 / 1~2 淡黄 / 2~8 金 / >=8 红
-      var paTxt=(pa==null)?'--':fmt(pa,2);
+      var paTxt=(pa==null)?'--':fmt(pa,1);   // v2.442: 一律 1 位小数
       var paTip=aucPaTip(r);
       // v2.398 (用户 m08007): 去掉「现价 >20 元」的 ⚠ 标红提醒 —— 20 元上限 v2.254 起
       //   就已放宽到 50 元不淘汰, 这个提示只制造噪音, 用户要求不再显示。
@@ -11097,9 +11131,9 @@ function renderTable(filter){
         +'<i style="color:'+ayCol+'">'+ayTxt+'</i>'
         +'<i style="color:'+_ayNowCol+'">'+_ayNowTxt+'</i></span></td>'
         +'<td data-col="auct_ratio" title="'+escAttr(ayyTip)+'"><span class="hdr-swap">'
-        +'<i style="color:'+arCol+'">'+(ar==null?'--':(fmt(ar,2)+'%'))+'</i>'
+        +'<i style="color:'+arCol+'">'+(ar==null?'--':(fmt(ar,1)+'%'))+'</i>'
         +'<i style="color:'+ayyCol+'">'+ayyTxt+'</i></span></td>'
-        +'<td data-col="vol_ratio" style="color:'+vrCol+'">'+(vr==null?'--':fmt(vr,2))+'</td>'
+        +'<td data-col="vol_ratio" style="color:'+vrCol+'">'+(vr==null?'--':fmt(vr,1))+'</td>'
         +'<td data-col="seal_rate" title="'+escAttr(_sealSide==='amt'?paTip:srTip)+'"><span class="hdr-swap">'
         +'<i style="color:'+srCol+'">'+srTxt+'</i>'
         +'<i style="color:'+paCol+'">'+paTxt+'</i></span></td>'

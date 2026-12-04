@@ -20,6 +20,53 @@
 ---
 
 ---
+# v2.442 — 2026-12-04
+
+## 改的是什么
+
+三件事，都是「让列表更好读」：
+
+1. **「概念」表头：单击 = 筛选**（不再是排序）。用户原话：「概念没有排序的必要，一只股票有多种概念，本来就乱糟糟的」。
+2. **六个数值列一律保留 1 位小数**：竞昨比 / 竞总比 / 量比 / 昨总额(亿) / 换手 / 乖离率。思路承接 v2.441 的「流通值只给整数」——**减少占位、增强可读**。
+3. 概念筛掉了的行显示灰色 `--`，让人分得清「筛掉了」和「本来没数据」。
+
+## 改法
+
+### 1. 概念筛选（档位＝「温和」）
+
+判据直接复用 `conceptSegs(r)` 已经算好的字段，一行 filter：
+
+```js
+var AUC_CON_FILTER=false;
+...
+if(AUC_CON_FILTER){
+  segs=segs.filter(function(x){ return !!(x.hit || x.tier<=2); });
+}
+```
+
+- `x.hit` = 该概念里有**别的票**一字板（就是会紫色呼吸的那个条件，`aurHitConcept(nm, r.code)`）
+- `x.tier<=2` = 概念趋势「强多头(0) / 偏多(1) / 中性(2)」；`tier=3` 偏空、`tier=4` 无数据都隐藏
+- 表头 `onclick` 从 `sortTable('concept')` 改成 `return aucConClick(event)`，切档后表头文字变 **`概念 · 筛`** 并染 `var(--orange)`
+- **悬停浮窗始终给全量**（`conceptTipCell` 走 `data-con` 原串，没动）—— 有对照才有意义
+
+### 2. 六列 1 位小数
+
+主表与参考表一共 9 处 `fmt(x,2)` → `fmt(x,1)`；竞昨比的 `'x'+ahFmt(ayy,2)` 改成 `'x'+fmt(ayy,1)`（`ahFmt` 是缩单位用的，不是 `toFixed`，这里要的是小数位）。
+
+## 验证
+
+- `script blocks = 24 / failed = 0`
+- 筛选：点一次 → 表头 `概念 · 筛`、`th.style.color=var(--orange)`、`AUC_CON_FILTER=true`；再点一次完全恢复。`603038` 从 `华为鲲鹏|鸿蒙概念|净水` 变 `华为鲲鹏|鸿蒙概念`（span 5→3），`603867`/`002069`/`001360`/`000545`/`001337` 这 5 只筛空后显示灰色 `--`；`data-con` 与浮窗名字数不变（14 个仍 14 个）
+- 1 位小数实测：`13.3% x6.2 / 75.3 / 70.0% 4.9 / 11.2% 17.7%`；`002104` → `15.8% x98.0 / 44.6 / 60.5% 4.8 / 9.0% 9.4%`
+- 13 列宽未变：`auct_pct 64 / code 54 / name 56 / change_pct 47 / auct_amt_yday 56 / auct_ratio 56 / vol_ratio 47 / seal_rate 62 / sector 56 / zt_cnt 41 / concept 112 / turnover 50 / verdict_tx 44`，`tableW=744 < clientW=752`、`overCount=0`、`lastRight=948 ≤ wrapRight=962`
+- 深/浅主题截图均确认：表头 `概念 · 筛` 橙色、概念列表变短、空行灰 `--`
+
+## 教训
+
+**「⼀个 var 到底在哪一层」要验证**：`AUC_CON_FILTER` 写成 `var` 是模块级 IIFE 内的局部变量，`window.AUC_CON_FILTER = true` 这种外部赋值会**静默创建一个新属性**、`conceptShownHtml` 里读到的仍是旧值 —— 改完必须先 `renderTable()` 由真实点击驱动，再断言，不能靠外部赋值（v2.429 踩过一次同类，这是第二次）。
+
+**`tvTxt` 在文件里有两处**（参考表 + 主表），光靠 `count==1` 断言会失败；正确的锚点要带上下文（主表那处紧跟 `var tvCol=aucTvCol(tv);`）。
+
 # v2.441 — 2026-12-04 流通值取整 + 实体涨幅排序修正 + 「行业(细)/行业(上)」长按切档
 
 ## 改的是什么
