@@ -20,6 +20,80 @@
 ---
 
 ---
+# v2.441 — 2026-12-04 流通值取整 + 实体涨幅排序修正 + 「行业(细)/行业(上)」长按切档
+
+## 改的是什么
+
+用户 m20970 三条（第四条「概念列单击过滤」按他要求**只给结论、不动手**）：
+
+1. 「流通值」列**去掉单位「亿」、四舍五入成整数** —— 只看盘子大小，不需要精确到小数。
+2. 「实体涨幅」档的**单击排序串到了竞价涨幅** —— 长按切到「实体涨幅」后点表头，实际按 `auct_pct` 排。
+3. 「行业」表头改名 **「行业(细)」**，并**长按 1 秒**切出 **「行业(上)」**（该股所属的上级行业）。
+
+## 改法
+
+### ① 流通值取整
+
+- **`fmtCap` 一个字没改**（另有 8 处在用：详情浮窗总市值/流通市值、一字板弹窗、热榜两列、趋势模式行内流通市值、`aucCodeTip2` 浮窗），
+  新增专用 `aucCapTxt(v)`：`null/NaN → '--'`，其余一律 `String(Math.round(Number(v)))`，**不带任何单位**。
+- 表头悬停说明改成「流通值的单位是亿元，已四舍五入到整数、不显示单位（只看盘子大小）」；
+  `aucCodeTip2` 浮窗里仍给精确值（`157.11亿`），并注明「列表里显示为取整后的纯数字」。
+- **排序不受影响**：排序键始终是 `mcap_f` 的原始数值，`null` 恒沉底（`renderTable` 里的 `mcap_f` 分支）。
+
+### ② 实体涨幅排序
+
+- `aucEtClick(ev)` 原来无论哪一档都写死 `sortTable('auct_pct')` ⇒ 改成
+  `sortTable(AUC_ET_SIDE==='et' ? 'body_pct' : 'auct_pct')`。
+- **关键配套**：`body_pct` 必须在**排序之前**就挂在行对象上。原来只在渲染循环里算 `_eVal`，
+  排序时 `a['body_pct']` 全是 `undefined` ⇒ 比较器恒返回 0、顺序一丝不动。
+  现在在 `renderTable()` 的 `// 排序` 之前统一补：
+  ```js
+  if(mode==='auction'){
+    rows.forEach(function(r){
+      r.sector_par=(IND_PARENT[r.sector||'']||'');
+      if(r.body_pct==null){
+        var _o=_aucOpenOf(r), _px=(r.price!=null?r.price:null);
+        r.body_pct=(_o&&_px!=null)?((_px-_o)/_o*100):null;
+      }
+    });
+  }
+  ```
+
+### ③ 行业(细) / 行业(上)
+
+- 新增 CSS 组 `body.hdr-sec` 8 条（与 `hdr-am`/`hdr-cd` 同范式），选择器**同时命中 `th[data-col="sector"]` 与 `td.sec-cell`**
+  —— 行业数据格没有 `data-col`，只能靠类名限定。
+- `aurSecTd(r)` 重写为双档 `<span class="hdr-swap"><i>…细分…</i><i>…上级…</i></span>`：
+  - 细分档保留趋势色 `secColor(r)` 与一字板紫色呼吸 `.aur-hb`，**呼吸只挂第 1 个 `<i>`**（`aurHBPaint()` 改的是 `e.style.color`，
+    所以呼吸标记必须落到 `<i>` 上而不是整个 `<td>`，否则上级那一档会一起变紫）。
+  - 上级档取 `IND_PARENT[细分]`，用 `_pmaRowOf(par, curLines())` 的 `status/bullish_pct` 走 `ratingColor` 上色；查不到就灰 `--`。
+- 长按状态机照 v2.440 范式：`AUC_SEC_LS='qt_auc_sec_side'` / `AUC_SEC_SIDE='sub'|'par'` / `_lpSecDown(1000ms)` / `_lpSecUp` / `_lpSecClick`。
+  单击按当前档排序（`sector` / `sector_par`）；切到「行业(上)」时会先 `ensurePmaRows(curLines())` 再重画。
+- 一字板参考表**固定显示「行业(细)」**，不给长按（参考表是纯展示，不需要切档）。
+
+## 验证
+
+- `script blocks = 24 / failed = 0`（`_chk286.py`）
+- 13 列宽实测 `auct_pct 64 / code 54 / name 56 / change_pct 48 / auct_amt_yday 56 / auct_ratio 56 / vol_ratio 50 /
+  seal_rate 62 / sector 56 / zt_cnt 44 / concept 112 / turnover 50 / verdict_tx 44`；
+  `tableW=752 < clientW=762`、`scrollW=762`、`overCount=0`、`lastThRight=956 ≤ wrapRight=962.3` ⇒ 无溢出、无列被挤出。
+- 流通值实测：`000536→110`、`002086→78`、`600120→157`、`000545→22`（全是整数无单位）；`aucCapTxt` 单测
+  `16.02→16 / 19.0→19 / 157.11→157 / 12345.6→12346 / null→'--'`，而 `fmtCap` 仍是 `16.02亿 / 19亿 / 157.11亿 / 1.23万亿 / --`。
+- 行业双档实测（`hdr-sec` 激活）：表头 `行业(细) op=0 / 行业(上) op=1`，数据格同步；`002086→其他农产品加 / 农产品加工`、
+  `002642→IT服务 / IT服务`、`000536→面板 / 光学光电子`。
+- 行业(上) 单击排序实测：首点后顺序 `IT服务, IT服务, 自动化设备, 自动化设备, 专用设备, 养殖业` ⇒ 确实按上级名排序。
+- 实体涨幅排序实测：`8.17 → 7.91 → 7.58 → 5.26 → 5.01 → 4.55`（严格降序），
+  同一批行的竞价涨幅是 `1.66 / 2.02 / 1.59 / 4.50 / 4.73 / 5.26`（**乱序**）⇒ 证明没有串到 `auct_pct`。
+- 深/浅主题截图各一张，表头与数据两档同步切换。
+
+## 教训
+
+**「加了一个排序键」不等于「排序能用到它」** —— 必须确认这个键在 `rows.sort()` **之前**就已经存在于行对象上。
+v2.441 第一版把 `sector_par` / `body_pct` 写在渲染循环里，排序读到全是 `undefined`，
+表现是「点表头完全没反应」，靠「排序后取前 6 行看具体值」才抓出来（只看 `sortCol` 是查不出的）。
+
+---
+
 # v2.440 — 2026-12-04 「昨额(万)」改名「昨竞额(万)」+ 再两组「长按 1 秒」切档
 
 ## 改的是什么

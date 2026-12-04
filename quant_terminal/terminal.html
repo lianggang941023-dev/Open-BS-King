@@ -703,6 +703,21 @@ body:not(.hdr-cd) #result-table td[data-col="code"] .hdr-swap>i:nth-child(2){opa
 #result-table td[data-col="auct_amt_yday"]>.hdr-swap{min-width:46px}
 #result-table th[data-col="code"]>.hdr-swap,
 #result-table td[data-col="code"]>.hdr-swap{min-width:44px}
+/* v2.441 (2026-12-04 用户 m20970): 「行业」→「行业(细)」+ 长按 1 秒切「行业(上)」。
+   行业 td 原来没有 data-col (排序靠表头 th 的 sortTable('sector') + 行上的 r.sector),
+   所以这里用 .sec-cell 这个类来限定作用域 —— 只有股票列表的行业格有这个类,
+   参考表(#aur-ref-box)的行业格虽然也有 .sec-cell, 但选择器带了 #result-table 前缀, 不受影响。
+   ★ 紫色呼吸(.aur-hb)只挂在第 1 条 <i>(细分) 上 —— 呼吸是靠 aurHBPaint() 改
+     element.style.color 实现的, 若挂在 td 上会把上级那一档也一起染紫。 */
+body.hdr-sec #result-table th[data-col="sector"] .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-sec #result-table th[data-col="sector"] .hdr-swap>i:nth-child(2){opacity:1}
+body.hdr-sec #result-table td.sec-cell .hdr-swap>i:nth-child(1){opacity:0}
+body.hdr-sec #result-table td.sec-cell .hdr-swap>i:nth-child(2){opacity:1}
+body:not(.hdr-sec) #result-table td.sec-cell .hdr-swap>i:nth-child(2){opacity:0}
+#result-table td.sec-cell .hdr-swap>i{left:0;right:0;text-align:center}
+#result-table th[data-col="sector"] .hdr-swap>i{left:0;right:0;text-align:center}
+#result-table td.sec-cell>.hdr-swap,
+#result-table th[data-col="sector"]>.hdr-swap{min-width:46px}
 /* v2.309 (2026-11-14 用户 m17854): 股票列表行间距 +2px —— 用户要求「除龙头战法外每个股票的行间距增加 2px,
    包括板块下钻股票列表」。原 padding 上下各 2px ⇒ 改 4px (2+2)。龙头战法行不在 #result-table 里? 见下。 */
 #result-table td{padding:4px 5px;border-bottom:1px solid var(--row-line);white-space:nowrap}
@@ -4127,6 +4142,14 @@ function fmtCap(v){                       // 亿元数值 → 人读单位 (排�
   else{s=n.toFixed(2);u='亿';}
   if(s.indexOf('.')>=0)s=s.replace(/0+$/,'').replace(/\.$/,'');
   return s+u;
+}
+// v2.441 (2026-12-04 用户 m20970): 竞价打板「流通值」档只做**粗判盘子大小** ——
+//   去掉「亿/万亿」单位, 四舍五入到整数。有意不复用 fmtCap: fmtCap 要带单位并保留小数,
+//   热榜 / 详情浮窗 / 趋势模式的流通市值列等 8 处都在用它, 改它会把别处一起改坏。
+//   单位仍是「亿元」, 只在表头与悬停浮窗里说明; 排序键仍是原始数值 mcap_f, 不受显示影响。
+function aucCapTxt(v){
+  if(v==null||isNaN(v))return '--';
+  return String(Math.round(Number(v)));
 }
 function mcapTipOf(el){                   // 悬停股票简称 → 两行: 总市值 / 流通市值
   var code=el.getAttribute('data-bs-mcap');
@@ -8838,13 +8861,25 @@ function aurHitConcept(nm, own){ return !!(nm && aurOn() && _aurHasOther(window.
 
 // 行业格 —— 主表竞价行与参考行共用 (有票的行业呼吸到紫色)
 function aurSecTd(r){
+  // v2.441 (用户 m20970): 双档 —— 「行业(细)」= 细分(与行业趋势面板同口径) / 「行业(上)」= 上级二级(90类)
   var sec=String((r&&r.sector)||'');
   var base=secColor(r);
   var hit=aurHitSector(sec.trim(), r&&r.code);
-  return '<td class="sec-cell'+(hit?' aur-hb':'')+'"'
-    + (hit ? ' data-aur-c0="'+escAttr(base)+'"' : '')
-    + ' style="color:'+base+'" data-tipfn="indSubTipCell" data-par="'+escAttr(sec)+'">'
-    + escAttr(sec.substring(0,6)) + '</td>';
+  var par='';
+  try{ par=(typeof IND_PARENT!=='undefined' && IND_PARENT[sec])?String(IND_PARENT[sec]):''; }catch(e){ par=''; }
+  var pcol='var(--tx3)', ptxt='--';
+  if(par){
+    ptxt=escAttr(par.substring(0,6));
+    var prow=null;
+    try{ prow=(typeof _pmaRowOf==='function')?_pmaRowOf(par, curLines()):null; }catch(e){ prow=null; }
+    if(prow) pcol=ratingColor(prow.status, prow.bullish_pct);
+  }
+  return '<td class="sec-cell" data-tipfn="indSubTipCell" data-par="'+escAttr(sec)+'">'
+    + '<span class="hdr-swap">'
+    + '<i'+(hit?' class="aur-hb"':'')+(hit?' data-aur-c0="'+escAttr(base)+'"':'')
+    + ' style="color:'+base+'">'+escAttr(sec.substring(0,6))+'</i>'
+    + '<i style="color:'+pcol+'">'+ptxt+'</i>'
+    + '</span></td>';
 }
 
 // ---- 呼吸定时器: 1.5 秒翻一次 + transition 1.5s = 3 秒一个来回 ----
@@ -8931,7 +8966,7 @@ function aurRefHtml(){
       + '<th style="width:56px">竞价涨幅</th><th style="width:52px">代码</th><th style="width:56px">简称</th>'
       + '<th style="width:48px">涨幅</th><th style="width:54px" title="昨竞额(万) = 昨日 9:25 集合竞价那一笔的成交额 —— 只算开盘那一下, 不是昨日全天成交额">昨竞额(万)</th>'
       + '<th style="width:60px">竞总比</th><th style="width:50px">量比</th><th style="width:56px">封板率</th>'
-      + '<th style="width:48px">行业</th><th style="width:44px">梯队</th><th style="width:80px">概念</th>'
+      + '<th style="width:48px" title="参考表固定显示细分行业 (与主表「行业(细)」同口径)">行业(细)</th><th style="width:44px">梯队</th><th style="width:80px">概念</th>'
       + '<th style="width:56px">换手</th>'
       + '<th style="width:52px;color:var(--purple);font-weight:700"'
       + ' title="开盘即涨停(一字板) — 仅作参考, 不参与选股, 也不写入每日记录">参考</th>'
@@ -9249,7 +9284,7 @@ function resetTableHead(headMode){
   var priceTh = (headMode==='auction')
     ? '<th class="th-flip" data-col="auct_amt_yday" data-col2="auct_amt" onclick="return _lpAmtClick(event)" onmousedown="_lpAmtDown(event)" onmouseup="_lpAmtUp()" onmouseleave="_lpAmtUp()" style="width:54px" title="昨竞额(万) / 今竞额(万) = 9:25 集合竞价那一笔的成交额 (万元) — 只算开盘那一下, 不是昨日全天成交额(全天那个在「昨总额(亿)」档)。回测 12 天 274 只: &lt;100万 24.2% 胜率 / 100~400万 36.9% / 400~1500万 42.3% / 1500~3000万 43.8% / &gt;=3000万 61.9%。与量比几乎不相关(0.05)。单击 = 按当前档排序(高→低/低→高); **长按 1 秒** = 切换「昨竞额 ⇄ 今竞额」"><span class="hdr-swap"><i>昨竞额(万)</i><i>今竞额(万)</i></span></th>'
     : '<th data-col="price" onclick="sortTable(\'price\')" style="width:52px">现价</th>';
-  $('tbl-head').innerHTML=firstTh+'<th class="th-flip" data-col="code" data-col2="mcap_f" onclick="return _lpCdClick(event)" onmousedown="_lpCdDown(event)" onmouseup="_lpCdUp()" onmouseleave="_lpCdUp()" style="width:50px" title="代码 / 流通值(亿元) — 单击 = 按当前档排序; **长按 1 秒** = 切换「代码 ⇄ 流通值」"><span class="hdr-swap"><i>代码</i><i>流通值</i></span></th><th data-col="name" onclick="sortTable(\'name\')" style="width:56px">简称</th><th data-col="change_pct" onclick="sortTable(\'change_pct\')" style="width:48px">涨幅</th>'+priceTh+midTh+'<th data-col="sector" onclick="sortTable(\'sector\')" style="width:48px">行业</th><th data-col="zt_cnt" onclick="sortTable(\'zt_cnt\')" style="width:44px" title="该股所属行业的当日涨停家数 — 悬停看涨停梯队">梯队</th><th data-col="concept" onclick="sortTable(\'concept\')" style="width:80px">概念</th>'+recTh;
+  $('tbl-head').innerHTML=firstTh+'<th class="th-flip" data-col="code" data-col2="mcap_f" onclick="return _lpCdClick(event)" onmousedown="_lpCdDown(event)" onmouseup="_lpCdUp()" onmouseleave="_lpCdUp()" style="width:50px" title="代码 / 流通值 — 单击 = 按当前档排序; **长按 1 秒** = 切换「代码 ⇄ 流通值」。流通值的单位是亿元, 已四舍五入到整数、不显示单位 (只看盘子大小)"><span class="hdr-swap"><i>代码</i><i>流通值</i></span></th><th data-col="name" onclick="sortTable(\'name\')" style="width:56px">简称</th><th data-col="change_pct" onclick="sortTable(\'change_pct\')" style="width:48px">涨幅</th>'+priceTh+midTh+'<th class="th-flip" data-col="sector" data-col2="sector_par" onclick="return _lpSecClick(event)" onmousedown="_lpSecDown(event)" onmouseup="_lpSecUp()" onmouseleave="_lpSecUp()" style="width:52px" title="行业(细) / 行业(上) —— 细 = 该股所属的细分行业 (与「行业趋势」面板同口径, 悬停看上级与占比); 上 = 它的上级二级行业 (90 类), 用上级行业趋势评级染色。单击 = 按当前档排序; **长按 1 秒** = 切换「行业(细) &#8646; 行业(上)」"><span class="hdr-swap"><i>行业(细)</i><i>行业(上)</i></span></th><th data-col="zt_cnt" onclick="sortTable(\'zt_cnt\')" style="width:44px" title="该股所属行业的当日涨停家数 — 悬停看涨停梯队">梯队</th><th data-col="concept" onclick="sortTable(\'concept\')" style="width:80px">概念</th>'+recTh;
   // 幂等标记: '1'=峰期头(涨停突破) / 's'=类型头(涨停回调) / 'g'=粘合头(均线粘合) / '0'=评分头(趋势三模式)
   $('tbl-head').setAttribute('data-peak', peakMark(headMode));
   // v2.341: 表头整块重建, 重建后要把显示档位重新套上(否则一直停在竞总比)
@@ -9260,6 +9295,8 @@ function resetTableHead(headMode){
   /* v2.440: 「昨竞额/今竞额」「代码/流通值」表头重建后也要重新套档位 */
   try{ if(typeof hdrAmtApply==='function') hdrAmtApply(); }catch(e){}
   try{ if(typeof hdrCdApply==='function') hdrCdApply(); }catch(e){}
+  /* v2.441: 「行业(细)/行业(上)」表头重建后也要重新套档位 */
+  try{ if(typeof hdrSecApply==='function') hdrSecApply(); }catch(e){}
 }
 
 // ═══ v2.170: 三源轮换实时刷新 —— 停在哪页就刷哪页 ═══
@@ -10674,6 +10711,17 @@ function renderTable(filter){
   rows.forEach(function(r){var m=MCAP[bareCode(r.code)];r.mcap_t=m?m[0]:null;r.mcap_f=m?m[1]:null;});
   // v2.138 (2026-10-13) 均线粘合: 第8/9列位置改展「量比/距MA10」→ 排序键也吃这两个值 (后端原样下发 vol_ratio / p10)
   if(mode==='glue')rows.forEach(function(r){r.sync_pct=(r.vol_ratio==null?null:r.vol_ratio);r.body_pct=r.p10;});
+  // v2.441: 排序键必须在**排序之前**算好 —— sector_par(上级行业) 与竞价模式的 body_pct(实体涨幅)
+  //   原来写在渲染循环里, 排序时还是 undefined => 点表头顺序完全不动。
+  if(mode==='auction'){
+    rows.forEach(function(r){
+      r.sector_par=(typeof IND_PARENT!=='undefined'?(IND_PARENT[r.sector||'']||''):'');
+      if(r.body_pct==null){
+        var _o=_aucOpenOf(r), _px=(r.price!=null?r.price:null);
+        r.body_pct=(_o&&_px!=null)?((_px-_o)/_o*100):null;
+      }
+    });
+  }
   // 排序
   rows.sort(function(a,b){
     var av=a[sortCol],bv=b[sortCol];
@@ -10906,6 +10954,7 @@ function renderTable(filter){
       var _eOpen=_aucOpenOf(r);
       var _ePx=(r.price==null?null:+r.price);
       var _eVal=(_eOpen&&_ePx!=null)?((_ePx-_eOpen)/_eOpen*100):null;
+      r.body_pct=_eVal;   /* v2.441: 「实体涨幅」档单击排序用的键 (原来没有这个字段 -> 排不了) */
       var etTxt=(_eVal==null)?'--':(fmt(_eVal,2)+'%');
       var etCol=(_eVal==null)?'var(--tx3)':((_eVal>0)?'var(--up)':((_eVal<0)?'var(--dn)':'var(--tx2)'));
       var apTxt=(r.auct_pct==null)?'--':(fmt(r.auct_pct,2)+'%');
@@ -11008,7 +11057,7 @@ function renderTable(filter){
       var _capF=null;
       try{ var _mmx=(typeof MCAP!=='undefined')?(MCAP[bareCode(r.code)]||null):null; _capF=_mmx?_mmx[1]:null; }catch(e){}
       if(_capF==null && r.mcap_f!=null) _capF=+r.mcap_f;
-      var capTxt=(_capF==null?'--':fmtCap(_capF));
+      var capTxt=aucCapTxt(_capF);   // v2.441: 只显示取整后的纯数字 (单位亿元, 见表头/浮窗)
       var aucCodeT=aucCodeTip2(r);
       var vTip=(r.verdict_tx||'')+' · '+(r.reason||'');
       // v2.391 (用户 m06098): 行业/概念趋势色 → 简称染色 (取最高级别; 偏空保持默认白)
@@ -11033,6 +11082,7 @@ function renderTable(filter){
         _arbTip='前一日 '+((r.prev_date||'')?r.prev_date:'?')+': 阴线 · '+_why
           +(aucW2S(r)?'\n→ 弱转强/超预期, 简称彩虹':'\n→ 不染彩虹');
       }
+      try{ r.sector_par=(typeof IND_PARENT!=='undefined'?(IND_PARENT[r.sector||'']||''):''); }catch(e){ r.sector_par=''; }
       _aucTipRows[r.code]=r;   // v2.420: 结论列浮窗用 (按代码取整行, 过滤后行号会变)
       h+='<tr id="row-'+i+'" data-code="'+r.code+'" onclick="selectStock(\''+r.code+'\','+i+')">'
         +'<td data-col="auct_pct" title="'+escAttr(AUC_ET_SIDE==='et'?etTip:apTip)+'"><span class="hdr-swap">'
@@ -19157,7 +19207,9 @@ function aucEtClick(ev){
     if(ev){ ev.preventDefault(); ev.stopPropagation(); }
     return false;
   }
-  sortTable('auct_pct');
+  /* v2.441 (用户 m20970): 按**当前显示的那一档**排序 ——
+     以前这里写死 sortTable('auct_pct'), 所以切到「实体涨幅」后单击仍在按竞价涨幅排。 */
+  sortTable(AUC_ET_SIDE==='et'?'body_pct':'auct_pct');
   return false;
 }
 /* ═══ v2.440 (2026-12-04 用户 m20656) 又两组长按 1 秒切档 ═══
@@ -19208,6 +19260,39 @@ function _lpCdUp(){ if(_lpCdT){ clearTimeout(_lpCdT); _lpCdT=null; } }
 function _lpCdClick(ev){
   if(_lpCdFired){ _lpCdFired=false; if(ev){ ev.preventDefault(); ev.stopPropagation(); } return false; }
   sortTable(AUC_CD_SIDE==='cap'?'mcap_f':'code');
+  return false;
+}
+/* ═══ v2.441 (2026-12-04 用户 m20970) 「行业(细)」⇄「行业(上)」长按 1 秒切档 ═══
+   与 aucEt* / _lpAmt* / _lpCd* 完全同一套: mousedown 起 1000ms 定时器, 到点翻转 + 置 Fired,
+   随后的 click 看到标志就把这次单击吞掉(否则长按会「先切档又排一次序」)。 */
+var AUC_SEC_LS='qt_auc_sec_side';
+var AUC_SEC_SIDE='sub';           /* 'sub' = 行业(细) | 'par' = 行业(上) */
+var _lpSecT=null, _lpSecFired=false;
+function hdrSecApply(){ document.body.classList.toggle('hdr-sec', AUC_SEC_SIDE==='par'); }
+function hdrSecRead(){ try{ var v=localStorage.getItem(AUC_SEC_LS); if(v==='par'||v==='sub')AUC_SEC_SIDE=v; }catch(e){} }
+function _lpSecDown(ev){
+  if((window._scanMode||'')!=='auction') return;
+  if(ev && ev.button!=null && ev.button!==0) return;
+  _lpSecFired=false;
+  if(_lpSecT){ clearTimeout(_lpSecT); _lpSecT=null; }
+  _lpSecT=setTimeout(function(){
+    _lpSecT=null; _lpSecFired=true;
+    AUC_SEC_SIDE=(AUC_SEC_SIDE==='par')?'sub':'par';
+    try{ localStorage.setItem(AUC_SEC_LS, AUC_SEC_SIDE); }catch(e){}
+    hdrSecApply();
+    /* 上级行业趋势是懒加载的: 切到「(上)」时补拉一次, 到位后重画一遍把颜色补上 */
+    if(AUC_SEC_SIDE==='par'){
+      try{
+        ensurePmaRows(curLines()).then(function(){ try{ renderTable(); }catch(e){} })
+                                   .catch(function(){});
+      }catch(e){}
+    }
+  }, 1000);
+}
+function _lpSecUp(){ if(_lpSecT){ clearTimeout(_lpSecT); _lpSecT=null; } }
+function _lpSecClick(ev){
+  if(_lpSecFired){ _lpSecFired=false; if(ev){ ev.preventDefault(); ev.stopPropagation(); } return false; }
+  sortTable(AUC_SEC_SIDE==='par'?'sector_par':'sector');
   return false;
 }
 var AUC_SEAL_LS='qt_auc_seal_side';
@@ -19269,10 +19354,11 @@ function aucCodeTip2(r){
   try{ var mm=(typeof MCAP!=='undefined')?(MCAP[bareCode(c)]||null):null; f=mm?mm[1]:null; }catch(e){}
   if(f==null && r && r.mcap_f!=null) f=+r.mcap_f;
   var z=null; try{ z=ZT20[bareCode(c)]; }catch(e){}
-  return '代码 '+c+'   流通值 '+(f==null?'--':fmtCap(f))
+  return '代码 '+c+'   流通值 '+(f==null?'--':fmtCap(f))+'  (列表里显示为取整后的纯数字)'
     +'\n· 代码颜色 = 前20个交易日(不含今天)涨停次数: 灰0 / 金1 / 橙2 / 红>=3'
     +((z==null)?'':('\n· 本票前20日涨停 '+z+' 次'))
-    +'\n· 流通值 = 流通市值(亿元), 取自本地K线最新一行的同花顺快照列'
+    +'\n· 流通值 = 流通市值, 单位亿元; **列表里只显示四舍五入后的整数、不显示单位**'
+    +'\n  (只用来粗判盘子大小, 需要精确值看这里)'
     +'\n· 与「简称」列同一排序键(点简称也是按流通市值排)'
     +'\n· 单击表头 = 按当前显示的那一档排序'
     +'\n· 长按 1 秒 = 切换「代码 ⇄ 流通值」';
@@ -19311,6 +19397,8 @@ try{ window.qsFlipSeal=qsFlipSeal; window.qsFlipTurn=qsFlipTurn;
      window.hdrSealApply=hdrSealApply; window.hdrTurnApply=hdrTurnApply; }catch(e){}
 try{ window.aucEtDown=aucEtDown; window.aucEtUp=aucEtUp; window.aucEtClick=aucEtClick;
      window.hdrEtApply=hdrEtApply; window._aucOpenOf=_aucOpenOf; }catch(e){}
+try{ window._lpSecDown=_lpSecDown; window._lpSecUp=_lpSecUp; window._lpSecClick=_lpSecClick;
+     window.hdrSecApply=hdrSecApply; }catch(e){}
 try{ window._lpAmtDown=_lpAmtDown; window._lpAmtUp=_lpAmtUp; window._lpAmtClick=_lpAmtClick;
      window._lpCdDown=_lpCdDown; window._lpCdUp=_lpCdUp; window._lpCdClick=_lpCdClick;
      window.hdrAmtApply=hdrAmtApply; window.hdrCdApply=hdrCdApply;
@@ -19326,6 +19414,7 @@ try{ window._lpAmtDown=_lpAmtDown; window._lpAmtUp=_lpAmtUp; window._lpAmtClick=
     try{ hdrEtRead(); hdrEtApply(); }catch(e){}       /* v2.432: 恢复「竞价涨幅/实体涨幅」切换态 */
     try{ hdrAmtRead(); hdrAmtApply(); }catch(e){}     /* v2.440: 恢复「昨竞额/今竞额」切换态 */
     try{ hdrCdRead(); hdrCdApply(); }catch(e){}       /* v2.440: 恢复「代码/流通值」切换态 */
+    try{ hdrSecRead(); hdrSecApply(); }catch(e){}     /* v2.441: 恢复「行业(细)/行业(上)」切换态 */
     try{ idxSlotsFetch(); }catch(e){}   /* v2.360d: 拉一次两格的候选表 */
   }
 /* ---- v2.360d: 顶栏指数栏右键菜单 ---------------------------------------------
