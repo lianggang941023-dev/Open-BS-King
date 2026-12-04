@@ -9326,7 +9326,7 @@ function resetTableHead(headMode){
   var priceTh = (headMode==='auction')
     ? '<th class="th-flip" data-col="auct_amt_yday" data-col2="auct_amt" onclick="return _lpAmtClick(event)" onmousedown="_lpAmtDown(event)" onmouseup="_lpAmtUp()" onmouseleave="_lpAmtUp()" style="width:54px" title="昨竞额(万) / 今竞额(万) = 9:25 集合竞价那一笔的成交额 (万元) — 只算开盘那一下, 不是昨日全天成交额(全天那个在「昨总额(亿)」档)。回测 12 天 274 只: &lt;100万 24.2% 胜率 / 100~400万 36.9% / 400~1500万 42.3% / 1500~3000万 43.8% / &gt;=3000万 61.9%。与量比几乎不相关(0.05)。单击 = 按当前档排序(高→低/低→高); **长按 1 秒** = 切换「昨竞额 ⇄ 今竞额」"><span class="hdr-swap"><i>昨竞额(万)</i><i>今竞额(万)</i></span></th>'
     : '<th data-col="price" onclick="sortTable(\'price\')" style="width:52px">现价</th>';
-  $('tbl-head').innerHTML=firstTh+'<th class="th-flip" data-col="code" data-col2="mcap_f" onclick="return _lpCdClick(event)" onmousedown="_lpCdDown(event)" onmouseup="_lpCdUp()" onmouseleave="_lpCdUp()" style="width:50px" title="代码 / 流通值 — 单击 = 按当前档排序; **长按 1 秒** = 切换「代码 ⇄ 流通值」。流通值的单位是亿元, 已四舍五入到整数、不显示单位 (只看盘子大小)"><span class="hdr-swap"><i>代码</i><i>流通值</i></span></th><th data-col="name" onclick="sortTable(\'name\')" style="width:56px">简称</th><th data-col="change_pct" onclick="sortTable(\'change_pct\')" style="width:48px">涨幅</th>'+priceTh+midTh+'<th class="th-flip" data-col="sector" data-col2="sector_par" onclick="return _lpSecClick(event)" onmousedown="_lpSecDown(event)" onmouseup="_lpSecUp()" onmouseleave="_lpSecUp()" style="width:52px" title="行业(细) / 行业(上) —— 细 = 该股所属的细分行业 (与「行业趋势」面板同口径, 悬停看上级与占比); 上 = 它的上级二级行业 (90 类), 用上级行业趋势评级染色。单击 = 按当前档排序; **长按 1 秒** = 切换「行业(细) &#8646; 行业(上)」"><span class="hdr-swap"><i>行业(细)</i><i>行业(上)</i></span></th><th data-col="zt_cnt" onclick="sortTable(\'zt_cnt\')" style="width:44px" title="该股所属行业的当日涨停家数 — 悬停看涨停梯队">梯队</th><th data-col="concept" onclick="return aucConClick(event)" style="width:80px" title="单击 = 筛选概念：只保留「趋势中性及以上（强多头/偏多/中性）」或「有别的票一字板（紫色呼吸）」的概念；再点一次恢复全部。筛选中时表头显示「· 筛」。悬停浮窗始终显示全部概念">概念</th>'+recTh;
+  $('tbl-head').innerHTML=firstTh+'<th class="th-flip" data-col="code" data-col2="mcap_f" onclick="return _lpCdClick(event)" onmousedown="_lpCdDown(event)" onmouseup="_lpCdUp()" onmouseleave="_lpCdUp()" style="width:50px" title="代码 / 流通值 — 单击 = 按当前档排序; **长按 1 秒** = 切换「代码 ⇄ 流通值」。流通值的单位是亿元, 已四舍五入到整数、不显示单位 (只看盘子大小)"><span class="hdr-swap"><i>代码</i><i>流通值</i></span></th><th data-col="name" onclick="sortTable(\'name\')" style="width:56px">简称</th><th data-col="change_pct" onclick="sortTable(\'change_pct\')" style="width:48px">涨幅</th>'+priceTh+midTh+'<th class="th-flip" data-col="sector" data-col2="sector_par" onclick="return _lpSecClick(event)" oncontextmenu="return _lpSecCtx(event)" onmousedown="_lpSecDown(event)" onmouseup="_lpSecUp()" onmouseleave="_lpSecUp()" style="width:52px" title="行业(细) / 行业(上) —— 细 = 该股所属的细分行业 (与「行业趋势」面板同口径, 悬停看上级与占比); 上 = 它的上级二级行业 (90 类), 用上级行业趋势评级染色。**右键单击** = 按当前档排序; **左键长按 1 秒** = 切换「行业(细) &#8646; 行业(上)」；左键单击不排序(避免与切档冲突)"><span class="hdr-swap"><i>行业(细)</i><i>行业(上)</i></span></th><th data-col="zt_cnt" onclick="sortTable(\'zt_cnt\')" style="width:44px" title="该股所属行业的当日涨停家数 — 悬停看涨停梯队">梯队</th><th data-col="concept" onclick="return aucConClick(event)" style="width:80px" title="单击 = 筛选概念：只保留「趋势中性及以上（强多头/偏多/中性）」或「有别的票一字板（紫色呼吸）」的概念；再点一次恢复全部。筛选中时表头显示「· 筛」。悬停浮窗始终显示全部概念">概念</th>'+recTh;
   // 幂等标记: '1'=峰期头(涨停突破) / 's'=类型头(涨停回调) / 'g'=粘合头(均线粘合) / '0'=评分头(趋势三模式)
   /* ★ v2.443 (2026-12-05 用户 m21533): 竞价打板 13 列宽度重排。
      问题: 几个双档列(竞价涨幅/代码/昨竞额/竞总比/封板率/换手)按各自内容吃宽度,
@@ -19353,8 +19353,18 @@ function _lpSecDown(ev){
   }, 1000);
 }
 function _lpSecUp(){ if(_lpSecT){ clearTimeout(_lpSecT); _lpSecT=null; } }
+/* v2.444 (2026-12-05 用户 m21769): 左键单击**不再**排序 —— 原来单击既排序、长按又切档,
+   用户点表头想切档时会连带排一次序。现在: 左键长按 1 秒 = 切档(不排序); 右键单击 = 排序。 */
 function _lpSecClick(ev){
-  if(_lpSecFired){ _lpSecFired=false; if(ev){ ev.preventDefault(); ev.stopPropagation(); } return false; }
+  _lpSecFired=false;
+  if(ev){ ev.preventDefault(); ev.stopPropagation(); }
+  return false;
+}
+function _lpSecCtx(ev){
+  if(ev){ ev.preventDefault(); ev.stopPropagation(); }
+  if(_lpSecT){ clearTimeout(_lpSecT); _lpSecT=null; }
+  _lpSecFired=false;
+  if((window._scanMode||'')!=='auction') return false;
   sortTable(AUC_SEC_SIDE==='par'?'sector_par':'sector');
   return false;
 }
@@ -19461,6 +19471,7 @@ try{ window.qsFlipSeal=qsFlipSeal; window.qsFlipTurn=qsFlipTurn;
 try{ window.aucEtDown=aucEtDown; window.aucEtUp=aucEtUp; window.aucEtClick=aucEtClick;
      window.hdrEtApply=hdrEtApply; window._aucOpenOf=_aucOpenOf; }catch(e){}
 try{ window._lpSecDown=_lpSecDown; window._lpSecUp=_lpSecUp; window._lpSecClick=_lpSecClick;
+      window._lpSecCtx=_lpSecCtx;
      window.hdrSecApply=hdrSecApply; }catch(e){}
 try{ window._lpAmtDown=_lpAmtDown; window._lpAmtUp=_lpAmtUp; window._lpAmtClick=_lpAmtClick;
      window._lpCdDown=_lpCdDown; window._lpCdUp=_lpCdUp; window._lpCdClick=_lpCdClick;
