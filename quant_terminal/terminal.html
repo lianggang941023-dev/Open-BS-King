@@ -851,7 +851,7 @@ body:not(.hdr-sec) #result-table td.sec-cell .hdr-swap>i:nth-child(2){opacity:0}
    原来每行是 justify-content:space-between 塞 3 个 span -> 标签贴最左、值贴最右,
    中间几百像素全空(用户截图红框处)。改成 4 等分 grid, 每格内部「标签 值」只隔 5px,
    行数从 5 行压到 3 行, 省下的高度全部让给字号 (9px -> 12px)。 */
-#stock-detail{padding:5px 10px 0;font-size:12px;line-height:1.5;border-top:1px solid var(--bd);height:164px;overflow-y:auto;flex-shrink:0}
+#stock-detail{padding:5px 10px 0;font-size:12px;line-height:1.5;border-top:1px solid var(--bd);height:170px;overflow-y:auto;flex-shrink:0}
 #stock-detail .dl{display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid var(--hairline)}
 #stock-detail .dl.g4{display:grid;grid-template-columns:repeat(4,1fr);column-gap:6px;padding:4.5px 0}
 /* v2.436: 基本面/股东户数里的「数字部分」高亮 (.v 是详情区通用值色, .hl 再提亮一档) */
@@ -868,11 +868,35 @@ body:not(.hdr-sec) #result-table td.sec-cell .hdr-swap>i:nth-child(2){opacity:0}
 #stock-detail .dn{color:var(--dn)}
 /* v2.434: 一个 .dl 行里并排放两组「标签 值」-- v2.435 起改为 4 列 grid, .k 保留兼容旧引用 */
 #stock-detail .dl .k{color:var(--tx2);font-weight:400}
+/* v2.446: 高度 164 -> 170 —— 「股东户数」从 #fund-msg 里拆出来独立成块(见 loadHolderNum),
+   多出一个 .modules gap(3px) + 一份 .mod 内边距(6px), 减掉原来那圈 margin/padding/border(8px),
+   净 +1px; 再加上 💣 用 14px 撑高了基本面那行约 5px ⇒ 实测 scrollH 167 > clientH 163 顶出滚动条。
+   加 6px 后 clientH=167, 最长的一只票也因为 .mod 已 nowrap+ellipsis 不会再变高。 */
 #stock-detail .mod{padding:3px 7px;background:var(--bg2);border-radius:3px;border-left:3px solid var(--bd2);line-height:1.45;font-size:10.5px}
 #stock-detail .mod.m1{border-left-color:var(--cyan)}
 #stock-detail .mod.m2{border-left-color:var(--purple)}
 #stock-detail .mod.m3{border-left-color:var(--orange)}
 #stock-detail .mod.m4{border-left-color:var(--pink)}
+/* v2.446 (用户 m22031): 详情页每个信息块加边框 + 鼠标移上去有选中效果。
+   ★ 纯视觉, 没有任何点击交互 —— cursor 保持默认, 不给 pointer, 免得看着像能点。
+   ★ 用 box-shadow 画边框而**不是 border**: 详情区高度是钉死的(164px, 见上面那条),
+     border 会占布局高度(每个块上下各 1px), 14 个块加起来 20 多 px 立刻顶出滚动条;
+     box-shadow 不进布局, 高度一个像素都不变, 视觉上与 border 完全一样。 */
+#stock-detail .dl .c,
+#stock-detail .hdr>*,
+#stock-detail .mod,
+#stock-detail [data-hnum]{border-radius:3px;box-shadow:0 0 0 1px var(--bd2);transition:box-shadow .15s,background .15s}
+#stock-detail .dl .c:hover,
+#stock-detail .hdr>*:hover,
+#stock-detail .mod:hover,
+#stock-detail [data-hnum]:hover{box-shadow:0 0 0 1px var(--cyan);background:var(--bg3)}
+/* v2.446 (用户 m22031): 基本面那一行禁止换行 —— 文字过长时截断成 …,
+   不再折成两行把整个详情区撑高、破坏排版。 */
+#stock-detail .mod{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* v2.446: 股东户数块原本塞在 #fund-msg 内部, 和基本面共用一个边框 —— 改成 .mod 的兄弟节点后
+   要补上与 .mod 相同的内边距/底色/左边框, 否则两块视觉规格不一致。 */
+#stock-detail [data-hnum]{padding:3px 7px;background:var(--bg2);border-left:3px solid var(--bd2);
+  line-height:1.45;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* K-line MA toggles */
 .ma-tg{display:flex;gap:3px;padding:2px 0}
@@ -13650,7 +13674,7 @@ async function loadFundamental(code){
       +' <b>流通股本</b><span class="hl">'+fs+'</span> | ';
   }
   el.innerHTML=mc+(f.report_date||'')+' '+(f.eps!=null?'EPS '+f.eps+' ':'')+warn.join(' ')+
-    (roe!=null?' ROE '+roe+'%':'')+(risk?' <b style=\"color:var(--red)\">业绩雷风险</b>':'');
+    (roe!=null?' ROE '+roe+'%':'')+(risk?' <span title="业绩雷风险: 净利或营收同比为负" style="cursor:help;font-size:14px;margin-left:3px;vertical-align:-1px">💣</span>':'');
   // v2.131: 详情页刚拉到的市值 (后端已写回本地K线) → 前端缓存同步, 悬停/排序立刻用新值
   if(f.market_cap_total!=null||f.market_cap_float!=null)MCAP[bareCode(code)]=[f.market_cap_total,f.market_cap_float];
   loadHolderNum(code);
@@ -13669,7 +13693,8 @@ async function loadHolderNum(code){
   var num=function(v){return (v==null||v==='')?'-':(v>=10000?(v/10000).toFixed(2)+'万':v)};
   var rc=function(v){v=parseFloat(v);return (isNaN(v)?'var(--tx3)':(v<-0.5?'var(--green)':(v>0.5?'var(--red)':'var(--tx2)')))};
   var rt=function(v){v=parseFloat(v);return (isNaN(v)?'-':(v>0?'+':'')+v.toFixed(2)+'%')};
-  var s='<div data-hnum=\"'+escAttr(code)+'\" style=\"margin-top:4px;padding-top:3px;border-top:1px dashed var(--tx3)\">';
+  // v2.446: 边框/悬停效果统一由 CSS 的 #stock-detail [data-hnum] 画, 这里只留间距
+  var s='<div data-hnum=\"'+escAttr(code)+'\">';
   s+='<b style=\"color:var(--orange)\">股东户数</b> '+(last.report_date||'')+' ';
   s+='<b class=\"hl\">'+num(last.holder_num)+'户</b>';
   s+=' <span style=\"color:'+rc(last.total_ratio)+'\">'+rt(last.total_ratio)+'</span>';
@@ -13689,15 +13714,16 @@ async function loadHolderNum(code){
   // v2.224: 之前用 el.innerHTML+=s 追加 —— 只要同一次详情渲染里 loadFundamental 被调两次
   //   (K线 renderStockDetail + 刷价重绘), 就会叠出两条一模一样的「股东户数」。
   //   改成先清掉已有的 data-hnum 块再插, 天然幂等；同时不动 fund-msg 里基本面那一行。
-  var _old=el.querySelectorAll('[data-hnum]');
+  var box=(el.closest('.modules')||el.parentNode);
+  var _old=box.querySelectorAll('[data-hnum]');
   for(var _hi=0;_hi<_old.length;_hi++){_old[_hi].parentNode.removeChild(_old[_hi]);}
-  el.insertAdjacentHTML('beforeend', s);
+  box.insertAdjacentHTML('beforeend', s);
 }
 
 // v2.25 股东户数增量更新: 点击拉取全市场最新数据(只追加新报告期), 完成自动刷新当前股票
 async function updateHolder(code){
   var msg=document.getElementById('holder-up-msg');
-  var btn=document.querySelector('#fund-msg button[data-hup]');
+  var btn=document.querySelector('#stock-detail button[data-hup]');
   if(!msg)return;
   var st=await api('/api/holder/update');
   if(!st||st._err){msg.textContent='启动失败(服务器未连接)';return}

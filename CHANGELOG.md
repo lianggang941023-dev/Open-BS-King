@@ -20,6 +20,92 @@
 ---
 
 ---
+# v2.446 — 2026-12-05
+
+## 改的是什么
+
+用户要求两件事：
+1. 个股详情页每个信息块加边框 + 鼠标悬停选中效果，**没有点击交互**（纯视觉）
+2. 「基本面」里的「业绩雷风险」文字改成炸弹图标；这一行过长时不再换行
+
+## 改法
+
+### ① 边框用 box-shadow 而不是 border
+
+详情区高度是钉死的（`#stock-detail{height:...}`）。`border` 会占布局高度，17 个块上下各 1px
+合计 20+px，一加就顶出滚动条。`box-shadow` 不进布局，**高度一个像素不变**。
+
+```css
+#stock-detail .dl .c,
+#stock-detail .hdr>*,
+#stock-detail .mod,
+#stock-detail [data-hnum]{border-radius:3px;box-shadow:0 0 0 1px var(--bd2);
+  transition:box-shadow .15s,background .15s}
+#stock-detail .dl .c:hover,
+#stock-detail .hdr>*:hover,
+#stock-detail .mod:hover,
+#stock-detail [data-hnum]:hover{box-shadow:0 0 0 1px var(--cyan);background:var(--bg3)}
+```
+
+**cursor 保持默认**（不给 pointer），因为明确要求「没有点击的实际交互功能」。
+
+### ② 股东户数从基本面里拆出来
+
+原来「股东户数」是 `loadHolderNum()` 用 `el.insertAdjacentHTML('beforeend', s)` 塞进
+`#fund-msg` **内部**的，所以它和「基本面」共用一个 `.mod` 边框 —— 两行挤在一个框里，
+不符合「每个信息块一个边框」。改成挂在 `.modules` 容器下、与 `.mod` 平级：
+
+```js
+var box=(el.closest('.modules')||el.parentNode);
+var _old=box.querySelectorAll('[data-hnum]');
+...
+box.insertAdjacentHTML('beforeend', s);
+```
+
+同时给 `[data-hnum]` 补上与 `.mod` 一致的内边距/底色/左边框（否则两块视觉规格不一致），
+并把 `updateHolder()` 的按钮选择器从 `#fund-msg button[data-hup]` 改成
+`#stock-detail button[data-hup]`（按钮已经不在 `#fund-msg` 里了）。
+
+### ③ 高度 164 → 170
+
+拆块后多出一个 `.modules gap`(3px) + 一份 `.mod` 内边距(6px)，减掉原来那圈
+margin/padding/border(8px)，净 +1px；再加上 💣 用 14px 撑高了基本面那行约 5px
+⇒ 实测 `scrollH 167 > clientH 163` 顶出滚动条。加 6px 后 `clientH=169`，
+最长的一只票也因为 `.mod` 已经 `nowrap+ellipsis` 不会再变高。
+
+### ④ 炸弹
+
+`业绩雷风险` 五个字换成 💣（14px，鼠标悬停有浮窗说明原因）：
+
+```js
+(risk?' <span title="业绩雷风险: 净利或营收同比为负"
+   style="cursor:help;font-size:14px;margin-left:3px;vertical-align:-1px">💣</span>':'')
+```
+
+### ⑤ 长文本不换行
+
+`.mod{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}` —— 超出部分截断成 `…`，
+不换行。取舍：宁可在极长的一只票上少显示几个字，也不要让整块高度跳变。
+
+## 验证
+
+- 17 个块（标题 4 + 数据 11 + 基本面 1 + 股东户数 1）全部有边框
+- 悬停实测：全部 `box-shadow: rgb(0,200,224) 0 0 0 1px` + `background: rgb(38,38,44)`；移开恢复
+- `boxH=170 / scrollH=169 / clientH=169`，纵横都无溢出
+- 3 只票（000536 / 600198 / 002036）逐只复测，`noShadow=0`
+- 浅色主题：边框 `rgb(195,204,217)`，悬停同样生效
+- 炸弹实测 `19.3×16 px`、`font-size:14px`、可见文本里已无「业绩雷风险」五个字
+
+## 教训
+
+- **锚点里带反斜杠的引号要分清两种形态**：JS 单引号串内的双引号是**字面不带反斜杠**的
+  `style="cursor:help"`；而单引号本身要转义成字面 `\'`（char code 0x5c 0x27）。
+  第一版按 `style=\"cursor:help\"` 找，命中 0 次。
+- **GBK 控制台打不出 emoji**：`print('OLD: %r' % old)` 报
+  `UnicodeEncodeError: 'gbk' codec can't encode character '\U0001f4a3'`。
+  **补丁本身已经写盘成功了**，只是打印语句崩了 —— 遇到这类报错先确认文件有没有变，
+  别急着重跑。含 emoji 的行一律写 UTF-8 文件再读。
+
 # v2.445 — 2026-12-05
 
 ## 改的是什么
