@@ -1,33 +1,33 @@
 {
  "schema": 1,
- "fetched_at": "2026-11-26 19:42:44",
+ "fetched_at": "2026-12-04 20:36:19",
  "items": {
   "cn_10y": {
    "name": "中国10年期国债",
    "unit": "%",
    "freq": "D",
-   "last_date": "2026-11-26",
+   "last_date": "2026-12-04",
    "n": 2500
   },
   "us_10y": {
    "name": "美国10年期国债",
    "unit": "%",
    "freq": "D",
-   "last_date": "2026-11-25",
+   "last_date": "2026-12-03",
    "n": 2500
   },
   "cn_us_spread": {
    "name": "中美利差(中-美)",
    "unit": "%",
    "freq": "D",
-   "last_date": "2026-11-25",
+   "last_date": "2026-12-03",
    "n": 2500
   },
   "us_curve": {
    "name": "美债期限利差(10Y-2Y)",
    "unit": "%",
    "freq": "D",
-   "last_date": "2026-11-25",
+   "last_date": "2026-12-03",
    "n": 2500
   },
   "lpr1y": {
@@ -83,8 +83,8 @@
    "name": "中国制造业PMI",
    "unit": "",
    "freq": "M",
-   "last_date": "2026-10-01",
-   "n": 226
+   "last_date": "2026-11-01",
+   "n": 227
   },
   "cn_gdp": {
    "name": "中国GDP累计同比",
@@ -97,7 +97,7 @@
    "name": "费城半导体指数",
    "unit": "",
    "freq": "D",
-   "last_date": "2026-11-25",
+   "last_date": "2026-12-03",
    "n": 2500
   },
   "usdcny": {
@@ -111,21 +111,21 @@
    "name": "纳斯达克100",
    "unit": "",
    "freq": "D",
-   "last_date": "2026-11-25",
+   "last_date": "2026-12-03",
    "n": 2500
   },
   "us_fed_up": {
    "name": "美联储目标利率上限",
    "unit": "%",
    "freq": "D",
-   "last_date": "2026-11-24",
+   "last_date": "2026-12-02",
    "n": 2500
   },
   "us_effr": {
    "name": "有效联邦基金利率 EFFR",
    "unit": "%",
    "freq": "D",
-   "last_date": "2026-11-24",
+   "last_date": "2026-12-02",
    "n": 2500
   }
  }
