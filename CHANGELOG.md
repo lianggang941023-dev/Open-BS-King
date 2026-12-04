@@ -20,6 +20,108 @@
 ---
 
 ---
+# v2.447 — 2026-12-05 个股详情页: 标题行四块与数据行对齐 + 新增「趋势」+ 基本面缩短 + 股东户数染色反转
+
+## 改的是什么
+
+用户 m22166 提了 5 项（附图 m22164）:
+
+1. 红框里四个标题块(股票代码简称 / 涨跌幅 / 现价 / 所属行业)的边框和下面数据行的格子**没对齐**
+2. 乖离MA21 后面**新增「趋势」**，用顶栏指数栏同一套判定逻辑和同一套配色
+3. **基本面**这一行缩短: 总市值→总值、流通市值→流通值、流通股本→流通股，三个值四舍五入到整数
+4. **股东户数**的「连续N期连续集中/分散」染色反转: 变集中=红、变分散=绿
+5. (截图里发现的) 所属行业那条点状下划线正好穿过中文字形下沿，像字被划掉
+
+## 改法
+
+### ① 标题行改成 4 列 grid
+
+原来 `.hdr` 是 `display:flex;justify-content:space-between`（四个块按内容宽度自然排开），
+下面是 `.dl.g4{display:grid;grid-template-columns:repeat(4,1fr);column-gap:6px}` —— 两套排版，
+边框永远对不齐。改成同一套:
+
+```css
+#stock-detail .hdr{display:grid;grid-template-columns:repeat(4,1fr);column-gap:6px;align-items:center;margin-bottom:3px}
+#stock-detail .hdr>*{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+```
+
+第二条是必需的: `1fr` 的格子不会因为内容长就变宽，长行业名(如「通信设备-通信网络设备及器件」)
+会直接把字伸出格子外，必须截断成 `…`（数据行 `.dl .c` 早就有同样的规则，这里给标题行补齐）。
+
+### ② 趋势 = 顶栏指数栏同一套实现
+
+后端 `server.py` 的 `_dtl_extra()` 末尾局部导入 `engine._regime_from_rows` —— 就是顶栏
+`/api/sentiment` 那个函数（MA21 + ADX14 + 20 日高低），**一字未改**，只是多喂一个个股 K 线:
+
+```python
+try:
+    from quant_terminal.engine import _regime_from_rows as _rfr
+    _d = _rfr(kl)
+    if _d and _d.get('regime'):
+        o['regime'] = _d['regime']
+except Exception as _e2:
+    _swlog('dtl_regime', _e2)
+```
+
+前端配色直接查顶栏那张表 `IDX_REGIME_COLORS`（`terminal.html:3068`，全局作用域，9 档），
+所以两处永远一致，不会各写一套:
+
+```js
+var _rgCol=(!skel&&_rgTxt&&typeof IDX_REGIME_COLORS!=='undefined'&&IDX_REGIME_COLORS[_rgTxt])
+          ?IDX_REGIME_COLORS[_rgTxt]:'var(--tx3)';
+```
+
+九档判定（`_regime_from_rows`，`engine.py:4959`）：ADX>25 且 PDI>MDI 且 收>MA21 → 上升趋势；
+ADX>25 且 MDI>PDI 且 收<MA21 → 下降趋势；ADX>25 其余 → 震荡；ADX>20 且 收>MA21 → 偏多震荡；
+ADX>20 且 收<MA21 → 偏空震荡；否则 收>MA21 → 底部蓄力 / 收>=20日低*1.05 → 低位盘整 / else 弱势探底。
+
+### ③ 基本面缩短
+
+```js
+var fmc=function(v){return Math.round(v)};                      /* 原来只有 >=1000 才取整 */
+var fs=(f.float_shares!=null)?(Math.round(f.float_shares)+'亿股'):'--';
+mc='<b>总值</b>'  /  mc+=' <b>流通值</b>'  /  mc+=' <b>流通股</b>'
+```
+
+骨架态的 `--` 标签同步改（`#fund-msg` 初始文案）。
+
+### ④ 股东户数染色反转
+
+`loadHolderNum()` 里 `var tc=(tr.dir=='down')?'var(--green)':'var(--red)';` → 红/绿对调。
+原来「户数减少=筹码集中=绿」和旁边「筹码:非常集中」的红是反的，看着别扭。
+
+### ⑤ 所属行业下划线压到字底之下
+
+`dtlSecRelink()` 给 `#dtl-sec` 写了 `text-decoration:underline dotted` 提示可点，但默认
+`text-underline-offset:auto` 会让这条点线**正好穿过中文字形的下沿**（实测 glyph 盒
+y=779.5 h=14，下划线画在 y≈790）。加一条:
+
+```css
+#stock-detail #dtl-sec{text-underline-offset:3px}
+```
+
+## 验证
+
+- JS 检查 `script blocks = 24 / failed = 0`；`server.py` `py_compile` 通过
+- **四块对齐**: 标题 4 块 vs 数据行前 4 格 x/宽差值**全为 0**（`dxDiff=0 dwDiff=0` ×4），
+  四块宽均 175.5px，x = 977.3 / 1158.8 / 1340.3 / 1521.8
+- **趋势**: `000536 华映科技 → 上升趋势 rgb(240,64,80)`；`002036 联创电子 → 底部蓄力 rgb(255,159,46)`；
+  `600198 大唐电信 → 上升趋势 rgb(240,64,80)`
+- `/api/detail_extra?code=000536` → `{"amt_now_yi":18.59,"turn_now":17.86,"vol_ratio_q":5.72,
+  "amt_yday_yi":18.62,"turn_yday":29.93,"bias5":17.18,"bias10":27.16,"bias21":27.91,
+  "zt20":3,"regime":"上升趋势","sec_pct":-4.8,"idx_bias5":-2.96,"ok":true,"code":"000536","sector":"面板"}`
+- **基本面**: `总值110亿 流通值110亿 流通股28亿股 | 2026-09-30 EPS -0.247 营收-10.6%⚠️ 净利+5.3% ROE -97.1% 💣`
+- **股东户数**: `连续3期连续集中` → `rgb(240,64,80)` 红
+- 详情区 `scrollH 169 = clientH 169`，纵横均无溢出
+- 深/浅两版截图均确认下划线不再穿字
+
+## 教训
+
+`terminal.html` 里 `var keys=['amt_yday_yi',...]` 是**跨两行**写的，第一版补丁按单行锚点匹配
+报 `AssertionError: [fill_keys] inline hit 0`。好在 assert 在写盘之前，terminal.html / server.py
+一个字节都没动（复核 `1,682,444 B / ec28d6c523f9f1f7`、`585,275 B / e99ac97dc92d31cf` 与开工时一致）。
+**改多行数组/链式拼接前先 repr dump 确认形态**，别按印象写锚点。
+
 # v2.446 — 2026-12-05
 
 ## 改的是什么

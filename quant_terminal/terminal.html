@@ -859,7 +859,7 @@ body:not(.hdr-sec) #result-table td.sec-cell .hdr-swap>i:nth-child(2){opacity:0}
 #stock-detail .dl .c{display:flex;align-items:baseline;gap:5px;min-width:0;white-space:nowrap;overflow:hidden}
 #stock-detail .dl .l{color:var(--tx2)}
 #stock-detail .dl .v{color:var(--tx0);font-weight:700}
-#stock-detail .hdr{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:3px;gap:10px}
+#stock-detail .hdr{display:grid;grid-template-columns:repeat(4,1fr);column-gap:6px;align-items:center;margin-bottom:3px}
 #stock-detail .hdr .nm{color:var(--cyan);font-size:14px;font-weight:700;white-space:nowrap}
 #stock-detail .hdr .p{font-size:13px;font-weight:700;white-space:nowrap}
 #stock-detail .modules{margin-top:4px;display:flex;flex-direction:column;gap:3px}
@@ -892,6 +892,13 @@ body:not(.hdr-sec) #result-table td.sec-cell .hdr-swap>i:nth-child(2){opacity:0}
 #stock-detail [data-hnum]:hover{box-shadow:0 0 0 1px var(--cyan);background:var(--bg3)}
 /* v2.446 (用户 m22031): 基本面那一行禁止换行 —— 文字过长时截断成 …,
    不再折成两行把整个详情区撑高、破坏排版。 */
+/* v2.447: .hdr 改成 4 列 grid 后每个块严格占 1/4 —— 长行业名(如「通信设备-通信网络设备及器件」)
+   会把字伸出格子, 必须截断; .dl .c 早就有同样的规则, 这里给标题行补齐。 */
+/* v2.447: 所属行业是唯一带下划线的块(dtlSecRelink 写的 text-decoration:underline dotted 用来提示「可点」)
+   —— 默认 offset:auto 会让这条点线**正好穿过中文字形的下沿**, 看着像字被划掉。
+   实测: glyph 盒 y=779.5 h=14, 下划线画在 y≈790; offset:3px 把它压到字底之下, 立刻干净。 */
+#stock-detail #dtl-sec{text-underline-offset:3px}
+#stock-detail .hdr>*{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #stock-detail .mod{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* v2.446: 股东户数块原本塞在 #fund-msg 内部, 和基本面共用一个边框 —— 改成 .mod 的兄弟节点后
    要补上与 .mod 相同的内边距/底色/左边框, 否则两块视觉规格不一致。 */
@@ -13489,7 +13496,7 @@ async function dtlFill(code){
   if(!_dtlCur || _dtlCur.bare!==bare)return;
   var o=_dtlCur.obj;
   var keys=['amt_yday_yi','amt_now_yi','turn_yday','turn_now','vol_ratio_q',
-            'bias5','bias10','bias21','zt20','sec_pct','idx_bias5'];
+            'bias5','bias10','bias21','zt20','sec_pct','idx_bias5','regime'];
   for(var i=0;i<keys.length;i++){
     var k=keys[i];
     // 这 11 项一律以接口为准 —— 扫描行里即使有同名字段(如 sector_pct)含义也不同, 不能留
@@ -13522,6 +13529,16 @@ function dtlHtml(r, skel){
   //   行身份仍是 .l 里的标签文本, dtAnim 的逐行入场照旧, 数值变了也不会换行身份。
   var _sPct=(r.sec_pct==null?null:Number(r.sec_pct));
   var _sCls = (_sPct==null||_sPct===0) ? '' : (_sPct>0?'up':'dn');
+  // v2.447: 趋势档位 —— 与顶栏指数栏同一套判定(engine._regime_from_rows: MA21+ADX14+20日高低),
+  //   颜色直接查顶栏那张 IDX_REGIME_COLORS 表, 保证两处永远一致。
+  var _rgTxt=(skel?'':(r.regime||''));
+  var _rgCol=(!skel&&_rgTxt&&typeof IDX_REGIME_COLORS!=='undefined'&&IDX_REGIME_COLORS[_rgTxt])
+    ?IDX_REGIME_COLORS[_rgTxt]:'var(--tx3)';
+  var _tipRegime=('趋势档位 = 与顶栏大盘指数栏完全同一套判定 (MA21 + ADX14 + 20日高低)\n'
+    +'· ADX>25: 上升趋势 / 下降趋势 / 震荡\n'
+    +'· ADX 20~25: 偏多震荡 / 偏空震荡\n'
+    +'· ADX<20: 底部蓄力 / 低位盘整 / 弱势探底\n'
+    +'· 颜色与顶栏一致: 红=最好 → 绿=最差').replace(/"/g,'&quot;').replace(/\n/g,'&#10;');
   var _tipBias = dtlBiasTip(r).replace(/"/g,'&quot;').replace(/\n/g,'&#10;');
   // 第 1 行: 昨成交额 / 现成交额 / 昨换手 / 现换手
   // 第 1 行: 昨成交额 / 现成交额 / 昨换手 / 现换手 (沿用竞价打板同一套颜色规则)
@@ -13550,6 +13567,8 @@ function dtlHtml(r, skel){
     +'<b class="v" style="color:'+dtlBias10Col(r.bias10)+'">'+dtlSgn(r.bias10)+'</b></span>'
     +'<span class="c" style="cursor:help" title="'+_tipBias+'"><span class="l">乖离MA21</span>'
     +'<b class="v" style="color:'+dtlBias21Col(r.bias21)+'">'+dtlSgn(r.bias21)+'</b></span>'
+    +'<span class="c" style="cursor:help" title="'+_tipRegime+'"><span class="l">趋势</span>'
+    +'<b class="v" style="color:'+_rgCol+'">'+(skel?'--':(r.regime||'--'))+'</b></span>'
     +'</div>';
 
   // 下面接基本面块 (mod m3) -- 被切掉的那段自带的 modules 开标签在这里补回来
@@ -13559,7 +13578,7 @@ function dtlHtml(r, skel){
   // v2.3 基本面 (技术面过关后的排雷提醒, 可回退)
   // v2.438: skeleton keeps the labels visible, values as --
   var _fundIn = skel
-    ? ('<b>总市值</b><span class="hl">--</span> <b>流通市值</b><span class="hl">--</span> <b>流通股本</b><span class="hl">--</span>')
+    ? ('<b>总值</b><span class="hl">--</span> <b>流通值</b><span class="hl">--</span> <b>流通股</b><span class="hl">--</span>')
     : '加载中...';
   h+='<div class=\"mod m3\"><b style=\"color:var(--orange)\">基本面</b> <span id=\"fund-msg\" data-code=\"'+escAttr(r.code)+'\" style=\"color:var(--tx2)\">'+_fundIn+'</span></div>';
   h+='</div>';
@@ -13665,13 +13684,13 @@ async function loadFundamental(code){
   var risk=(prof!=null&&prof<0)||(rev!=null&&rev<0);
   var mc='';
   if(f.market_cap_total!=null){
-    var fmc=function(v){return v>=1000?Math.round(v):v};
+    var fmc=function(v){return Math.round(v)};   /* v2.447: 一律取整, 不留小数 */
     // v2.276 (用户 m09562): 「流通」改成「流通市值」, 并在其后加「流通股本」(亿股 = 流通市值 ÷ 现价)
-    var fs=(f.float_shares!=null)?(f.float_shares.toFixed(2)+'亿股'):'--';
+    var fs=(f.float_shares!=null)?(Math.round(f.float_shares)+'亿股'):'--';
     // v2.436 (用户 m19784): 数字部分高亮 (标签保持灰, 数字用 .hl 提亮加粗)
-    mc='<b>总市值</b><span class="hl">'+fmc(f.market_cap_total)+'亿</span>'
-      +' <b>流通市值</b><span class="hl">'+fmc(f.market_cap_float)+'亿</span>'
-      +' <b>流通股本</b><span class="hl">'+fs+'</span> | ';
+    mc='<b>总值</b><span class="hl">'+fmc(f.market_cap_total)+'亿</span>'
+      +' <b>流通值</b><span class="hl">'+fmc(f.market_cap_float)+'亿</span>'
+      +' <b>流通股</b><span class="hl">'+fs+'</span> | ';
   }
   el.innerHTML=mc+(f.report_date||'')+' '+(f.eps!=null?'EPS '+f.eps+' ':'')+warn.join(' ')+
     (roe!=null?' ROE '+roe+'%':'')+(risk?' <span title="业绩雷风险: 净利或营收同比为负" style="cursor:help;font-size:14px;margin-left:3px;vertical-align:-1px">💣</span>':'');
@@ -13680,7 +13699,7 @@ async function loadFundamental(code){
   loadHolderNum(code);
 }
 
-// v2.21 股东户数: 季度公布, 本地全市场存档 (emweb F10), 户数减=筹码集中(偏多/绿), 增=分散(偏空/红)
+// v2.21 股东户数: 季度公布, 本地全市场存档 (emweb F10), 户数减=筹码集中(红), 增=分散(绿) —— v2.447 起与「筹码:」那格同向
 async function loadHolderNum(code){
   var h=await api('/api/holder_num?code='+code);
   var el=$('fund-msg');
@@ -13702,7 +13721,7 @@ async function loadHolderNum(code){
   if(last.hold_focus)s+=' <span style=\"color:'+dtlFocusCol(last.hold_focus)+'\">筹码:'+last.hold_focus+'</span>';
   if(last.avg_free_shares)s+=' <span>户均:<b class=\"hl\">'+num(last.avg_free_shares)+'股</b></span>';
   if(tr&&tr.streak>=2){
-    var tc=(tr.dir=='down')?'var(--green)':'var(--red)';
+    var tc=(tr.dir=='down')?'var(--red)':'var(--green)';   /* v2.447: 集中=红 分散=绿, 与「筹码:」同向 */
     s+=' <b style=\"color:'+tc+'\">连续'+tr.streak+'期'+tr.label+'</b>';
   }
   if(rows.length>=2){

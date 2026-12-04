@@ -1569,6 +1569,7 @@ def _dtl_extra(full_code, sina_code, num, sector):
     o['bias10'] = None
     o['bias21'] = None
     o['zt20'] = None
+    o['regime'] = None
     try:
         kl = load_csv_kline(full_code) or []
         for _p, _k in ((5, 'bias5'), (10, 'bias10'), (21, 'bias21')):
@@ -1578,6 +1579,14 @@ def _dtl_extra(full_code, sina_code, num, sector):
                 o[_k] = (round(float(_val), 2) if _val is not None else None)
         if len(kl) >= 21:
             o['zt20'] = int(_dragon.count_limit20(kl, full_code))
+        # v2.447: 趋势档位 —— 与顶栏指数栏同一套判定式 (MA21 + ADX14 + 20日高低)
+        try:
+            from quant_terminal.engine import _regime_from_rows as _rfr
+            _d = _rfr(kl)
+            if _d and _d.get('regime'):
+                o['regime'] = _d['regime']
+        except Exception as _e2:
+            _swlog('dtl_regime', _e2)
     except Exception as _e:
         _swlog('dtl_bias', _e)
 
