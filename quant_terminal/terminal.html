@@ -700,9 +700,12 @@ body:not(.hdr-cd) #result-table td[data-col="code"] .hdr-swap>i:nth-child(2){opa
 #result-table th[data-col="code"] .hdr-swap>i{left:0;right:0;text-align:center}
 #result-table td[data-col="code"] .hdr-swap>i{left:0;right:0;text-align:center}
 #result-table th[data-col="auct_amt_yday"]>.hdr-swap,
-#result-table td[data-col="auct_amt_yday"]>.hdr-swap{min-width:46px}
+#result-table td[data-col="auct_amt_yday"]>.hdr-swap{min-width:52px}
 #result-table th[data-col="code"]>.hdr-swap,
-#result-table td[data-col="code"]>.hdr-swap{min-width:44px}
+#result-table td[data-col="code"]>.hdr-swap{min-width:39px}
+/* v2.443: 「竞价涨幅/实体涨幅」双档 min-width 42 (数据 "10.03%"/"0.00%" 均 33px, 表头 44px->42 已够) */
+#result-table th[data-col="auct_pct"]>.hdr-swap,
+#result-table td[data-col="auct_pct"]>.hdr-swap{min-width:42px}
 /* v2.441 (2026-12-04 用户 m20970): 「行业」→「行业(细)」+ 长按 1 秒切「行业(上)」。
    行业 td 原来没有 data-col (排序靠表头 th 的 sortTable('sector') + 行上的 r.sector),
    所以这里用 .sec-cell 这个类来限定作用域 —— 只有股票列表的行业格有这个类,
@@ -960,13 +963,20 @@ body:not(.hdr-sec) #result-table td.sec-cell .hdr-swap>i:nth-child(2){opacity:0}
    ⚠ 全局 min-width:54px 保留做**兜底** —— 以后新加的双档列若没在上面登记, 仍按 54px
      走 (宁可宽一点, 也不会被 table-layout:auto 压到 31px 打架)。 */
 #result-table th[data-col="auct_ratio"]>.hdr-swap,
-#result-table td[data-col="auct_ratio"]>.hdr-swap{min-width:46px}
+#result-table td[data-col="auct_ratio"]>.hdr-swap{min-width:39px}
 #result-table th[data-col="seal_rate"]>.hdr-swap,
 #result-table td[data-col="seal_rate"]>.hdr-swap{min-width:52px}
 #result-table th[data-col="turnover"]>.hdr-swap,
-#result-table td[data-col="turnover"]>.hdr-swap{min-width:39px}
+#result-table td[data-col="turnover"]>.hdr-swap{min-width:33px}
 #result-table th[data-col="verdict_tx"]>.hdr-swap,
 #result-table td[data-col="verdict_tx"]>.hdr-swap{min-width:33px}
+/* ★ v2.443 (2026-12-05 用户 m21533「行业表头和梯队表头的信息重叠了, 前面几个双档列之间的距离太宽」):
+   行业那一格实际最长的名字是 6 个汉字 (「数字芯片设计」实测 66px @11px), 原来只给 46px,
+   而 .hdr-swap>i 是 position:absolute + overflow:visible ⇒ 即使那一档被 opacity:0 隐藏,
+   字形盒照样伸到邻列(梯队)上面, 看起来就是"行业和梯队重叠"。给足 66px 一次解决。
+   (量的是字形盒 document.createRange(), 不是元素盒 —— 绝对定位元素盒恒等于父宽, 量不出溢出) */
+#result-table td.sec-cell>.hdr-swap,
+#result-table th[data-col="sector"]>.hdr-swap{min-width:66px}
 .hdr-swap>i{font-style:normal;position:absolute;left:0;right:0;top:0;text-align:inherit;
   white-space:nowrap;will-change:opacity}
 /* v2.292c: 改用 <body> 类切换驱动 (原来用 @keyframes)。
@@ -9318,6 +9328,25 @@ function resetTableHead(headMode){
     : '<th data-col="price" onclick="sortTable(\'price\')" style="width:52px">现价</th>';
   $('tbl-head').innerHTML=firstTh+'<th class="th-flip" data-col="code" data-col2="mcap_f" onclick="return _lpCdClick(event)" onmousedown="_lpCdDown(event)" onmouseup="_lpCdUp()" onmouseleave="_lpCdUp()" style="width:50px" title="代码 / 流通值 — 单击 = 按当前档排序; **长按 1 秒** = 切换「代码 ⇄ 流通值」。流通值的单位是亿元, 已四舍五入到整数、不显示单位 (只看盘子大小)"><span class="hdr-swap"><i>代码</i><i>流通值</i></span></th><th data-col="name" onclick="sortTable(\'name\')" style="width:56px">简称</th><th data-col="change_pct" onclick="sortTable(\'change_pct\')" style="width:48px">涨幅</th>'+priceTh+midTh+'<th class="th-flip" data-col="sector" data-col2="sector_par" onclick="return _lpSecClick(event)" onmousedown="_lpSecDown(event)" onmouseup="_lpSecUp()" onmouseleave="_lpSecUp()" style="width:52px" title="行业(细) / 行业(上) —— 细 = 该股所属的细分行业 (与「行业趋势」面板同口径, 悬停看上级与占比); 上 = 它的上级二级行业 (90 类), 用上级行业趋势评级染色。单击 = 按当前档排序; **长按 1 秒** = 切换「行业(细) &#8646; 行业(上)」"><span class="hdr-swap"><i>行业(细)</i><i>行业(上)</i></span></th><th data-col="zt_cnt" onclick="sortTable(\'zt_cnt\')" style="width:44px" title="该股所属行业的当日涨停家数 — 悬停看涨停梯队">梯队</th><th data-col="concept" onclick="return aucConClick(event)" style="width:80px" title="单击 = 筛选概念：只保留「趋势中性及以上（强多头/偏多/中性）」或「有别的票一字板（紫色呼吸）」的概念；再点一次恢复全部。筛选中时表头显示「· 筛」。悬停浮窗始终显示全部概念">概念</th>'+recTh;
   // 幂等标记: '1'=峰期头(涨停突破) / 's'=类型头(涨停回调) / 'g'=粘合头(均线粘合) / '0'=评分头(趋势三模式)
+  /* ★ v2.443 (2026-12-05 用户 m21533): 竞价打板 13 列宽度重排。
+     问题: 几个双档列(竞价涨幅/代码/昨竞额/竞总比/封板率/换手)按各自内容吃宽度,
+           前几个空出来的余量被它们吃掉, 真正需要宽度的「行业(细)」(6 个汉字)和
+           「概念」反而被压到溢出到邻列/截断。
+     做法: 只对 auction 模式套这张表 (表头每次 resetTableHead 整块重建, 重建后立即覆盖
+           style.width, 其它模式一个字不动 —— 它们列数不同, 宽度诉求完全不同)。
+     数值 = canvas measureText(表头 700 10px / 数据 400 11px) 实测最宽字形 + 左右各 5px
+            + 2px 余量, 再用 #tbl-wrap 的 762px 客户端宽逐列试算到 tableW=752 不溢出。 */
+  try{
+    if(headMode==='auction'){
+      var _AW={auct_pct:55,code:49,name:54,change_pct:43,auct_amt_yday:62,auct_ratio:49,
+               vol_ratio:36,seal_rate:62,sector:88,zt_cnt:36,concept:132,turnover:43,verdict_tx:43};
+      var _ths=$('tbl-head').querySelectorAll('th'),_ti,_tc;
+      for(_ti=0;_ti<_ths.length;_ti++){
+        _tc=_ths[_ti].getAttribute('data-col');
+        if(_tc&&_AW[_tc]!=null)_ths[_ti].style.width=_AW[_tc]+'px';
+      }
+    }
+  }catch(e){}
   $('tbl-head').setAttribute('data-peak', peakMark(headMode));
   // v2.341: 表头整块重建, 重建后要把显示档位重新套上(否则一直停在竞总比)
   try{ if(typeof hdrRatioApply==='function') hdrRatioApply(); }catch(e){}
