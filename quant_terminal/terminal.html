@@ -9305,7 +9305,7 @@ function resetTableHead(headMode){
       //   用的是和「竞总比/竞昨比」同一套 .hdr-swap 双行叠放机制(不是重画表头, 所以不闪)。
       //   左边 data-col 仍是 verdict_tx (排序默认按结论), 类型排序用 type_tx。
       +'<th class="th-flip" data-col="verdict_tx" data-col2="type_tx" onclick="qsFlipVerdict(event)" style="width:44px"'
-      +' title="点一下切换「结论 / 类型」两栏 —— 结论: 主推(红)/推荐(橙)/备选(红)/备选*(橙)/谨慎/观察/参考(紫); 类型: 首板/弱转强/一进二/二进三…(弱转强优先>首板)。悬停看逐条判定原因">'
+      +' title="点一下切换「结论 / 类型」两栏 —— 结论: 主推(红)/推荐(橙)/备选(红)/备选*(橙)/谨慎/观察/参考(紫); 类型: 首板/弱转强(彩虹=5日量比>=1.5, 金色=1.2~1.5)/一进二/二进三…(弱转强优先>首板)。悬停看逐条判定原因">'
       +'<span class="hdr-swap"><i>结论</i><i>类型</i></span></th>';
   }else if(headMode==='rebound'){
     // v2.257 (2026-11-07) 超跌反弹仍用**14 列**: 四个 mid 位 → 距百低/5日低/探底/距百高;
@@ -11026,8 +11026,14 @@ function renderTable(filter){
       //   一进二淡绿 / 二进三淡黄 / 三进四橙 / 四进五及以上红(红色是上限)
       var _tt=r.type_tx||'';
       var _lb=(r.lianban_y||0);
-      var _ttRb=(_tt==='弱转强');
-      var _ttCol=_ttRb?'var(--gold)'
+      // v2.445 (用户 m21902): 弱转强拆两档 ——
+      //   VR5 >= 1.5      → 彩虹档 (加 rb-txt on, 走渐变背景裁字)
+      //   1.2 < VR5 < 1.5 → 金色档 (不加 class, 就是 var(--gold))
+      //   两档文本都是「弱转强」, 靠 prev_vr5 区分; 简称的彩虹仍只认 >=1.5
+      var _w2v=(r.prev_vr5==null?null:Number(r.prev_vr5));
+      var _ttW2=(_tt==='弱转强');
+      var _ttRb=_ttW2&&(_w2v!=null&&_w2v>=AUC_W2S_VR);
+      var _ttCol=_ttW2?'var(--gold)'
         :(_lb>=4)?'var(--red)'
         :(_lb===3)?'var(--orange)'
         :(_lb===2)?'var(--lyellow)'
