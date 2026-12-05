@@ -20,6 +20,120 @@
 ---
 
 ---
+# v2.449 — 2026-12-05 「竞价选股」模式正式开放 + 「行业突破」改名「板块突破」
+
+## 改了什么
+
+新增**第 10 个扫描模式「竞价选股」**（`mode='auction2'`），与「竞价打板」完全并行、互不干扰。
+「行业突破」按钮改名「板块突破」（v2.448 已把概念突破并进去，名字统一）。
+
+### ① 新建 `quant_terminal/auction2_scan.py`（35,728 B）
+
+**不复用打板的判定，只复用它的取数** —— `from auction_scan import _A` 借 85 个顶层符号
+（行情快照 / K 线读取 / 涨停价 / 一字板参考 / 字段格式化），判定与常量全部自己一套：
+
+| 项 | 竞价打板 | 竞价选股 |
+|---|---|---|
+| 流通市值 | < 160 亿 | **160 ~ 400 亿** |
+| 现价上限 | ≤ 50 元 | **≤ 100 元** |
+| 昨日成交额 | ≥ 5000 万 | **≥ 1 亿** |
+| 昨日竞价额 | ≥ 3000 万（`AY_STRONG`） | **> 1000 万** |
+| 20 日涨停 | 必须有 | 必须有（不变） |
+| 昨日阳线 | 硬条件 | **照搬打板不动**（用户 m22569 明确） |
+| 其余 12 条 classify / 5 道 hard_gate | — | 逐条同打板 |
+
+- `classify2()` 十三条（打板 12 条 + 新增 ⑬「昨竞价额 >1000 万」）
+- `hard_gate2()` 五道（昨竞价额那道取严格 `>`，==1000 万 拦掉）
+- `judge_verdicts2()` 与打板逐字同构，只换 `AY_STRONG=1e7`，**涨停判据一字未改**
+- `scan2()` 粗筛改 `160.0 <= cap_yday <= 400.0`；**新增「昨竞价额」段对全部候选提前取昨日 09:30 bar**
+  （打板是 `screen()` 之后才填 `auct_amt_yday`）
+- `to_scan_rows2()` 直接复用 `_A.to_scan_rows(res)`，只改 `mode` / `mode_detail` / `rule_v='v449'`
+- 独立日志 `auction2_YYYYMMDD.log`；一字板参考走独立 `scan_refs()`，**绝不进 results**
+
+### ② `quant_terminal/server.py`（585,667 → 593,334 B，9+3 处补丁）
+
+全部包在 `# >>> AUCTION2 BEGIN (v2.449)` / `# <<< AUCTION2 END` 标记里，日后可按标记精确摘除：
+
+1. `auction2_off.flag` 压舱 + `SCAN_MODES += ('auction2',)`（存在 flag 文件则不启用）
+2. `_cache_scan_slot()` 加 `auction2_info` / `auction2_refs` 两个落盘键
+3. `_rejudge_old_auction_rows()` 改 `mode not in ('auction','auction2')`，按 mode 选模块
+4. 预加载 `engine=None`（本模式直打腾讯快照 + 本地 CSV，不需要 engine）
+5. `on_progress` 阶段文本
+6. **扫描分支** `elif mode == 'auction2':` → `scan2` → `to_scan_rows2` → `_m4_bulk`
+   → `SCAN_STATE['auction2_info']`（含 5 个口径键 `cap_min/cap_max/price_max/yday_amt_min/auct_amt_yday_min`）
+   → `SCAN_STATE['auction2_refs']`
+7. `/api/scan/result` 加 `elif mode == 'auction2':`
+8. `/api/scan/cache` 的 `slot` **白名单**加两键（该字典是白名单，不列出就不下发）
+9. `_patch_scan_slot()` 的 `_buckets` 加 `slot.get('auction2_refs')`
+   —— 修「参考票实时价刷不进缓存」（v2.395 那个 bug 的 auction2 对应面）
+10. `_summarize_result()` 加 auction2 分支 —— **这个漏了会整个 `/api/scan/result` 返 HTTP 500 空 body**
+11. `/api/scan/result` 第二段 if/elif 链末尾加 `elif mode == 'auction2': pass` —— 否则 `module_stats` 被覆盖
+
+### ③ `quant_terminal/terminal.html`（1,686,798 → 1,689,822 B，41+2 处补丁）
+
+- 新增 `function isAucMode(m){ return m==='auction'||m==='auction2'; }`，把原来 36 处写死的 `mode==='auction'`
+  判定统一换成它（**不复制第二套渲染逻辑**）
+- `isScanMode()` / `btnBright()` 的 `ids` / `viewCached()` 的 key+ps+labels / `startScan()` 的 ps+labels
+  / `startScanPoll()` 的跑马灯 / `setStMode()` 的 `modes` 全部加 `'auction2'`
+- `peakMark()` 给 auction2 新标记 `'2'`（否则表头不会重建）
+- `resetTableHead()` / `pxDistRecalc()` / `pxDistCol()` / `pxDistBold()` / `renderTable()` / `sortResetIfModeChanged()`
+  / `applyBoardFilter()` / `boardFilterSync()` / `mhFilterSync()` / `mcapLoad()` / 8 个长按切档守卫
+  全部走 `isAucMode()`
+- `renderAuctionBar()` 按 `info.cap_min != null` 判模式，标题显示「竞价选股」并在浮窗追加口径行
+- 参考条文案按模式切换：打板「沪深主板+双创+北证」/ 选股「仅沪深主板(本模式候选池)」
+- **新增 `aucCapBounds()` / `aucCapCol()`**：流通市值染色按模式给区间
+  （打板「≥160 标红」/ 选股「<160 或 >400 标红」）。
+  🔴 两个模式的**边界等号归属相反**（打板 `>= 160` 淘汰、选股 `<160 或 >400` 淘汰），
+  第一版统一用 `>` 导致打板 160.0 不再标红，已修
+- 删掉 `auc2Placeholder()` 占位函数，按钮改成 `viewCached('auction2')` / `startScan('auction2')`
+- 「行业突破」→「板块突破」（`btn-bk-ind`，文字与 title）
+
+## 为什么这么改
+
+用户 m22500 定案：「昨成交额≥五千万不够了，改成≥1亿。昨竞价额只要＞1000万就放进去，
+我自己会根据"昨竞额(万)"这个表头来二次筛选。现价50元上限提高到100元。
+20日内涨停不可以被取消，没有涨停就没有资金关注度。出票量少是正常的，多了也选不过来。
+昨阳线应该不是筛选的硬标准吧，因为弱转强需要昨日是阴线。」
+
+用户 m22569 追加：「竞价打板不能动，竞价选股也照搬这个条件，只要能进选股列表就行，
+你说了昨日不管阴线还是阳线都不影响它进选股列表，能不能进列表是其他四道关卡，这就是我想要的效果」
+
+用户 m22333 硬约束：「做竞价选股全程不能导致竞价打板的代码和数据被篡改」。
+
+## 实测（2026-12-05 15:12，mode=locked / date=2026-12-04 / auct_src=day0930 / 3.9 秒）
+
+| 代码 | 简称 | 现价 | 涨幅% | 流通市值(亿) | 竞价涨幅% | 竞总比% | 昨竞额(万) | 昨额(亿) | 结论 |
+|---|---|---|---|---|---|---|---|---|---|
+| 600378 | 昊华科技 | 37.00 | 5.05 | 377.8 | 5.05 | 50.61 | 4653.6 | 3.11 | 可执行 |
+| 600641 | 先导基电 | 36.00 | 5.14 | 318.6 | 5.14 | 3.60 | 5135.9 | 30.45 | 不合格 |
+| 000158 | 常山北明 | 23.32 | 4.29 | 355.7 | 4.29 | 5.71 | 146156.8 | 64.11 | 观察 |
+| 002065 | 东华软件 | 7.80 | 5.69 | 217.4 | 5.69 | 11.22 | 3583.7 | 6.11 | 可执行 |
+| 002226 | 江南化工 | 7.46 | 10.03 | 179.6 | 10.03 | 26.21 | 2384.7 | 1.09 | 不合格 |
+| 002716 | 湖南白银 | 7.42 | 1.37 | 170.0 | 1.37 | 2.72 | 1041.0 | 10.25 | 不合格 |
+
+- `主推1 · 推荐1 · 备选1 · 观察2`，`n_exec=2 / n_watch=1`，一字板参考 11 只
+- 口径硬校验违规 0 条；`mode` 全为 `auction2`、`rule_v` 全为 `v449`
+- 浏览器（深/浅主题）：按钮「竞价选股」带 `lit`、状态条「竞价选股」、表头 13 列 `data-peak='2'`、
+  8 个双档表头 opacity 成对无 `0/0`、`tableW=752.8 < wrapClient=762`（末列没被挤出）、
+  代码列第 2 档流通值 6 只全 `var(--tx2)`（区间内合格不标红）、
+  参考块收起 41px / 展开 203px 11 行
+- 刷价回写：`POST /api/scan/cache/prices` → `patched:1`，参考票价改写成功，
+  **`auct_pct` 未被污染**（v2.431 教训：判「当初那一刻」只能用不会被实时价覆盖的字段）
+
+## 打板零污染（硬约束 m22333 的证据）
+
+- `auction_scan.py` sha16 `32e416c4fd01dfc8` 开工前后**逐字节一致**
+- `data_archive/scan/` **17 个归档文件哈希全部未变**、无缺失
+- `save_scan()` 只认 `mode == 'auction'`，代码里无任何 `auction2` 字样
+- 打板缓存同时读：`total=54 refs=13 auction2_info=None auction2_refs=None` —— 两个模式完全隔离
+- 打板 54 只流通市值染色与改前规则（`mc>=160?red:(cap_near?gold:tx2)`）**差异数 = 0**
+- 打板 `data-peak='a'`、13 列、`tableW=754.3 < 762`、只有 `btn-scan-auction` 带 `lit`
+
+## 怎么关掉
+
+在 `quant_terminal/` 下建一个空文件 `auction2_off.flag`，重启服务 ⇒ `SCAN_MODES` 不含 `auction2`，
+前端按钮还在但扫描会回落到默认模式。删掉文件重启即恢复。
+
 # v2.448 — 2026-12-05
 
 ## 改了什么

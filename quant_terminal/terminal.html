@@ -2355,10 +2355,10 @@ th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offse
         <!-- ⚠️ 只做按钮占位, **模式代码一行未写** —— 后端 /api/scan/start 不认这个 mode,
              真开放前必须先在 auction_scan 里加一套独立参数 + server.py 加独立分支,
              且绝不能复用 auction 的 SCAN_STATE / save_scan(归档一天只留一份, 会覆盖打板数据)。 -->
-        <button class="btn go dim" id="btn-scan-auction2" onclick="auc2Placeholder(event)" onmouseleave="hideTvTip()" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--gold);color:var(--gold)" title="竞价选股 · **尚未开放**(占位按钮, 模式代码未写) · 规划口径: 流通市值 160~400 亿, 其余条件同「竞价打板」">竞价选股</button>
+        <button class="btn go dim" id="btn-scan-auction2" onclick="viewCached('auction2')" ondblclick="startScan('auction2')" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--gold);color:var(--gold)" title="竞价选股 · 流通市值 160~400 亿 · 昨成交额 &gt;=1 亿 · 昨竞价额 &gt;1000 万(自己按「昨竞额(万)」二次筛) · 现价 &lt;=100 元 · 保留 20 日涨停 · 其余条件同「竞价打板」(昨阳线照搬不动) · 单击=看上次结果 / **双击=现在开始选股**(须在 09:25~09:29 之间跑) · 本模式**不写入每日归档**(打板数据一个字节不动)">竞价选股</button>
         <!-- <<< AUC2 END -->
         <!-- v2.448 (2026-12-05 用户 m22333): 「概念突破」按钮已合并进这一颗 —— 窗口内点「行业 / 概念」切换 -->
-        <button class="btn go dim" onclick="bkOpenWin('industry')" ondblclick="bkOpenWin('industry',true)" id="btn-bk-ind" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--up);color:var(--up)" title="板块突破 · 等权合成指数做左峰突破判定 · 单击=开窗读上次落盘(秒回) / 再次单击=关闭 / 双击=启动刷新重扫 · **窗口内可切换「行业 / 概念」**">行业突破</button>
+        <button class="btn go dim" onclick="bkOpenWin('industry')" ondblclick="bkOpenWin('industry',true)" id="btn-bk-ind" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--up);color:var(--up)" title="板块突破 · 行业板块与概念板块的左峰突破判定, 等权合成指数 · 单击=开窗读上次落盘(秒回) / 再次单击=关闭 / 双击=启动刷新重扫 · **窗口内点「行业 / 概念」切换**">板块突破</button>
       </div>
     </div>
     <div style="padding:2px 6px;flex-shrink:0;border-top:1px solid var(--bd);margin-top:2px">
@@ -4178,7 +4178,7 @@ async function mcapLoad(){
   //   (冷启动要读 5000+ CSV), 那时这一列全是 '--' 且不会自愈。这里补一次重画。
   else if((window._scanMode||'')==='glue'){try{renderTable()}catch(e){}}
   // >>> AUCTION BEGIN: 竞价打板的价格是 9:25 定格值, 不能跟着实时价刷新 (刷了就不是竞价口径了)
-  else if((window._scanMode||'')==='auction'){/* 有意不刷 */}
+  else if(isAucMode(window._scanMode||'')){/* 有意不刷 */}   // v2.449: 竞价选股同样是 9:25 定格价
   // <<< AUCTION END
 }
 function mcapRedrawMa(){
@@ -4201,6 +4201,28 @@ function aucCapTxt(v){
   if(v==null||isNaN(v))return '--';
   return String(Math.round(Number(v)));
 }
+/* >>> AUCTION2 BEGIN (v2.449) 流通市值的**合格区间**按模式取:
+   · 竞价打板: 上限 160 亿, 后端 auction_scan.py:988 是 `mkt_cap >= MKT_CAP_MAX` 淘汰
+     ⇒ **160.0 也算不合格**(标红), 边界含等号
+   · 竞价选股: 区间 160~400 亿, 后端 auction2_scan.py:194 是 `< MIN 或 > MAX` 淘汰
+     ⇒ **160.0 与 400.0 都合格**, 边界不含等号
+   ⚠ 两个模式的边界等号归属**相反**, 所以 loBad/hiBad 必须分开给, 不能统一成 `>` 或 `>=`。
+   打板那一侧的判定与改前逐位一致(159.9 合格 / 160.0 标红)。 */
+function aucCapBounds(){
+  var m=(window._scanMode||'');
+  return (m==='auction2') ? {lo:160, loBad:false, hi:400, hiBad:false}
+                          : {lo:null, loBad:false, hi:160, hiBad:true};
+}
+function aucCapCol(mc, capNear){
+  if(mc==null) return 'var(--tx3)';
+  var b=aucCapBounds();
+  var badLo=(b.lo!=null) && (b.loBad ? (mc<=b.lo) : (mc<b.lo));
+  var badHi=(b.hi!=null) && (b.hiBad ? (mc>=b.hi) : (mc>b.hi));
+  if(badLo||badHi) return 'var(--red)';
+  if(capNear) return 'var(--gold)';
+  return 'var(--tx2)';
+}
+// <<< AUCTION2 END
 function mcapTipOf(el){                   // 悬停股票简称 → 两行: 总市值 / 流通市值
   var code=el.getAttribute('data-bs-mcap');
   if(!code)return el.getAttribute('data-bs-tip')||'';
@@ -4565,7 +4587,13 @@ var POOL_BLUE='var(--pool-blue)';
    治法: 前端自己记一份「上次浏览的模式」, boot 时优先按它恢复 —— 与后端谁更新无关。
    注意与 _poolSrc 的分工: 股池来源(v2.31)早已这样持久化, 模式一直漏了同一件事。 */
 var SM_KEY='qt_scan_mode';
-function isScanMode(m){ return ['100','55','20','ai','smart','dragon','glue','auction','rebound','wave'].indexOf(m)>=0; }
+function isScanMode(m){ return ['100','55','20','ai','smart','dragon','glue','auction','auction2','rebound','wave'].indexOf(m)>=0; }
+/* >>> AUCTION2 BEGIN (v2.449) 竞价选股与竞价打板**共用同一套 13 列表头/行渲染/参考块/长按切档**,
+   只有四处要按模式分支(结论条标题 / peakMark / 参考条文案 / 候选池说明)。
+   ★ 不要复制第二套渲染逻辑 —— 两份会漂移。全项目 36 处 'auction' 判定统一走这个函数。 */
+function isAucMode(m){ return m==='auction'||m==='auction2'; }
+window.isAucMode = isAucMode;
+// <<< AUCTION2 END
 function saveScanMode(m){
   if(!isScanMode(m))return;
   try{localStorage.setItem(SM_KEY,m)}catch(e){}   // 隐私模式下会抛, 静默降级
@@ -4663,17 +4691,6 @@ function bkSwitch(kind){
   bkTabApply();
   bkSetMsg('读取上次落盘结果...','');
   bkLoad();
-}
-// >>> v2.448: 「竞价选股」占位按钮 —— **模式代码一行未写**, 点击只给个说明浮窗。
-//   浮窗复用现成的 #tv-tip (showTip), 不新造 CSS; onmouseleave 调 hideTvTip 关掉。
-function auc2Placeholder(ev){
-  if(typeof showTip!=='function')return false;
-  showTip(ev, '<b style="color:var(--gold)">竞价选股 · 尚未开放</b><br>'
-    +'当前只是占位按钮, 模式代码一行未写。<br>'
-    +'规划口径: 流通市值 <b>160~400 亿</b>, 其余条件同「竞价打板」。<br>'
-    +'勘察结论: 昨成交额 5000 万 / 竞总比 2% / 量比 5 三道门槛<b>不用改</b>;<br>'
-    +'但「昨竞价额 3000 万」与「现价 50 元上限」<b>必须改</b>(大市值票天然过不了)。');
-  return false;
 }
 function bkCloseWin(){if(bkCloseT){clearTimeout(bkCloseT);bkCloseT=null;}bkSt.open=false;bkSt.loading=false;bkSt.lastT=0;bkSt.lastK='';btnBright();var w=$('bk-win');winShrink(w,function(){w.style.display='none'});} // v2.57.2: lastT/lastK复位 → ✕/toggle关窗后300ms内快速重开不被双击守卫吞掉 | v2.81: 收回触发按钮
 function bkSetMsg(t,c){var m=$('bk-msg');if(!m)return;m.textContent=t;if(c==='err')m.style.color='var(--red)';else if(c==='busy')m.style.color='var(--cyan)';else if(c==='ok')m.style.color='var(--green)';else m.style.color='var(--tx3)';}
@@ -4781,7 +4798,7 @@ function btnBright(){
   var m=_listMode||'';
   var ids={'100':'btn-scan-100','55':'btn-scan-55','20':'btn-scan-20',
            'ai':'btn-scan-ai','smart':'btn-scan-smart','dragon':'btn-scan-dragon',
-           'glue':'btn-scan-glue','auction':'btn-scan-auction',
+           'glue':'btn-scan-glue','auction':'btn-scan-auction','auction2':'btn-scan-auction2',
            'rebound':'btn-scan-rebound',
            'wave':'btn-scan-wave'};   // v2.258: 波段低吸
   for(var k in ids){var b=$(ids[k]);if(b)b.classList.toggle('lit',k===m);}
@@ -4798,11 +4815,11 @@ async function viewCached(mode){
   // v2.107 (2026-09-23): 缓存键加**第三维档位** —— 每个 (池 × 模式 × 档位) 各有一份落盘结果。
   //   切档位 = "换一份结果来看", 走这里读槽, **绝不触发扫描** (v2.107 前 onLinesChange 会 startScan)。
   var ln=curLines();
-  var key=((mode==='ai'||mode==='smart'||mode==='dragon'||mode==='glue'||mode==='auction'||mode==='rebound'||mode==='wave')?'auto':curPoolSource())+'_'+mode+'_'+ln;
+  var key=((mode==='ai'||mode==='smart'||mode==='dragon'||mode==='glue'||mode==='auction'||mode==='auction2'||mode==='rebound'||mode==='wave')?'auto':curPoolSource())+'_'+mode+'_'+ln;
   if(window._cacheLast===key&&Date.now()-window._cacheLastT<300)return;  // 双击的第二击跳过
   window._cacheLast=key;window._cacheLastT=Date.now();
-  var labels={'100':'趋势主升','55':'趋势延续','20':'趋势反转','ai':'涨停突破','smart':'涨停回调','dragon':'龙头战法','glue':'均线粘合','auction':'竞价打板','rebound':'超跌反弹','wave':'波段低吸'};
-  var ps=(mode==='ai'||mode==='smart'||mode==='dragon'||mode==='glue'||mode==='auction'||mode==='rebound'||mode==='wave')?'auto':curPoolSource();
+  var labels={'100':'趋势主升','55':'趋势延续','20':'趋势反转','ai':'涨停突破','smart':'涨停回调','dragon':'龙头战法','glue':'均线粘合','auction':'竞价打板','auction2':'竞价选股','rebound':'超跌反弹','wave':'波段低吸'};
+  var ps=(mode==='ai'||mode==='smart'||mode==='dragon'||mode==='glue'||mode==='auction'||mode==='auction2'||mode==='rebound'||mode==='wave')?'auto':curPoolSource();
   window._scanMode=mode;
   saveScanMode(mode);  // v2.140: 记住"上次浏览的模式" (与"上次扫描"无关)
   setStMode(mode);  // v2.54b: 单击读落盘也联动左上角"当前模式"
@@ -4864,8 +4881,9 @@ async function viewCached(mode){
   var b=$('tier-badge');
   if(b&&slot.lines)b.textContent=slot.lines+'线档';
   // >>> AUCTION BEGIN (v2.249) 读落盘路径也要结论条
-  if(mode==='auction')renderAuctionBar(slot.auction_info);
-  aurSetRefs(slot.auction_refs);   // v2.376: 读落盘路径也带参考名单
+  var _isA2v=(mode==='auction2');   // v2.449: 两个模式读各自的结论条/参考名单键
+  if(mode==='auction'||_isA2v)renderAuctionBar(_isA2v?slot.auction2_info:slot.auction_info);
+  aurSetRefs(_isA2v?slot.auction2_refs:slot.auction_refs);   // v2.376: 读落盘路径也带参考名单
   // <<< AUCTION END
   // >>> REBOUND BEGIN (v2.257) 读落盘路径也要结论条
   if(mode==='rebound')renderReboundBar(slot.rebound_info);
@@ -4888,7 +4906,7 @@ async function startScan(mode){
   // v2.15 (2026-08-27): 模式改名 — 100=趋势主升 55=趋势延续 20=趋势反转
   // v2.66/67 (2026-09-11): ai=涨停突破 dragon=龙头战法 smart=涨停回调 (原资金跟随/趋势跟踪改造)
   // v2.66 (2026-09-11): ai 由「资金跟随(五灯)」彻底改造为「涨停突破」
-  var labels={'100':'趋势主升','55':'趋势延续','20':'趋势反转','ai':'涨停突破','smart':'涨停回调','dragon':'龙头战法','glue':'均线粘合','auction':'竞价打板','rebound':'超跌反弹','wave':'波段低吸'};
+  var labels={'100':'趋势主升','55':'趋势延续','20':'趋势反转','ai':'涨停突破','smart':'涨停回调','dragon':'龙头战法','glue':'均线粘合','auction':'竞价打板','auction2':'竞价选股','rebound':'超跌反弹','wave':'波段低吸'};
   window._scanMode = mode;
   saveScanMode(mode);  // v2.140: 记住"上次浏览的模式" (与"上次扫描"无关)
   // v2.16 龙头战法: 切换专用表头 (评分|代码|简称|涨幅|现价|妖性|封板/回撤|缩量/止损|行业|信号|操作)
@@ -4898,7 +4916,7 @@ async function startScan(mode){
   $('prog-bar').style.width='0%';
   window._isWatch=false;  // 切回扫描模式
   // v2.31: 股池来源 — v2.177 起全部恒用启动选股池 (导出股池已下线)
-  var ps=(mode==='ai'||mode==='smart'||mode==='dragon'||mode==='glue'||mode==='auction'||mode==='rebound')?'auto':curPoolSource();
+  var ps=(mode==='ai'||mode==='smart'||mode==='dragon'||mode==='glue'||mode==='auction'||mode==='auction2'||mode==='rebound')?'auto':curPoolSource();
   var r=await api('/api/scan/start?mode='+mode+'&lines='+curLines()+'&pool='+ps);
   // v2.23: 服务端永远接受并替换旧扫描 (旧线程自我退出), 提示"已取消旧扫描"
   if(r.msg)term(r.msg,r.started?'ok':'err');
@@ -4929,6 +4947,7 @@ function startScanPoll(){
       //   判据必须用 SCAN_STATE(经 /api/status 的 scan.mode/scan.running),
       //   不能用 auto_task 的 slots[].running —— 那个任务起完线程就结束了。
       rbSet('btn-scan-auction','scan',!!(st.scan&&st.scan.running&&st.scan.mode==='auction'));
+      rbSet('btn-scan-auction2','scan',!!(st.scan&&st.scan.running&&st.scan.mode==='auction2'));   // v2.449
       // v2.4: 轮询期间实时显示进度 (SSE断开时也能看到进度条在动, 不会误以为卡死)
       if(st.scan&&st.scan.running&&st.scan.total>0){
         var bar=$('prog-bar'),msg=$('scan-msg');
@@ -5145,9 +5164,10 @@ async function loadResults(){
     dispCount=PAGE_N; _pgHold=false;   // v2.268: 新扫描结果 = 回到第一页
     applyTierFilter();
     updateStats(r);
-  aurSetRefs(r.auction_refs);   // v2.376: 一字板参考名单 (与 results 完全独立的字段)
+  var _isA2r=(bm==='auction2');   // v2.449: 竞价选股读自己的键
+  aurSetRefs(_isA2r?r.auction2_refs:r.auction_refs);   // v2.376: 一字板参考名单 (与 results 完全独立的字段)
     // >>> AUCTION BEGIN (v2.249) 竞价打板结论条
-    renderAuctionBar(r.auction_info);
+    renderAuctionBar(_isA2r?r.auction2_info:r.auction_info);
     // <<< AUCTION END
     // >>> REBOUND BEGIN (v2.257) 超跌反弹结论条
     renderReboundBar(r.rebound_info);
@@ -5180,10 +5200,10 @@ function setStPool(v){
 function setStMode(mode){
   // v2.54b: 模式名联动 (扫描完成/单击读落盘/boot恢复 三处都走它 → 自然复位下钻标题)
   // v2.53后单击=读落盘不扫描, updateStats不再触发 → st-mode不联动 (本修复)
-  var modes={'100':'趋势主升','55':'趋势延续','20':'趋势反转','ai':'涨停突破','smart':'涨停回调','dragon':'龙头战法','glue':'均线粘合','auction':'竞价打板','rebound':'超跌反弹','wave':'波段低吸'};
+  var modes={'100':'趋势主升','55':'趋势延续','20':'趋势反转','ai':'涨停突破','smart':'涨停回调','dragon':'龙头战法','glue':'均线粘合','auction':'竞价打板','auction2':'竞价选股','rebound':'超跌反弹','wave':'波段低吸'};
   setStPool(modes[mode]||'--');
   // >>> AUCTION BEGIN (v2.249) 切到别的模式时隐藏结论条
-  if(mode!=='auction'&&typeof renderAuctionBar==='function')renderAuctionBar(null);
+  if(!isAucMode(mode)&&typeof renderAuctionBar==='function')renderAuctionBar(null);   // v2.449: 两种竞价模式都保留条
   // <<< AUCTION END
   // >>> REBOUND BEGIN (v2.257) 切到别的模式时隐藏结论条
   if(mode!=='rebound'&&typeof renderReboundBar==='function')renderReboundBar(null);
@@ -5241,7 +5261,11 @@ function renderAuctionBar(info){
   //   locked 时量比/占比是**真实竞价值**(已锁定), 所以不需要警告色, 只在浮窗里说明来源。
   var _lk=(info.mode==='locked');
   // v2.298 (用户 m14802): 标题只留模式名 —— 日期/锁定状态都收进悬浮 title
-  el.innerHTML='<b style="color:'+(info.mode==='live'?'var(--up)':(_lk?'var(--up)':'var(--gold)'))+'">竞价打板</b>';
+  /* v2.449: 竞价选股的 info 带 cap_min/cap_max/price_max/yday_amt_min/auct_amt_yday_min
+     五个口径键(打板没有) ⇒ 用它区分两种模式, 标题与浮窗各说各的。 */
+  var _isA2=(info.cap_min!=null);
+  var _nm=_isA2?'竞价选股':'竞价打板';
+  el.innerHTML='<b style="color:'+(info.mode==='live'?'var(--up)':(_lk?'var(--up)':'var(--gold)'))+'">'+_nm+'</b>';
   var tips=[];
   tips.push(info.mode==='live'?'● 实盘竞价(9:25~9:30 快照)':(_lk?'🔒 竞价已锁定(读 09:30 竞价 bar, 与实盘同口径)':'⚠ 非竞价口径(取不到 09:30 bar)'));
   if(info.date)tips.push('决策日 '+(info.date||'--'));
@@ -5251,6 +5275,13 @@ function renderAuctionBar(info){
   tips.push('执行'+(info.n_exec==null?'--':info.n_exec)+' / 观察'+(info.n_watch==null?'--':info.n_watch));
   if(info.auct_src)tips.push('竞价数据来源 '+(info.auct_src==='day0930'?'day/query 09:30 bar(定格值)':'9:25 实时快照'));
   if(info.elapsed!=null)tips.push('耗时 '+fmt(info.elapsed,1)+'s');
+  if(_isA2){
+    tips.push('本模式口径: 流通市值 '+(info.cap_min==null?'--':info.cap_min)+'~'+(info.cap_max==null?'--':info.cap_max)+' 亿'
+      +' · 现价 ≤'+(info.price_max==null?'--':info.price_max)+' 元'
+      +' · 昨成交额 ≥'+(info.yday_amt_min==null?'--':(info.yday_amt_min/1e8))+' 亿'
+      +' · 昨竞价额 >'+(info.auct_amt_yday_min==null?'--':(info.auct_amt_yday_min/1e4))+' 万');
+    tips.push('本模式不写入每日归档(打板数据一个字节不动)');
+  }
   if(info.note)tips.push('', info.note);
   if(info.log_path)tips.push('日志: '+info.log_path);
   el.title=tips.join('\n');
@@ -8834,7 +8865,7 @@ function aucSumHtml(r){
   var arCol=(ar==null)?'var(--tx3)':((ar<2)?'var(--tx3)':((ar>=50)?'var(--gold);font-weight:700':'var(--green)'));
   var sr=(r.seal_rate==null?null:Number(r.seal_rate));
   var srCol=(sr==null)?'var(--tx3)':((sr>=50)?'var(--green);font-weight:700':((sr>=30)?'var(--gold)':'var(--red)'));
-  var mcCol=(capFree==null)?'var(--tx3)':((Number(capFree)>=160)?'var(--red)':((r.cap_near)?'var(--gold)':'var(--tx2)'));
+  var mcCol=aucCapCol(capFree==null?null:Number(capFree), r.cap_near);   // v2.449: 区间按模式
   var pa=(r.prev_amt_yi==null?null:Number(r.prev_amt_yi));
   var paCol=(pa==null)?'var(--tx3)':((pa<1)?'var(--red)':'var(--tx2)');
   function row(lab,val,col){ return '<div class="r"><span class="l">'+lab+'</span><span style="color:'+(col||'var(--tx1)')+'">'+val+'</span></div>'; }
@@ -8902,7 +8933,7 @@ window._aurCollapsed = true;           // 收起状态 (收起后染色照旧)
 //   并且 aurSetRefs() 每次都把它重置回 true, 保证"新扫描载入 -> 回到全收"。
 window._aurMore = false;               // 超过 10 只时是否全部展开
 
-function aurOn(){ return (window._scanMode||'')==='auction'; }
+function aurOn(){ return isAucMode(window._scanMode||''); }   // v2.449: 竞价选股也有参考块
 
 function aurSetRefs(list){
   window._aurRefs = (list&&list.length)?list:[];
@@ -9034,7 +9065,8 @@ function aurRefHtml(){
   var h='';
   h+='<div class="aur-bar top">'
     + '<span class="aur-tag">📌 一字板参考 '+n+' 只</span>'
-    + '<span class="aur-note">开盘即涨停(非ST) · 不参与选股 / 不进归档 · 沪深主板+双创+北证</span>'
+    + '<span class="aur-note">开盘即涨停(非ST) · 不参与选股 / 不进归档 · '
+    + ((window._scanMode||'')==='auction2'?'仅沪深主板(本模式候选池)':'沪深主板+双创+北证')+'</span>'
     + '<span class="aur-note">行业 '+nSec+' 个 · 概念 '+nCon+' 个带一字板 → 下方紫色呼吸</span>'
     + '</div>';
   if(!collapsed){
@@ -9305,7 +9337,7 @@ function setDragonHead(){
   $('tbl-head').innerHTML='<th style="width:36px">评分</th><th style="width:52px">代码</th><th style="width:60px">简称</th><th data-col="change_pct" style="width:48px">涨幅</th><th data-col="price" style="width:50px">现价</th><th style="width:86px">板数</th><th style="width:112px">时/炸/额/比/因</th><th style="width:88px">换手率</th><th style="width:48px">行业</th><th style="width:96px">梯队</th>';
 }
 // v2.138 (2026-10-13): 表头幂等标记集中一处 —— resetTableHead 写入 / renderTable 比对, 两边必须同源
-function peakMark(m){return m==='ai'?'1':(m==='smart'?'s':(m==='glue'?'g':(m==='auction'?'a':(m==='rebound'?'r':(m==='wave'?'w':'0')))));}
+function peakMark(m){return m==='ai'?'1':(m==='smart'?'s':(m==='glue'?'g':(m==='auction'?'a':(m==='auction2'?'2':(m==='rebound'?'r':(m==='wave'?'w':'0'))))));}  // v2.449: auction2 用 '2'
 function resetTableHead(headMode){
   // v2.36 (2026-09-03): 量价同步率列 — 距峰后/行业前, 纯展示可排序
   // v2.66 (2026-09-11) 涨停突破: 第1列「评分」→「峰期」(其余12列表头沿用趋势主升), 兼排序键
@@ -9322,8 +9354,9 @@ function resetTableHead(headMode){
     //   该位置改展「量比」; 本模式默认排序也改成量比升序 (原来默认粘合度升序)。
     //   后端 engine.py 的 out.sort(glue) / server.py 白名单一行未动 —— 隐藏的列仍可点开排序。
     firstTh='<th data-col="sync_pct" onclick="sortTable(\'sync_pct\')" style="width:44px" title="放量倍数 = 今日成交量 ÷ 前5日均量 — 本模式默认按它从小到大排(量比小的在前); 回测(39个月期末样本,持有20个交易日): 原始中位 +0.39%, 叠加放量≥1.2倍后 +1.40%; 可用表头上方「涨停=」勾选框按前 20 日(不含今天)涨停次数过滤">量比</th>';
-  }else if(headMode==='auction'){
+  }else if(isAucMode(headMode)){
     // v2.249 (2026-11-06) 竞价打板 14 列 — 第1列=竞价涨幅(也是主排键), 默认按它降序
+    // v2.449: 竞价选股与打板共用这 13 列 (只换 peakMark 标记)
     /* v2.432 (用户 m18705): 长按 1 秒 <-> 「实体涨幅」; 单击仍旧排序 */
     firstTh='<th class="th-flip" data-col="auct_pct" data-col2="body_pct"'
       +' onclick="return aucEtClick(event)" onmousedown="aucEtDown(event)"'
@@ -9357,7 +9390,7 @@ function resetTableHead(headMode){
     //   直接显示两条短线间距的百分比, 例 1.10%/1.50% = MA5比MA10高1.10% / MA10比MA21高1.50%。
     //   档位(行业/概念)挪进行悬停提示里, 不再占一列。
     recTh='<th data-col="g510" onclick="sortTable(\'g510\')" style="width:84px" title="MA5-MA10% / MA10-MA21% —— 例 1.10%/1.50% 表示 MA5 比 MA10 高 1.10%、MA10 比 MA21 高 1.50%; 两个数都受入选上限 4% / 4% 约束, 越小越粘。行业/概念档位改到悬停里看">MA5·MA10·MA21</th>';
-  }else if(headMode==='auction'){
+  }else if(isAucMode(headMode)){
     // v2.274（用户 m09088）：三处列改动 ——
     //   ①「流通市值」→「封板率」= 最近 500 根 K 线 涨停封板数 ÷ 最高涨幅>9.5% 的根数。
     //     🔴 分母按**最高价**算（盘中摸过就算）—— 用户原话「最高涨幅不是收盘涨幅」。
@@ -9389,7 +9422,7 @@ function resetTableHead(headMode){
     recTh='<th data-col="cons_rec" onclick="sortTable(\'cons_rec\')" style="width:52px"></th>';
   }
   // v2.423 (用户 m15524): 竞价打板把「现价」列换成「昨竞额(万)」—— 其余模式仍是现价; v2.440 起长按可切「今竞额(万)」
-  var priceTh = (headMode==='auction')
+  var priceTh = isAucMode(headMode)
     ? '<th class="th-flip" data-col="auct_amt_yday" data-col2="auct_amt" onclick="return _lpAmtClick(event)" onmousedown="_lpAmtDown(event)" onmouseup="_lpAmtUp()" onmouseleave="_lpAmtUp()" style="width:54px" title="昨竞额(万) / 今竞额(万) = 9:25 集合竞价那一笔的成交额 (万元) — 只算开盘那一下, 不是昨日全天成交额(全天那个在「昨总额(亿)」档)。回测 12 天 274 只: &lt;100万 24.2% 胜率 / 100~400万 36.9% / 400~1500万 42.3% / 1500~3000万 43.8% / &gt;=3000万 61.9%。与量比几乎不相关(0.05)。单击 = 按当前档排序(高→低/低→高); **长按 1 秒** = 切换「昨竞额 ⇄ 今竞额」"><span class="hdr-swap"><i>昨竞额(万)</i><i>今竞额(万)</i></span></th>'
     : '<th data-col="price" onclick="sortTable(\'price\')" style="width:52px">现价</th>';
   $('tbl-head').innerHTML=firstTh+'<th class="th-flip" data-col="code" data-col2="mcap_f" onclick="return _lpCdClick(event)" onmousedown="_lpCdDown(event)" onmouseup="_lpCdUp()" onmouseleave="_lpCdUp()" style="width:50px" title="代码 / 流通值 — 单击 = 按当前档排序; **长按 1 秒** = 切换「代码 ⇄ 流通值」。流通值的单位是亿元, 已四舍五入到整数、不显示单位 (只看盘子大小)"><span class="hdr-swap"><i>代码</i><i>流通值</i></span></th><th data-col="name" onclick="sortTable(\'name\')" style="width:56px">简称</th><th data-col="change_pct" onclick="sortTable(\'change_pct\')" style="width:48px">涨幅</th>'+priceTh+midTh+'<th class="th-flip" data-col="sector" data-col2="sector_par" onclick="return _lpSecClick(event)" oncontextmenu="return _lpSecCtx(event)" onmousedown="_lpSecDown(event)" onmouseup="_lpSecUp()" onmouseleave="_lpSecUp()" style="width:52px" title="行业(细) / 行业(上) —— 细 = 该股所属的细分行业 (与「行业趋势」面板同口径, 悬停看上级与占比); 上 = 它的上级二级行业 (90 类), 用上级行业趋势评级染色。**右键单击** = 按当前档排序; **左键长按 1 秒** = 切换「行业(细) &#8646; 行业(上)」；左键单击不排序(避免与切档冲突)"><span class="hdr-swap"><i>行业(细)</i><i>行业(上)</i></span></th><th data-col="zt_cnt" onclick="sortTable(\'zt_cnt\')" style="width:44px" title="该股所属行业的当日涨停家数 — 悬停看涨停梯队">梯队</th><th data-col="concept" onclick="return aucConClick(event)" style="width:80px" title="单击 = 筛选概念：只保留「趋势中性及以上（强多头/偏多/中性）」或「有别的票一字板（紫色呼吸）」的概念；再点一次恢复全部。筛选中时表头显示「· 筛」。悬停浮窗始终显示全部概念">概念</th>'+recTh;
@@ -9403,7 +9436,7 @@ function resetTableHead(headMode){
      数值 = canvas measureText(表头 700 10px / 数据 400 11px) 实测最宽字形 + 左右各 5px
             + 2px 余量, 再用 #tbl-wrap 的 762px 客户端宽逐列试算到 tableW=752 不溢出。 */
   try{
-    if(headMode==='auction'){
+    if(isAucMode(headMode)){
       var _AW={auct_pct:55,code:49,name:54,change_pct:43,auct_amt_yday:62,auct_ratio:49,
                vol_ratio:36,seal_rate:62,sector:88,zt_cnt:36,concept:132,turnover:43,verdict_tx:43};
       var _ths=$('tbl-head').querySelectorAll('th'),_ti,_tc;
@@ -9598,7 +9631,7 @@ function pxDistRecalc(r, price, vol){
   //     ★ 与后端 auction_scan.turnover_pct() 是同一条式子, 两边结果必须逐位一致
   //   10:00 前显示昨日全天换手(9:25 竞价选股用), 10:00 后显示当日实时(看有没有出货)
   //   封板率(seal_rate)不随价变 —— 它是最近 500 根K线的历史比例, 盘中不动, 故意不重算。
-  if(m==='auction'){
+  if(isAucMode(m)){
     var _fs=+(r.free_shares||0);
     if(_fs>0 && vol!=null && +vol>0){
       var _tt=(+vol)/_fs;                        // 当日实时换手 %
@@ -9635,7 +9668,7 @@ function pxDistCol(field, v, m){
   // v2.274: 竞价打板「换手」「封板率」配色 (与 renderTable 里 tvCol / srCol 逐条对齐)
   //   换手: ≥10% 红(换手过热, 打板容易接盘) / 5~10% 金(活跃有承接) / 1~5% 绿(适中) / <1% 灰(太冷)
   //   封板率: ≥50% 绿加粗 / 30~50% 金 / <30% 红
-  if(m==='auction'){
+  if(isAucMode(m)){
     if(field==='turnover') return (d>=10)?'var(--red)':((d>=5)?'var(--gold)':((d>=1)?'var(--green)':'var(--tx3)'));
     if(field==='seal_rate') return (d>=50)?'var(--green)':((d>=30)?'var(--gold)':'var(--red)');
   }
@@ -9654,7 +9687,7 @@ function pxDistCol(field, v, m){
 function pxDistBold(field, v, m){
   var d=+v;
   // v2.274: 竞价打板「封板率」≥50% 加粗(与 srCol 的 font-weight:700 对齐)
-  if(m==='auction'){ if(field==='seal_rate') return d>=50; }
+  if(isAucMode(m)){ if(field==='seal_rate') return d>=50; }
   // v2.272: 超跌反弹「反弹」/ 波段低吸「离线」贴门槛时加粗, 与新增染色配套
   if(m==='rebound'&&field==='rebound') return d<=8;
   if(m==='wave'&&field==='wave') return d<=0.5;
@@ -10842,7 +10875,7 @@ function renderTable(filter){
   if(mode==='glue')rows.forEach(function(r){r.sync_pct=(r.vol_ratio==null?null:r.vol_ratio);r.body_pct=r.p10;});
   // v2.441: 排序键必须在**排序之前**算好 —— sector_par(上级行业) 与竞价模式的 body_pct(实体涨幅)
   //   原来写在渲染循环里, 排序时还是 undefined => 点表头顺序完全不动。
-  if(mode==='auction'){
+  if(isAucMode(mode)){
     rows.forEach(function(r){
       r.sector_par=(typeof IND_PARENT!=='undefined'?(IND_PARENT[r.sector||'']||''):'');
       if(r.body_pct==null){
@@ -11061,7 +11094,7 @@ function renderTable(filter){
       var gp21Col=(gp21v<=3)?'var(--green);font-weight:700':((gp21v<=4.5)?'var(--gold)':'var(--tx2)');
       h+='<tr id="row-'+i+'" data-code="'+r.code+'" onclick="selectStock(\''+r.code+'\','+i+')"><td title="'+escAttr(gTip)+'" style="color:'+gvrCol+'">'+gvrTxt+'</td><td data-zt20="'+bareCode(r.code)+'" style="color:'+zt20Col(ZT20[bareCode(r.code)])+'">'+r.code+'</td><td data-bs-mcap="'+r.code+'"'+(isRainbowRow(r)?' class="rainbow"':'')+'>'+r.name+'</td><td class="'+clr(r.change_pct)+'">'+fmt(r.change_pct,1)+'%</td><td>'+fmt(r.price,2)+'</td><td style="color:var(--tx2)" title="流通市值 (亿元) — 来自本地K线最新一行的同花顺快照列; 缺失显示 --">'+fmtCap(r.mcap_f)+'</td><td data-col="dist_pct" style="color:'+gp5Col+'" title="现价距MA5 — 入选区间 1%~5% (v2.142 起, 旧文 2% 已过期)">'+fmt(gp5v,2)+'%</td><td data-col="p10" style="color:'+gp10Col+'" title="现价距MA10 — 入选区间 2%~7% (v2.142 起, 旧文 5% 已过期)">'+fmt(gp10v,2)+'%</td><td data-col="p21" style="color:'+gp21Col+'" title="现价距MA21 — 入选区间 3%~10%; 点击表头可按它排序">'+fmt(gp21v,2)+'%</td><td class="sec-cell" style="color:'+secColor(r)+'" data-tipfn="indSubTipCell" data-par="'+escAttr(r.sector||'')+'">'+(r.sector||'').substring(0,6)+'</td>'+ztTd(r.sector)+conceptTd(r)+'<td title="'+escAttr(gTip)+'" style="color:'+gGapCol+'">'+gGapTxt+'</td></tr>';
     // >>> AUCTION BEGIN (v2.249 2026-11-06) 竞价打板行: 14 列, 顺序/字段对齐 resetTableHead('auction')
-    }else if(mode==='auction'){
+    }else if(isAucMode(mode)){
       // v2.425 (2026-12-01 用户 m16328) 新结论五规则的染色:
       //   主推=红 / 推荐=橙 / 备选=红 / 备选*=橙 / 谨慎=黄 / 观察=灰 / 参考=紫
       //   ★ 谨慎在三个组里颜色不同(A组红/B组黄/C组灰), 后端已经在 judge_verdicts() 里
@@ -11110,7 +11143,7 @@ function renderTable(filter){
       var _turnSide=(typeof AUC_TURN_SIDE==='string'?AUC_TURN_SIDE:'turn');
       // 流通市值: 160 亿以上标红(不合格), 155~165 亿标黄(口径临界, 要人工复核)
       var mc=(r.mkt_cap==null?null:r.mkt_cap);
-      var mcCol=(mc==null)?'var(--tx3)':((mc>=160)?'var(--red)':((r.cap_near)?'var(--gold)':'var(--tx2)'));
+      var mcCol=aucCapCol(mc, r.cap_near);   // v2.449: 区间按模式
       var mcTxt=(mc==null)?'--':(fmt(mc,1)+(r.cap_near?' ⚠':''));
       // 竞总比染色 (v2.296 用户 m14608「只设置一个下限，不设上限」):
       //   >=2%        绿      —— 过门槛
@@ -11545,7 +11578,7 @@ async function updateKlineSnapshot(){
 function sortResetIfModeChanged(mode){
   if(window._sortMode===mode)return;
   window._sortMode=mode;
-  sortCol=(mode==='glue')?'sync_pct':((mode==='auction')?'auct_pct':((mode==='rebound')?'rebound':((mode==='wave')?'wave':'cons_score')));
+  sortCol=(mode==='glue')?'sync_pct':(isAucMode(mode)?'auct_pct':((mode==='rebound')?'rebound':((mode==='wave')?'wave':'cons_score')));
   sortDir=((mode==='glue')||(mode==='rebound')||(mode==='wave'))?1:-1;
   // v2.308 (2026-11-14 用户 m17423): 模式变了就要重刷「行业/概念档位」4 个框的灰态与悬停说明。
   //   原来这两件事只在 renderTable() 里做, 而切模式 → 缓存为空时不会走 renderTable,
@@ -11611,7 +11644,7 @@ function applyBoardFilter(list){
   //   下钻时 _scanMode 仍停在上次扫描的模式(比如竞价打板), 于是成分股列表的 4 个框勾了也不筛。
   //   竞价打板的候选池确实没有科创/创业, 但**成分股列表里两边都有**, 不该一起免检。
   //   判据补 `maMembers===null`(= 当前不在下钻)才早退。
-  if(((window._scanMode||'')==='auction') && maMembers===null)return list;
+  if(isAucMode(window._scanMode||'') && maMembers===null)return list;   // v2.449: 竞价选股同样是纯主板池
   // <<< AUCTION END
   var st=boardFilterState();
   return list.filter(function(r){
@@ -11641,11 +11674,11 @@ function boardFilterSync(){
   // v2.352 (2026-11-20 用户 m36368) 🔴 修: 原来只看扫描模式, 板块下钻时 _scanMode 不变 ⇒
   //   上次跑过竞价打板的话, 进下钻这 4 个框还是灰的、点不动, 而且下钻里压根没调本函数,
   //   连重新判一次的机会都没有。补 `maMembers===null`: 只有**竞价打板自己的扫描列表**才置灰。
-  var dis=((window._scanMode||'')==='auction') && (maMembers===null);
+  var dis=isAucMode(window._scanMode||'') && (maMembers===null);   // v2.449
   box.style.opacity=dis?'0.35':'1';
   // v2.352b: 本终端把 title 摘走存成 data-bs-tip 再渲染气泡 —— 只写/只删 title 是空的。
   //   三个属性一起写、一起清（同 v2.347b 的教训）。
-  var _tip=dis ? '竞价打板的候选池只含沪深主板(无科创/创业), 这 4 个框不起作用 —— 换个模式或点板块下钻就能勾' : '';
+  var _tip=dis ? (((window._scanMode||'')==='auction2'?'竞价选股':'竞价打板')+'的候选池只含沪深主板(无科创/创业), 这 4 个框不起作用 —— 换个模式或点板块下钻就能勾') : '';   // v2.449
   if(_tip){
     box.setAttribute('title',_tip);
     box.setAttribute('data-bs-tip',_tip);
@@ -11710,6 +11743,7 @@ function mhFilterSync(){
   var _m0=window._scanMode||'';
   // >>> AUCTION BEGIN (v2.308 2026-11-14: 竞价打板已放开, 文案改成"可用")
   if(_m0==='auction')tip='按行业/概念档位筛选竞价打板列表（全不勾 = 全部放行）';
+  if(_m0==='auction2')tip='按行业/概念档位筛选竞价选股列表（全不勾 = 全部放行）';   // v2.449
   // <<< AUCTION END
   // >>> REBOUND BEGIN (v2.308: 超跌反弹已放开)
   if(_m0==='rebound')tip='按行业/概念档位筛选超跌反弹列表（全不勾 = 全部放行）';
@@ -19293,7 +19327,7 @@ function hdrVcolRead(){
 function qsFlipVerdict(ev){
   if(ev){ ev.preventDefault(); ev.stopPropagation(); }
   // ★ 只有竞价打板模式有「类型」这一栏, 别的模式点它不做事(防止用户以为坏了)
-  if((window._scanMode||'') !== 'auction') return;
+  if(!isAucMode(window._scanMode||'')) return;   // v2.449
   AUC_VCOL_SIDE = (AUC_VCOL_SIDE === 'type') ? 'concl' : 'type';
   try{ localStorage.setItem(AUC_VCOL_LS, AUC_VCOL_SIDE); }catch(e){}
   hdrVcolApply();
@@ -19335,7 +19369,7 @@ var _aucEtT=null, _aucEtFired=false;
 function hdrEtApply(){ document.body.classList.toggle('hdr-et', AUC_ET_SIDE==='et'); }
 function hdrEtRead(){ try{ var v=localStorage.getItem(AUC_ET_LS); if(v==='et'||v==='ap')AUC_ET_SIDE=v; }catch(e){} }
 function aucEtDown(ev){
-  if((window._scanMode||'')!=='auction') return;
+  if(!isAucMode(window._scanMode||'')) return;   // v2.449
   if(ev && ev.button!=null && ev.button!==0) return;
   _aucEtFired=false;
   if(_aucEtT){ clearTimeout(_aucEtT); _aucEtT=null; }
@@ -19376,7 +19410,7 @@ function hdrAmtRead(){ try{ var v=localStorage.getItem(AUC_AMT_LS); if(v==='now'
 function hdrCdApply(){ document.body.classList.toggle('hdr-cd', AUC_CD_SIDE==='cap'); }
 function hdrCdRead(){ try{ var v=localStorage.getItem(AUC_CD_LS); if(v==='cap'||v==='code')AUC_CD_SIDE=v; }catch(e){} }
 function _lpAmtDown(ev){
-  if((window._scanMode||'')!=='auction') return;
+  if(!isAucMode(window._scanMode||'')) return;   // v2.449
   if(ev && ev.button!=null && ev.button!==0) return;
   _lpAmtFired=false;
   if(_lpAmtT){ clearTimeout(_lpAmtT); _lpAmtT=null; }
@@ -19394,7 +19428,7 @@ function _lpAmtClick(ev){
   return false;
 }
 function _lpCdDown(ev){
-  if((window._scanMode||'')!=='auction') return;
+  if(!isAucMode(window._scanMode||'')) return;   // v2.449
   if(ev && ev.button!=null && ev.button!==0) return;
   _lpCdFired=false;
   if(_lpCdT){ clearTimeout(_lpCdT); _lpCdT=null; }
@@ -19420,7 +19454,7 @@ var _lpSecT=null, _lpSecFired=false;
 function hdrSecApply(){ document.body.classList.toggle('hdr-sec', AUC_SEC_SIDE==='par'); }
 function hdrSecRead(){ try{ var v=localStorage.getItem(AUC_SEC_LS); if(v==='par'||v==='sub')AUC_SEC_SIDE=v; }catch(e){} }
 function _lpSecDown(ev){
-  if((window._scanMode||'')!=='auction') return;
+  if(!isAucMode(window._scanMode||'')) return;   // v2.449
   if(ev && ev.button!=null && ev.button!==0) return;
   _lpSecFired=false;
   if(_lpSecT){ clearTimeout(_lpSecT); _lpSecT=null; }
@@ -19450,7 +19484,7 @@ function _lpSecCtx(ev){
   if(ev){ ev.preventDefault(); ev.stopPropagation(); }
   if(_lpSecT){ clearTimeout(_lpSecT); _lpSecT=null; }
   _lpSecFired=false;
-  if((window._scanMode||'')!=='auction') return false;
+  if(!isAucMode(window._scanMode||'')) return false;   // v2.449
   sortTable(AUC_SEC_SIDE==='par'?'sector_par':'sector');
   return false;
 }
@@ -19538,7 +19572,7 @@ function _aucSwapTip(col, fn){
 }
 function qsFlipSeal(ev){
   if(ev){ ev.preventDefault(); ev.stopPropagation(); }
-  if((window._scanMode||'')!=='auction')return;
+  if(!isAucMode(window._scanMode||''))return;   // v2.449
   AUC_SEAL_SIDE=(AUC_SEAL_SIDE==='amt')?'seal':'amt';
   try{ localStorage.setItem(AUC_SEAL_LS, AUC_SEAL_SIDE); }catch(e){}
   hdrSealApply();
@@ -19546,7 +19580,7 @@ function qsFlipSeal(ev){
 }
 function qsFlipTurn(ev){
   if(ev){ ev.preventDefault(); ev.stopPropagation(); }
-  if((window._scanMode||'')!=='auction')return;
+  if(!isAucMode(window._scanMode||''))return;   // v2.449
   AUC_TURN_SIDE=(AUC_TURN_SIDE==='bias')?'turn':'bias';
   try{ localStorage.setItem(AUC_TURN_LS, AUC_TURN_SIDE); }catch(e){}
   hdrTurnApply();

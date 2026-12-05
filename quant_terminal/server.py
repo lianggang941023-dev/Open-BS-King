@@ -445,6 +445,17 @@ if not os.path.exists(_AUCT_OFF):
     SCAN_MODES = SCAN_MODES + ('auction',)
 del _AUCT_OFF
 # <<< AUCTION END
+# >>> AUCTION2 BEGIN (v2.449 2026-12-05)
+# 竞价选股 —— 独立模块 auction2_scan.py, 与 auction / rebound / wave / 其余模式零耦合。
+#   ★ 只 import auction_scan 的取数与工具函数, **不改它任何一个字符**。
+#   ★ 口径由用户 m22500 / m22569 逐条拍板, 阈值写在 auction2_scan.py 顶部常量里。
+#   摘除: 运行 quant_terminal/_uninstall_auction2.py  (按 >>> AUCTION2 标记块精确切除)
+#   压舱: 建空文件 auction2_off.flag 即可让本模式从 SCAN_MODES 消失(前端按钮随之变灰)
+_AUCT2_OFF = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'auction2_off.flag')
+if not os.path.exists(_AUCT2_OFF):
+    SCAN_MODES = SCAN_MODES + ('auction2',)
+del _AUCT2_OFF
+# <<< AUCTION2 END
 # >>> REBOUND BEGIN
 # 超跌反弹 (2026-11-07): 独立模块 rebound_scan.py, 与 auction / 其余模式零耦合。
 #   口径全部由用户逐条拍板, 阈值写在 rebound_scan.py 顶部常量里, 改前先问用户。
@@ -562,6 +573,12 @@ def _cache_scan_slot(mode, pool, lines, results):
                 # v2.376: 一字板参考名单 —— 独立键, 不进 results, 也不进归档 json
                 'auction_refs': (SCAN_STATE.get('auction_refs') if mode == 'auction' else None),
                 # <<< AUCTION END
+                # >>> AUCTION2 BEGIN (v2.449)
+                # 竞价选股结论也落盘 —— 独立键, 绝不与 auction_info/auction_refs 共用,
+                #   否则两个模式会互相覆盖对方的落盘值。
+                'auction2_info': (SCAN_STATE.get('auction2_info') if mode == 'auction2' else None),
+                'auction2_refs': (SCAN_STATE.get('auction2_refs') if mode == 'auction2' else None),
+                # <<< AUCTION2 END
                 # >>> REBOUND BEGIN (v2.257 2026-11-07) 超跌反弹结论也落盘
                 'rebound_info': (SCAN_STATE.get('rebound_info') if mode == 'rebound' else None),
                 # <<< REBOUND END
@@ -625,6 +642,13 @@ def _patch_scan_slot(pool, mode, lines, prices):
             _ar_refs = slot.get('auction_refs')
             if isinstance(_ar_refs, list):
                 _buckets.append(_ar_refs)
+            # >>> AUCTION2 BEGIN (v2.449)
+            #   竞价选股的参考名单存在 slot.auction2_refs —— 不回写的话「刷价 → 切模式 →
+            #   切回来」参考块又变回扫描那一刻的涨停价 (与 v2.395 打板那个 bug 同一个根因)。
+            _a2_refs = slot.get('auction2_refs')
+            if isinstance(_a2_refs, list):
+                _buckets.append(_a2_refs)
+            # <<< AUCTION2 END
             _wc = slot.get('wave_combos')
             if mode == 'wave' and isinstance(_wc, dict):
                 for _v in _wc.values():
@@ -2122,6 +2146,16 @@ def run_scan_async(mode='20', lines='4', pool='auto'):
             notify_sse('progress', {'progress': 0, 'total': 0,
                                     'msg': '拉取全市场竞价快照中...(约 5~20 秒)'})
         # <<< AUCTION END
+        # >>> AUCTION2 BEGIN (v2.449)
+        elif mode == 'auction2':
+            # 竞价选股: 与打板一样不需要 QuantEngine/K线池预加载 —— 自己的
+            #   auction2_scan.py 直接打腾讯快照 + 本地 CSV, 与 engine 完全无关
+            engine = None
+            SCAN_STATE['pool_size'] = 0
+            SCAN_STATE['total'] = 0
+            notify_sse('progress', {'progress': 0, 'total': 0,
+                                    'msg': '拉取全市场竞价快照中(竞价选股)...'})
+        # <<< AUCTION2 END
         else:
             engine = QuantEngine()
             engine.mh_lines = lines  # 板块铁律按档位过滤 (2026-08-05)
@@ -2144,6 +2178,12 @@ def run_scan_async(mode='20', lines='4', pool='auto'):
             SCAN_STATE['pool_size'] = 0
             SCAN_STATE['total'] = 0
         # <<< AUCTION END
+        # >>> AUCTION2 BEGIN (v2.449)
+        elif mode == 'auction2':
+            # 竞价选股: 同上, engine=None
+            SCAN_STATE['pool_size'] = 0
+            SCAN_STATE['total'] = 0
+        # <<< AUCTION2 END
         # >>> REBOUND BEGIN
         elif mode == 'rebound':
             # 超跌反弹: 全本地 K 线建池 (零网络), engine=None —— 直接进下方扫描分支
@@ -2176,6 +2216,11 @@ def run_scan_async(mode='20', lines='4', pool='auto'):
                 notify_sse('progress', {'progress': current, 'total': total, 'msg': extra})
                 return
             # <<< AUCTION END
+            # >>> AUCTION2 BEGIN (v2.449)
+            if mode == 'auction2' and isinstance(extra, str) and extra:
+                notify_sse('progress', {'progress': current, 'total': total, 'msg': extra})
+                return
+            # <<< AUCTION2 END
             # >>> REBOUND BEGIN
             # 超跌反弹: 同 auction, 第3参是阶段说明字符串
             if mode == 'rebound' and isinstance(extra, str) and extra:
@@ -2257,6 +2302,38 @@ def run_scan_async(mode='20', lines='4', pool='auto'):
             SCAN_STATE['auction_refs'] = _refs
             # <<< AUCTION REF END
         # <<< AUCTION END
+        # >>> AUCTION2 BEGIN (v2.449)
+        elif mode == 'auction2':
+            # 竞价选股 (2026-12-05) —— 逻辑全在 auction2_scan.py, 这里只做转接
+            #   ★ 与打板完全独立: 自己的 SCAN_STATE 键 (auction2_info / auction2_refs),
+            #     绝不读写 auction_info / auction_refs, 也**绝不进 save_scan 归档**
+            #     (archive.py 一天只留一份, 混进去会永久覆盖打板那份不可再生的真竞价数据)。
+            import auction2_scan as _A2
+            _a2 = _A2.scan2(progress_callback=on_progress)
+            results = _A2.to_scan_rows2(_a2)
+            _m4_bulk(results)
+            SCAN_STATE['pool_size'] = _a2.get('n_sample') or len(results)
+            SCAN_STATE['total'] = SCAN_STATE['pool_size']
+            SCAN_STATE['auction2_info'] = {
+                'mode': _a2.get('mode'), 'date': _a2.get('date'),
+                'index_pct': _a2.get('index_pct'), 'half': _a2.get('half'),
+                'buy': _a2.get('buy'), 'note': _a2.get('note'),
+                'n_exec': _a2.get('n_exec'), 'n_watch': _a2.get('n_watch'),
+                'elapsed': _a2.get('elapsed'), 'log_path': _a2.get('log_path'),
+                'auct_src': _a2.get('auct_src'),
+                # 本模式口径(给前端状态条显示, 免得用户以为还是打板那套)
+                'cap_min': _A2.MKT_CAP_MIN, 'cap_max': _A2.MKT_CAP_MAX,
+                'price_max': _A2.PRICE_MAX, 'yday_amt_min': _A2.YDAY_AMT_MIN,
+                'auct_amt_yday_min': _A2.AUCT_AMT_YDAY_MIN,
+            }
+            _refs2 = _a2.get('refs') or []
+            for _r in _refs2:
+                try:
+                    QuantHandler._attach_trend_status(_r)
+                except Exception:
+                    pass
+            SCAN_STATE['auction2_refs'] = _refs2
+        # <<< AUCTION2 END
         # >>> REBOUND BEGIN
         elif mode == 'rebound':
             # 超跌反弹 (2026-11-07) —— 逻辑全在 rebound_scan.py, 这里只做转接
@@ -2981,15 +3058,28 @@ def _rejudge_old_auction_rows(rows, mode, data_date=None):
       prev_up_vol / prev_vr5 / prev_zt5, judge_verdicts() 判不出「弱转强」,
       于是沿用磁盘里按旧阈值(1.2)写死的 type_tx。补算后才按现口径(1.5 + 5日内涨停)。
     """
-    if not rows or mode != 'auction':
+    # >>> AUCTION2 BEGIN (v2.449)
+    # 竞价选股也走这条重判路 —— 但模块不同(阈值不同), 必须按 mode 选。
+    if not rows or mode not in ('auction', 'auction2'):
         return rows
-    try:
-        import auction_scan as _A            # server.py:2120 用的就是这种(同目录顶层)
-    except Exception:
+    if mode == 'auction2':
         try:
-            import quant_terminal.auction_scan as _A
+            import auction2_scan as _A2
         except Exception:
-            return rows
+            try:
+                import quant_terminal.auction2_scan as _A2
+            except Exception:
+                return rows
+        _A = _A2
+    else:
+    # <<< AUCTION2 END
+        try:
+            import auction_scan as _A            # server.py:2120 用的就是这种(同目录顶层)
+        except Exception:
+            try:
+                import quant_terminal.auction_scan as _A
+            except Exception:
+                return rows
     # v2.427 (2026-12-01 修): 守卫原来判 lianban_y —— 但 v2.425 的 to_scan_rows 就
     #   已经下发 lianban_y 了, 于是 v2.425 扫出来的旧缓存(弱转强门槛还是 1.2、
     #   没有「5 日内有过涨停」)被误判成新口径直接跳过, 前端照样显示「福元医药 /
@@ -6563,6 +6653,21 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                             'pool_size': SCAN_STATE.get('pool_size', 0),
                             'mode': mode}
                     # <<< AUCTION END
+                    # >>> AUCTION2 BEGIN (v2.449)
+                    elif mode == 'auction2':
+                        # 竞价选股: 与打板同构, 但读自己的 SCAN_STATE 键
+                        _rs = SCAN_STATE['results']
+                        summary['buy_signals'] = sum(1 for r in _rs if r.get('verdict') == 'exec')
+                        summary['watch_signals'] = sum(1 for r in _rs if r.get('verdict') == 'watch')
+                        summary['auction2_info'] = SCAN_STATE.get('auction2_info') or {}
+                        summary['auction2_refs'] = SCAN_STATE.get('auction2_refs') or []
+                        summary['module_stats'] = {
+                            'auction_total': len(_rs),
+                            'auction_exec': summary['buy_signals'],
+                            'auction_watch': summary['watch_signals'],
+                            'pool_size': SCAN_STATE.get('pool_size', 0),
+                            'mode': mode}
+                    # <<< AUCTION2 END
                     # >>> REBOUND BEGIN
                     elif mode == 'rebound':
                         # 超跌反弹 (2026-11-07): 无 consensus/score 语义, 按反弹幅度分档计数
@@ -6643,6 +6748,12 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                         # 这里落 else 分支会被 breakout 统计覆盖, 必须显式拦截
                         pass
                     # <<< AUCTION END
+                    # >>> AUCTION2 BEGIN (v2.449)
+                    elif mode == 'auction2':
+                        # 竞价选股: 第一段已按 verdict 填好 buy/watch/module_stats
+                        # 这里落 else 分支会被 breakout 统计覆盖, 必须显式拦截 (同打板)
+                        pass
+                    # <<< AUCTION2 END
                     # >>> REBOUND BEGIN
                     elif mode == 'rebound':
                         # 超跌反弹: 第一段已填好 buy/watch/module_stats
@@ -6708,6 +6819,12 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                                      # v2.376: 一字板参考名单 (读缓存路径也要还原)
                                      'auction_refs': slot.get('auction_refs'),
                                      # <<< AUCTION END
+                                     # >>> AUCTION2 BEGIN (v2.449)
+                                     # ★ 上面这个 slot 字典是**白名单**, 不列出的键一律不下发
+                                     #   —— 竞价选股的结论/参考名单必须在这里列出, 否则前端读缓存时拿不到。
+                                     'auction2_info': slot.get('auction2_info'),
+                                     'auction2_refs': slot.get('auction2_refs'),
+                                     # <<< AUCTION2 END
                                      # >>> v2.425 (2026-12-01 用户 m16328): 旧缓存用新口径重判
                                      #   ★ 落盘里的 verdict_tx 是旧口径(主推/备选/备选*/观察/淘汰),
                                      #     而用户明确「不再有淘汰」—— 不重判的话打开终端还挂着"淘汰",
@@ -10056,6 +10173,19 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             out.update(_mh_of(out))   # v2.308: 板块档位 (前端 4 个勾选框)
             return out
         # <<< AUCTION END
+        # >>> AUCTION2 BEGIN (v2.449)
+        if r.get('mode') == 'auction2':
+            # 竞价选股: 行结构与打板**完全同构** (auction2_scan.to_scan_rows2 直接复用
+            #   auction_scan.to_scan_rows, 只改了 mode / mode_detail / rule_v), 同样没有 consensus
+            #   结构 —— 漏了这个分支就会掉到下面的 c = r['consensus'] 抛 KeyError, 表现为
+            #   /api/scan/result 直接 HTTP 500 空 body (2026-12-05 实测)。
+            out = dict(r)
+            out.setdefault('cons_score', 0)
+            out.setdefault('cons_rec', '')
+            out.update(_m4_flat(r))
+            out.update(_mh_of(out))
+            return out
+        # <<< AUCTION2 END
         # >>> REBOUND BEGIN
         if r.get('mode') == 'rebound':
             # 超跌反弹 (2026-11-07): 本模式的行**没有 consensus 结构** (rebound_scan 产出),
