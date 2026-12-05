@@ -2483,7 +2483,7 @@ th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offse
       <span style="display:flex;gap:4px;align-items:center">
         <span id="tbl-count" style="color:var(--tx2)">0只</span>
         <!-- v2.171 (2026-10-22 m01300): 实时刷新开关 —— 用户指定放在「4线档」(#tier-badge) 左边 -->
-        <button id="qcy-btn" onclick="qcyToggle()" title="实时刷新(停哪页刷哪页): 每 30 秒刷新一次当前列表的现价/涨跌幅, 每次换一家源(同花顺→腾讯→新浪轮换) · 只在盘中可开(9:30-11:30 / 13:00-15:00 且今天开市), 非交易时间强制暂停 · 点击开关" style="font-size:8px;padding:0 4px;background:var(--bg2);color:var(--tx3);border:1px solid var(--bd);border-radius:3px;cursor:pointer;margin-left:4px;line-height:14px">○ 刷</button>
+        <button id="qcy-btn" onclick="qcyToggle()" data-bs-tip="实时刷新(停哪页刷哪页): 每 30 秒刷新一次当前列表的现价/涨跌幅, 每次换一家源(同花顺→腾讯→新浪轮换) · 只在盘中可开(9:30-11:30 / 13:00-15:00 且今天开市), 非交易时间强制暂停 · 点击开关" style="font-size:8px;padding:0;width:19px;height:15px;display:inline-flex;align-items:center;justify-content:center;background:var(--bg2);color:var(--tx3);border:1px solid var(--bd);border-radius:3px;cursor:pointer;margin-left:4px;line-height:1"><svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true"><path d="M2.4 1.05 L9 5 L2.4 8.95 Z" fill="currentColor"></path></svg></button>
         <span id="tier-badge" style="color:var(--gold);font-size:8px;margin-left:4px"></span>
         <!-- v2.61: 勾选框贴右侧; v2.13 语义不变 (板块勾选过滤, 状态缓存, 全模式+板块下钻生效) -->
         <span id="board-filter" style="display:flex;gap:3px;align-items:center;font-size:9px;color:var(--tx2)">
@@ -9475,6 +9475,14 @@ var QCY = {on:true, timer:null, busy:false, rot:0, ok:0, errs:0, src:'', at:0, c
 // v2.232: 30 秒一片、一片一家源。与服务端 server.py 的 _QC_SLOT 用同一个时间轴
 //   (都对齐到 epoch 的 30 秒整点), 所以「前端什么时候发」和「后端用哪一家」天然同步。
 var QCY_SLOT=30000, QCY_CHUNK=800;
+// v2.451 (用户 m24019 两张参考图): 开关只放图标, 不再写文字 ——
+//   正在拉取行情 = 两竖线 "❙❙"(同视频暂停键) ; 已暂停 = 三角 "▶"(同视频播放键)。
+//   用内联 SVG 不用字体符号: 中文字体里 ❙/▶ 的字宽和基线各家不一, 会跳; SVG 尺寸钉死。
+var QCY_ICON_PULL = '<svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true">'
+  + '<rect x="2.15" y="1.15" width="2.25" height="7.7" rx="0.55" fill="currentColor"></rect>'
+  + '<rect x="5.6" y="1.15" width="2.25" height="7.7" rx="0.55" fill="currentColor"></rect></svg>';
+var QCY_ICON_PAUSE = '<svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true">'
+  + '<path d="M2.4 1.05 L9 5 L2.4 8.95 Z" fill="currentColor"></path></svg>';
 
 // v2.175（用户反馈「模拟盘在更新，但列表价格一条都不动」）：三处修正 ——
 //   ① 行 id 有两种写法(趋势/涨停突破是 row-<代码>，其余是 row-<序号>)，原来只认 id 会把序号当代码发出去
@@ -9834,21 +9842,31 @@ function qcyTrading(){
 }
 function qcyBtn(){
   var el=$('qcy-btn'); if(!el)return;
-  var tr=QCY.trading, t;
-  if(!tr)      t='○ 刷 停';
-  else if(!QCY.on) t='○ 刷';
-  else if(!QCY.src) t='… 刷';
-  else         t='● '+QCY.src+' '+Math.ceil((QCY_SLOT-(Date.now()%QCY_SLOT))/1000)+'s';
-  el.textContent=t;
-  el.style.color=(tr&&QCY.on)?(QCY.errs?'var(--orange)':'var(--cyan)'):'var(--tx3)';
-  el.style.borderColor=(tr&&QCY.on)?'var(--cyan)':'var(--bd)';
+  var tr=QCY.trading;
+  var pulling=(tr&&QCY.on);            // 真正的「正在拉」= 开市中 + 开关是开的
+  // v2.451: 只有两种图形 —— 拉取中 = 两竖线, 暂停(含非交易时间/关掉) = 三角
+  var want=pulling?QCY_ICON_PULL:QCY_ICON_PAUSE;
+  if(el.getAttribute('data-ic')!==(pulling?'p':'s')){
+    el.innerHTML=want;
+    el.setAttribute('data-ic',pulling?'p':'s');
+  }
+  // v2.451c: 失败态让边框跟着字色一起变橙 —— 只变字色会看起来像"点了一半"
+  var _clr=pulling?(QCY.errs?'var(--orange)':'var(--cyan)'):'var(--tx3)';
+  el.style.color=_clr;
+  el.style.borderColor=pulling?_clr:'var(--bd)';
   el.style.opacity=tr?'1':'0.6';
   el.style.cursor=tr?'pointer':'not-allowed';
-  el.title=tr
-    ? ('实时刷新 已'+(QCY.on?'开启':'暂停')+' · 每 30 秒刷一次、每次换一家源(同花顺→腾讯→新浪)'
-       +((QCY.left!=null)?(' · 换下一家还有 '+QCY.left+' 秒'):'')+' · 点击开关'
-       +(QCY.at?('\n上次: '+QCY.src+' '+_qcyHMS(QCY.at)+(QCY.errs?(' · 失败 '+QCY.errs+' 次'):'')):''))
-    : '非交易时间已强制暂停 —— 只在 9:30-11:30 / 13:00-15:00 且今天开市时可开';
+  var cd=Math.ceil((QCY_SLOT-(Date.now()%QCY_SLOT))/1000);
+  // v2.451b: 直接写 data-bs-tip —— 本终端有自建气泡, bsConv() 见到 title 会**永久摘走**,
+  //   而它只在 DOM 变化时触发, 所以这里写 el.title 会时灵时不灵。data-bs-tip 才是权威字段。
+  var tip=(tr
+    ? ('实时刷新 已'+(QCY.on?'开启':'暂停')
+       +' · 每 30 秒刷一次、每次换一家源(同花顺→腾讯→新浪)\n下一轮 '+cd+' 秒后'
+       +((QCY.src&&QCY.at)?('，上一次用 '+QCY.src+' '+_qcyHMS(QCY.at)):'')
+       +(pulling?'，现在正在拉取':'，现在处于暂停')
+       +(QCY.errs?(' · 已失败 '+QCY.errs+' 次'):'')+'\n点击'+(QCY.on?'暂停':'开始'))
+    : '非交易时间已强制暂停 —— 只在 9:30-11:30 / 13:00-15:00 且今天开市时可开');
+  if(el.getAttribute('data-bs-tip')!==tip) el.setAttribute('data-bs-tip',tip);
 }
 // v2.232: 单次定时器, 每次只约「到下一个 30 秒边界还有多久」(再加 250ms 保证落进新片里)。
 //   不用 setInterval 是因为间隔固定 30 秒会跟服务端时间片慢慢漂开, 漂久了同一片里会发两次。

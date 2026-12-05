@@ -195,6 +195,15 @@ _LIMIT20_CACHE: Dict[str, tuple] = {}
 # ============================================================
 _QC_SOURCES = ('fuyao', 'tencent', 'sina')
 _QC_SLOT = 30.0                           # v2.232: 每一个源连续用 30 秒, 满 30 秒才换下一家
+# v2.451 (用户 m24019): 单批上限 = 实测真上限。之前写死 同花顺200 / 腾讯50 / 新浪50,
+#   把请求数放大了 2.5~16 倍 —— 请求一多就撞 429 / Remote end closed / SSL 握手超时,
+#   日志里 241 条记录 132 条是同花顺失败。实测 (2026-12-05):
+#     同花顺  500 只 0.30s 全成功 / 1000 只 HTTP 400  => 上限取 500
+#     腾讯    800 只 0.18s 全成功 (URL 约 7200 字符)  => 上限取 800
+#     新浪    800 只 0.15s 全成功                      => 上限取 800
+#   ★ 只改分批粒度, 不动取数逻辑/字段解析/源顺序 —— 纯参数, 回退就是改回 200/50/50。
+_QC_CHUNK_FUYAO = 500
+_QC_CHUNK_TS = 800        # 腾讯/新浪共用
 _QC_LOCK = threading.Lock()
 _QC_STATE = {'idx': 0, 'fails': {'fuyao': 0, 'tencent': 0, 'sina': 0}, 'n': 0,
              'slot': -1, 'bad': {}}       # v2.232: slot=当前时间片, bad=本片内已失败过的源
@@ -273,13 +282,13 @@ def _qc_sym(pre: str) -> str:
 
 
 def _qc_fetch_fuyao(pres):
-    """同花顺: thscodes 批量, 一次 200 只 —— 免费、无累计调用限制"""
+    """同花顺: thscodes 批量, 一次 _QC_CHUNK_FUYAO(500) 只 —— 免费、无累计调用限制"""
     from quant_terminal import fuyao as _fq
     if not _fq.configured():
         raise RuntimeError('未配置同花顺 Key')
     out = {}
-    for i in range(0, len(pres), 200):
-        part = pres[i:i + 200]
+    for i in range(0, len(pres), _QC_CHUNK_FUYAO):
+        part = pres[i:i + _QC_CHUNK_FUYAO]
         got = _fq.snapshot(thscodes=[_fq.to_thscode(p) for p in part])
         for p in part:
             r = got.get(p[2:])
@@ -290,10 +299,10 @@ def _qc_fetch_fuyao(pres):
 
 
 def _qc_fetch_tencent(pres):
-    """腾讯: 50 只/批, 量=手; 顺手带市值(本接口不用, 但别扔)"""
+    """腾讯: _QC_CHUNK_TS(800) 只/批, 量=手; 顺手带市值(本接口不用, 但别扔)"""
     out = {}
-    for i in range(0, len(pres), 50):
-        part = pres[i:i + 50]
+    for i in range(0, len(pres), _QC_CHUNK_TS):
+        part = pres[i:i + _QC_CHUNK_TS]
         url = 'http://qt.gtimg.cn/q=' + ','.join(_qc_sym(p) for p in part)
         req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
         txt = _net.open_url(req, timeout=10).read().decode('gbk', 'ignore')
@@ -316,10 +325,10 @@ def _qc_fetch_tencent(pres):
 
 
 def _qc_fetch_sina(pres):
-    """新浪: 50 只/批, 量=**股** ⇒ ÷100 成本地口径"""
+    """新浪: _QC_CHUNK_TS(800) 只/批, 量=**股** ⇒ ÷100 成本地口径"""
     out = {}
-    for i in range(0, len(pres), 50):
-        part = pres[i:i + 50]
+    for i in range(0, len(pres), _QC_CHUNK_TS):
+        part = pres[i:i + _QC_CHUNK_TS]
         url = 'http://hq.sinajs.cn/list=' + ','.join(_qc_sym(p) for p in part)
         req = urllib.request.Request(url, headers={
             'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.sina.com.cn/'})
