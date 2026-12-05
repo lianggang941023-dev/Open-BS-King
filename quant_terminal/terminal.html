@@ -14693,11 +14693,27 @@ function idxPctTxt(n){ return (n>0?'+':'')+Number(n).toFixed(2)+'%'; }
 function tcAllCell(s, color){
   var w = TC_W.allrate;
   if(s.bullish_count===null||s.bullish_count===undefined||!s.total)
-    return '<span style="width:'+w+'px;flex:0 0 auto;color:var(--tx3)">all: --</span>';
+    return '<span style="width:'+w+'px;flex:0 0 auto;color:var(--tx3);white-space:nowrap">--</span>';
   return '<span style="width:'+w+'px;flex:0 0 auto;color:'+color+';white-space:nowrap">'
-    + 'all: ' + s.bullish_count + '/' + s.total
+    + s.bullish_count + '/' + s.total
     + '<span style="color:var(--tx3);padding:0 4px">|</span>'
     + Math.round(s.bullish_pct) + '%</span>';
+}
+// v2.452 (2026-12-06 用户 m24335): 顶栏指数栏同款「趋势描述词」列 —— 替代原来的名次升降/成分增减徽标。
+//   口径与顶栏**逐字同源**: 后端 server.py _idx_regime_attach() 调 engine._regime_from_rows()
+//   (MA21 + ADX(14) + 20 日高低, 8 档), 前端只负责显示, 配色直接复用 IDX_REGIME_COLORS。
+//   ⚠ 提示写 data-bs-tip 不写 title —— bsConv() 见到 title 会永久摘走, 且只在 DOM 变化时触发。
+//   ⚠ 旧存档(trend_sector_4 / trend_concept_4 / trend_parent_4)里没有 idx_regime ⇒ 显 '--' 灰, 不猜。
+function tcRegimeCell(s){
+  var w = TC_W.regime;
+  var g = s && s.idx_regime;
+  if(!g) return '<span style="width:'+w+'px;flex:0 0 auto;color:var(--tx3);white-space:nowrap">--</span>';
+  var col = IDX_REGIME_COLORS[g] || 'var(--tx2)';
+  var tip = '指数趋势「'+g+'」—— 与顶栏指数栏同一口径 (MA21 + ADX(14) + 20 日高低)';
+  if(s.idx_adx!=null) tip += '\nADX '+s.idx_adx;
+  if(s.idx_cma21!=null) tip += ' · 收盘偏离 MA21 '+(s.idx_cma21>0?'+':'')+Number(s.idx_cma21).toFixed(2)+'%';
+  if(s.idx_di!=null) tip += '\nDI 差 '+s.idx_di;
+  return '<span data-bs-tip="'+escAttr(tip)+'" style="width:'+w+'px;flex:0 0 auto;color:'+col+';white-space:nowrap">'+g+'</span>';
 }
 // v2.245: 「涨跌幅 → 涨停」这 7 列装进一个 flex:1 的托盘, space-between 把剩余宽度
 //   平均分给 6 个间隔。为什么不用「每列 margin-left:auto」: 那会把全部余量给第一个 auto。
@@ -14728,13 +14744,15 @@ var TC_W = {
   // v2.293b: 84 -> 92 (实测最长 'all: 14/100|14%' = 87px, 84 会溢出 3px)
   // v2.293c: 92 -> 108 —— 实测最长 'all: 14/100|14%' 需 106px, 92 还差 14px 被裁。
   //   托盘是 flex space-between 且各列 flex-shrink:0，七列加起来仍远小于可用宽，加宽安全。
-  allrate: 108,  // all: 5/6 | 83%
+  allrate: 88,   // v2.452: 去掉 'all: ' 前缀后实测最长 '14/100|14%' ≈ 84px ⇒ 88
+                 // (原 108 是按 'all: 14/100|14%' = 106px 定的)
   bull: 62,     // (旧列宽, 已并入 allrate, 保留常量防别处引用)
   rate: 38,     // (旧列宽, 同上)
   // v2.293b (2026-11-13 用户 m14062 附图): 44 太窄 —— '103↓  ↓17' 实测要 51px,
   //   '318↑  ↑3' 要 46px ⇒ 折行 ⇒ 行高 22.7 变 30, 一眼看去各行高矮不齐。
   //   加到 56 (够 51 + 5 余量); 托盘是 flex space-between, 多出来的宽度由 6 个间隔自动吸收。
-  dual: 56,     // 升降徽标      102↑  ↑17
+  dual: 56,     // (旧) 升降徽标 102↑  ↑17 —— v2.452 起不再渲染, 常量保留防别处引用
+  regime: 50,   // v2.452 趋势描述词 偏多震荡 (4 个汉字 11px ≈ 44px + 余量)
   lvl: 44,      // 评级          强多头
   zt: 42        // 涨停          涨停2（这一列有 margin-left:auto ⇒ 永远贴窗口右边缘）
 };
@@ -14887,12 +14905,13 @@ function maRenderRows(){
         :('<span style="color:var(--tx3);width:'+TC_W.zt+'px;flex:0 0 auto" title="该'+(_maKind==='sector'?'行业':'概念')+'当日无涨停" onclick="event.stopPropagation()">涨停0</span>');
     }
     // v2.245: 托盘 = 「涨跌幅 → 涨停」7 列一个整表达式, 6 个间隔由 space-between 平均分。
+    // v2.452 (用户 m24335): ① all 列前移一格(与 topN 换位) ② 徽标列换成顶栏同款趋势描述词
     h+=tcTray(
       idxPctCell(s.pct, TC_W.pct, 'left')
       + tcMaxCell(s)
-      + tcTopCell(s)
       + tcAllCell(s, color)
-      + '<span style="width:'+TC_W.dual+'px;flex:0 0 auto">'+(maDual(dt)||'')+'</span>'
+      + tcTopCell(s)
+      + tcRegimeCell(s)
       + '<span style="color:'+color+';width:'+TC_W.lvl+'px;flex:0 0 auto" '+maTipHover(s.formed_date)+'>'+s.status+'</span>'
       + ztSpan
     )+'</div>';
@@ -15254,12 +15273,13 @@ function pmaRenderRows(){
       ztSpan='<span style="color:var(--tx3);width:'+TC_W.zt+'px;flex:0 0 auto" title="该上级行业当日无涨停">涨停0</span>';
     }
     // v2.245: 与细分/概念窗口同一套列、同一托盘
+    // v2.452 (用户 m24335): 与细分/概念窗口同一套改动 (all 前移 + 趋势描述词替代徽标)
     h+=tcTray(
       idxPctCell(s.pct, TC_W.pct, 'left')
       + tcMaxCell(s)
-      + tcTopCell(s)
       + tcAllCell(s, color)
-      + '<span style="width:'+TC_W.dual+'px;flex:0 0 auto">'+(_pmaH||'')+'</span>'
+      + tcTopCell(s)
+      + tcRegimeCell(s)
       + '<span style="color:'+color+';width:'+TC_W.lvl+'px;flex:0 0 auto" '+maTipHover(s.formed_date)+'>'+s.status+'</span>'
       + ztSpan
     )+'</div>';

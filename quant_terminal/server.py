@@ -1680,6 +1680,80 @@ def _idx_pct_attach(rows):
     return rows
 
 
+# >>> IDXREGIME BEGIN v2.452
+# v2.452 (2026-12-06 用户 m24335): 官方板块指数的「趋势描述词」——
+#   三个趋势全量窗口(行业细分 / 上级 / 概念)新增一列, 口径与**顶栏指数栏逐字同源**:
+#   engine._regime_from_rows() = MA21 + ADX(14) + 20 日高低, 共 8 档
+#   (上升趋势/下降趋势/震荡/偏多震荡/偏空震荡/底部蓄力/低位盘整/弱势探底)。
+#   实测全量 710 只 ~3.7~4.0 秒 ⇒ **必须缓存**, 只在第一次开窗时算一次。
+#   ⚠ 不要手写 ADX 实现: 只有复用 engine._regime_from_rows 才与顶栏完全一致。
+#   ⚠ 名字查表沿用 _idx_pct_map 的 exact + 「去空格大写」双索引 (同花顺写法有空格差异)。
+_IDX_REGIME_CACHE = {'ts': 0.0, 'exact': {}, 'norm': {}}
+_IDX_REGIME_TTL = 900
+
+
+def _idx_regime_map():
+    import time as _t
+    _now = _t.time()
+    if _IDX_REGIME_CACHE['exact'] and (_now - _IDX_REGIME_CACHE['ts']) < _IDX_REGIME_TTL:
+        return _IDX_REGIME_CACHE['exact'], _IDX_REGIME_CACHE['norm']
+    ex, nm = {}, {}
+    try:
+        from quant_terminal import sector_kline as _sk
+        from quant_terminal import engine as _eng
+        for _tc, _v in (_sk.names() or {}).items():
+            _n = (_v or {}).get('name') or ''
+            if not _n:
+                continue
+            try:
+                _rows = _sk.merged_rows(_tc)
+                if not _rows or len(_rows) < 30:
+                    continue
+                _d = _eng._regime_from_rows(_rows)
+            except Exception:
+                continue
+            if not _d or not _d.get('regime'):
+                continue
+            _rec = {'regime': _d.get('regime'), 'icon': _d.get('icon'),
+                    'adx': _d.get('adx'), 'close_vs_ma21': _d.get('close_vs_ma21'),
+                    'di_diff': _d.get('di_diff')}
+            ex[_n] = _rec
+            nm[''.join(str(_n).split()).upper()] = _rec
+    except Exception as _e:
+        _swlog('idx_regime_map', _e)
+        return {}, {}
+    _IDX_REGIME_CACHE.update({'ts': _now, 'exact': ex, 'norm': nm})
+    return ex, nm
+
+
+def _idx_regime(name):
+    """-> {'regime','icon','adx','close_vs_ma21','di_diff'} 或 {} (查不到就是空, 前端显 --)"""
+    _n = str(name or '')
+    if not _n:
+        return {}
+    ex, nm = _idx_regime_map()
+    r = ex.get(_n)
+    if r is None:
+        r = nm.get(''.join(_n.split()).upper())
+    return r or {}
+
+
+def _idx_regime_attach(rows):
+    """就地给每行补 idx_regime / idx_adx / idx_cma21 / idx_di (查不到留空, 前端显 --)"""
+    for _r in (rows or []):
+        try:
+            _p = _idx_regime(_r.get('name'))
+        except Exception:
+            _p = {}
+        if _p:
+            _r['idx_regime'] = _p.get('regime')
+            _r['idx_adx'] = _p.get('adx')
+            _r['idx_cma21'] = _p.get('close_vs_ma21')
+            _r['idx_di'] = _p.get('di_diff')
+    return rows
+# <<< IDXREGIME END
+
+
 def _top5_attach(rows, lines, rt):
     """v2.242 (2026-10-30 用户 m20347/m20454): 三个趋势窗口的两列新数据。
 
@@ -7199,6 +7273,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 # v2.20 (2026-08-29): 返回全部 (前端面板取前10, 点击标题弹窗看全量)
                 # v2.60 (2026-09-05): ts=缓存条目的实际计算时刻 '%m-%d %H:%M:%S' (重算后已set缓存, 必命中)
                 _idx_pct_attach(results)   # v2.221: 每行补板块指数当日涨跌幅
+                _idx_regime_attach(results)   # v2.452: 每行补顶栏同款趋势描述词
                 _top5_attach(results, lines, rt)   # v2.242: 成分股最大市值多空 + topN 多空比
                 # v2.324 (用户 m22862): 「有更新就覆盖掉旧数据」—— 整份响应原样落档,
                 #   下次启动/刷新点开先用存档秒显, 不必等 6 秒现算。
@@ -7293,6 +7368,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 # v2.20 (2026-08-29): 返回全部 (前端面板取前10, 点击标题弹窗看全量)
                 # v2.60 (2026-09-05): ts=缓存条目的实际计算时刻 '%m-%d %H:%M:%S' (同 /api/sector_ma)
                 _idx_pct_attach(results)   # v2.221: 每行补板块指数当日涨跌幅
+                _idx_regime_attach(results)   # v2.452: 同上, 概念也带趋势描述词
                 _top5_attach(results, lines, rt)   # v2.242: 同 /api/sector_ma
                 # v2.324 (用户 m22862): 同上, 概念趋势整份落档
                 try:
@@ -7335,6 +7411,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                         rt = None
                 _pd = pt.parent_trend(lines, _force, rt=rt)
                 _idx_pct_attach(_pd.get('rows'))   # v2.221: 上级行业也带板块指数涨跌幅
+                _idx_regime_attach(_pd.get('rows'))   # v2.452: 上级行业同样带趋势描述词
                 _top5_attach(_pd.get('rows'), lines, rt)   # v2.242: 上级行业同样两列
                 # v2.324 (用户 m22862): 上级行业趋势整份落档 (四档各自一份)
                 try:
@@ -7387,6 +7464,25 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                                       'error': '存档已过期(概念名单已变更), 正在重算'}
                         except Exception:
                             pass
+                    # >>> IDXREGIME BEGIN v2.452 (snapshot)
+                    # v2.452: 三个趋势窗口点开是**先读这份存档**(v2.324), 而存档是补列之前落的
+                    #   ⇒ 里面没有 idx_regime, 前端会整列显 '--'。
+                    #   这里就地补一遍 —— _idx_regime_attach 走缓存(_IDX_REGIME_TTL=900s),
+                    #   补过之后 _arc.load_window 的结果只在内存里改, **不写回磁盘**,
+                    #   避免「读接口顺手把盘上的存档改了」这种副作用。
+                    #   ⚠ 只补不判: 查不到就留空, 前端显 '--', 不因为缺列把存档判过期。
+                    if _w.get('ok'):
+                        try:
+                            _pl = _w.get('payload') or {}
+                            if _nm.startswith('trend_sector_'):
+                                _idx_regime_attach(_pl.get('sectors'))
+                            elif _nm.startswith('trend_concept_'):
+                                _idx_regime_attach(_pl.get('concepts'))
+                            elif _nm.startswith('trend_parent_'):
+                                _idx_regime_attach(_pl.get('rows'))
+                        except Exception as _re:
+                            _swlog('idx_regime_snapshot', _re)
+                    # <<< IDXREGIME END (snapshot)
                     self._json(_w)
 
             elif path == '/api/archive/scans':
