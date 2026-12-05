@@ -2351,8 +2351,14 @@ th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offse
         <button class="btn go dim" onclick="viewCached('auction')" ondblclick="startScan('auction')" id="btn-scan-auction" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--orange);color:var(--orange)" title="竞价打板 (移植自 F:\竞价选股 v2.14) · 9:25 集合竞价定格后选股, 当日买、次日开盘必卖 · 单击=看上次结果 / **双击=现在开始选股**(须在 09:25~09:29 之间跑, 过 9:30 数据就不是竞价口径了) · 硬条件: 沪深主板+非ST+流通市值&lt;160亿+现价&lt;50元+昨收阳线+20日内涨停+量比&gt;=5+竞价涨幅&gt;=1%+竞总比&gt;=2%(不设上限)+昨成交额&gt;=5000万+今开≠涨停价 · 主推/备选/备选*=竞价涨幅4.5%~6%按**竞总比**降序取前三, &gt;=7%淘汰、1%~4.5%只观察、无票则空仓">竞价打板</button>
         <!-- <<< AUCTION END -->
         <!-- v2.264 2026-11-08: 行业突破/概念突破 从上面那行(自选行)换到本行 —— 与超跌反弹/波段低吸对调 -->
-        <button class="btn go dim" onclick="bkOpenWin('industry')" ondblclick="bkOpenWin('industry',true)" id="btn-bk-ind" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--up);color:var(--up)" title="行业突破 · 等权合成行业指数做左峰突破判定 · 单击=开窗读上次落盘(秒回) / 再次单击=关闭 / 双击=启动刷新重扫">行业突破</button>
-        <button class="btn go dim" onclick="bkOpenWin('concept')" ondblclick="bkOpenWin('concept',true)" id="btn-bk-con" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--up);color:var(--up)" title="概念突破 · 等权合成概念指数做左峰突破判定 · 单击=开窗读上次落盘(秒回) / 再次单击=关闭 / 双击=启动刷新重扫">概念突破</button>
+        <!-- >>> AUC2 BEGIN v2.448 (2026-12-05 竞价选股 占位按钮) -->
+        <!-- ⚠️ 只做按钮占位, **模式代码一行未写** —— 后端 /api/scan/start 不认这个 mode,
+             真开放前必须先在 auction_scan 里加一套独立参数 + server.py 加独立分支,
+             且绝不能复用 auction 的 SCAN_STATE / save_scan(归档一天只留一份, 会覆盖打板数据)。 -->
+        <button class="btn go dim" id="btn-scan-auction2" onclick="auc2Placeholder(event)" onmouseleave="hideTvTip()" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--gold);color:var(--gold)" title="竞价选股 · **尚未开放**(占位按钮, 模式代码未写) · 规划口径: 流通市值 160~400 亿, 其余条件同「竞价打板」">竞价选股</button>
+        <!-- <<< AUC2 END -->
+        <!-- v2.448 (2026-12-05 用户 m22333): 「概念突破」按钮已合并进这一颗 —— 窗口内点「行业 / 概念」切换 -->
+        <button class="btn go dim" onclick="bkOpenWin('industry')" ondblclick="bkOpenWin('industry',true)" id="btn-bk-ind" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--up);color:var(--up)" title="板块突破 · 等权合成指数做左峰突破判定 · 单击=开窗读上次落盘(秒回) / 再次单击=关闭 / 双击=启动刷新重扫 · **窗口内可切换「行业 / 概念」**">行业突破</button>
       </div>
     </div>
     <div style="padding:2px 6px;flex-shrink:0;border-top:1px solid var(--bd);margin-top:2px">
@@ -2757,7 +2763,10 @@ html[data-theme="light"] .ma-row.qf-hit,html[data-theme="light"] .pma-row.qf-hit
 </style>
 <div id="bk-win" style="display:none;flex-direction:column;position:fixed;z-index:9999;background:var(--win);border:1px solid var(--bd2);box-shadow:0 0 24px var(--sh-lg);border-radius:6px;overflow:hidden">
   <div id="bk-hd" style="display:flex;align-items:center;gap:8px;padding:3px 10px;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0">
-    <span id="bk-title" style="font-size:11px;font-weight:700;color:var(--up)">行业突破</span>
+    <span id="bk-title" style="font-size:11px;font-weight:700;color:var(--up)">板块突破</span>
+    <!-- v2.448 (2026-12-05 用户 m22333): 「概念突破」合并进来 —— 同窗内点这两颗切换 (照 .ma-tab 范式) -->
+    <span id="bk-tab-ind" class="ma-tab on" onclick="bkSwitch('industry')" title="行业突破 · 等权合成行业指数做左峰突破判定">行业</span>
+    <span id="bk-tab-con" class="ma-tab" onclick="bkSwitch('concept')" title="概念突破 · 等权合成概念指数做左峰突破判定">概念</span>
     <button class="btn sm" onclick="bkRunScan()" id="btn-bk-run" style="font-size:9px;padding:1px 8px;color:var(--up);border-color:var(--up)" title="启动刷新: 按本地同花顺官方指数日线重算三档左峰突破并落盘 (首次约10-40秒; 之后读盘秒回, 数据非高频, 无需反复点)">▶ 启动刷新</button>
     <span id="bk-msg" style="flex:1;font-size:9px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
     <button class="btn sm" onclick="bkCloseWin()" style="font-size:10px;padding:0 5px" title="关闭">✕</button>
@@ -4628,7 +4637,8 @@ function bkOpenWin(kind,force){
   if(bkCloseT){clearTimeout(bkCloseT);bkCloseT=null;}  // 双击force/重新开窗前清掉挂起关闭
   if(bkSt.lastK===kind&&Date.now()-bkSt.lastT<300&&!force)return; // 双击第二击跳过
   bkSt.lastK=kind;bkSt.lastT=Date.now();
-  if(bkSt.kind!==kind||!bkSt.open){bkSt.kind=kind;$('bk-title').textContent=(kind==='industry'?'行业':'概念')+'突破';}
+  if(bkSt.kind!==kind||!bkSt.open){bkSt.kind=kind;}
+  $('bk-title').textContent='板块突破';bkTabApply();   /* v2.448: 标题固定, 档位交给两颗 tab */
   var g=bkGeo(),w=$('bk-win');
   w.style.display='flex';w.style.left=g.left+'px';w.style.width=g.width+'px';
   w.style.top=g.top+'px';w.style.height=g.height+'px';
@@ -4638,6 +4648,32 @@ function bkOpenWin(kind,force){
   btnBright();  // v2.94m: 窗口开着 = 这个按钮亮 (行业/概念各认各的)
   if(force)bkRunScan();else bkLoad();
   bkBindResize();
+}
+// >>> v2.448 (2026-12-05 用户 m22333): 「概念突破」合并进「行业突破」—— 窗口内切档
+//   ⚠️ 只换 bkSt.kind + 重读落盘, **不关窗不重排几何**; gen 抢占照旧 (bkLoad 里 ++bkSt.gen)。
+function bkTabApply(){
+  var a=$('bk-tab-ind'), b=$('bk-tab-con');
+  if(a)a.classList.toggle('on', bkSt.kind==='industry');
+  if(b)b.classList.toggle('on', bkSt.kind==='concept');
+}
+function bkSwitch(kind){
+  if(kind!=='industry' && kind!=='concept')return;
+  if(bkSt.kind===kind)return;                 // 已经在这个档, 什么都不做
+  bkSt.kind=kind;
+  bkTabApply();
+  bkSetMsg('读取上次落盘结果...','');
+  bkLoad();
+}
+// >>> v2.448: 「竞价选股」占位按钮 —— **模式代码一行未写**, 点击只给个说明浮窗。
+//   浮窗复用现成的 #tv-tip (showTip), 不新造 CSS; onmouseleave 调 hideTvTip 关掉。
+function auc2Placeholder(ev){
+  if(typeof showTip!=='function')return false;
+  showTip(ev, '<b style="color:var(--gold)">竞价选股 · 尚未开放</b><br>'
+    +'当前只是占位按钮, 模式代码一行未写。<br>'
+    +'规划口径: 流通市值 <b>160~400 亿</b>, 其余条件同「竞价打板」。<br>'
+    +'勘察结论: 昨成交额 5000 万 / 竞总比 2% / 量比 5 三道门槛<b>不用改</b>;<br>'
+    +'但「昨竞价额 3000 万」与「现价 50 元上限」<b>必须改</b>(大市值票天然过不了)。');
+  return false;
 }
 function bkCloseWin(){if(bkCloseT){clearTimeout(bkCloseT);bkCloseT=null;}bkSt.open=false;bkSt.loading=false;bkSt.lastT=0;bkSt.lastK='';btnBright();var w=$('bk-win');winShrink(w,function(){w.style.display='none'});} // v2.57.2: lastT/lastK复位 → ✕/toggle关窗后300ms内快速重开不被双击守卫吞掉 | v2.81: 收回触发按钮
 function bkSetMsg(t,c){var m=$('bk-msg');if(!m)return;m.textContent=t;if(c==='err')m.style.color='var(--red)';else if(c==='busy')m.style.color='var(--cyan)';else if(c==='ok')m.style.color='var(--green)';else m.style.color='var(--tx3)';}
@@ -4716,7 +4752,7 @@ async function bkLoad(){
 }
 async function bkRunScan(){
   // v2.209: 「行业突破」/「概念突破」按钮在判定期间流彩, 出结果还原
-  var _rbId=(bkSt.kind==='industry')?'btn-bk-ind':'btn-bk-con';
+  var _rbId='btn-bk-ind';   /* v2.448: 概念突破按钮已合并, 只剩这一颗 */
   rbSet(_rbId,'bk',true);
   try{ return await _bkRunScanInner(); }
   finally{ rbSet(_rbId,'bk',false); }
@@ -4751,8 +4787,7 @@ function btnBright(){
   for(var k in ids){var b=$(ids[k]);if(b)b.classList.toggle('lit',k===m);}
   var w=$('btn-wl');if(w)w.classList.toggle('lit',m==='wl');
   // 这两个看窗口不看列表: bk-win 只有一个, bkSt.kind 记着它现在是行业还是概念
-  var bi=$('btn-bk-ind');if(bi)bi.classList.toggle('lit',!!(bkSt.open&&bkSt.kind==='industry'));
-  var bc=$('btn-bk-con');if(bc)bc.classList.toggle('lit',!!(bkSt.open&&bkSt.kind==='concept'));
+  var bi=$('btn-bk-ind');if(bi)bi.classList.toggle('lit',!!bkSt.open);   /* v2.448: 两颗并一颗, 窗开着就亮 */
 }
 // 列表内容变了 → 重记"列表现在展的是谁" + 重刷亮度
 function setListLit(m){_listMode=m||'';btnBright();}
