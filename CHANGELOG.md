@@ -20,6 +20,54 @@
 ---
 
 ---
+# v2.450 — 2026-12-05
+
+## 竞价选股: 独立存档目录 + 自动启动(链式, 距打板 >= 10 秒)
+
+用户需求 (m23554): 「用新的文件夹(和竞价打板的存档文件夹不同名)放存档文件, 放在"竞价打板"的选股存档文件的上一级文件夹中, 方便我调取查询。自动跑选股的时间比打板晚 10 秒就行, 避免拉频繁了被限流。」
+
+### 1) 独立存档目录 `data_archive/scan_auction2/`
+
+- `archive.py` 新增 `SCAN2_DIR = os.path.join(ARC_DIR, 'scan_auction2')` —— 与打板的 `SCAN_DIR`(`data_archive/scan/`) **同级**(都在 `data_archive/` 下) 且不同名。
+- `_scan_path / _same_day_scans / save_scan / _trim_scans / list_scans / load_scan / scan_days` 全部加 `scan_dir=None` 形参, 内部 `_sd = scan_dir or SCAN_DIR` —— **默认行为一字不变, 打板零风险**。
+- `selftest()` 新增 `days_auction2`。
+- 🔴 **为什么绝不能复用 `scan/`**: `archive.py:52 SCAN_KEEP_PER_DAY = 1` 每个决策日只留 1 份, `save_scan` 写完会 `os.unlink` 同日旧档 + `_trim_scans` 兜底 ⇒ 两个模式混进去会互相删除对方那天唯一的存档。而打板那份是 09:25 竞价快照, 过 09:30 永久不可再生。
+- 文件命名与打板完全一致: `auction2_<决策日>_<存盘日-时分秒>_<池+档位>.json` + `auction2_latest.json`。
+- `server.py`: 归档分支 `elif mode == 'auction2': _arc.save_scan(..., scan_dir=_arc.SCAN2_DIR)`(**打板那一支一个字节没动**); `/api/archive/scans` 与 `/api/archive/scan` 按 `mode == 'auction2'` 选目录 —— 后者必须按 mode 选, 否则读 `scan/` 会拿到打板那份张冠李戴。
+
+### 2) 自动启动 = 链式跟随(不是固定时点)
+
+🔴 **为什么不能做成独立的 09:25:40 时点**: `run_scan_async()`(`server.py:2116-2127`) 用**单例 `SCAN_STATE` + `scan_id` 换代**, 晚起的扫描会把先起的那个顶掉 —— 旧线程在 `_check_scan_id` 抛 `_ScanCancelled` 静默退出, 连结果、缓存槽、归档都不写。打板实测 3~20 秒, 若 09:25:40 直接起选股**极可能把打板掐掉**, 而打板的竞价数据过 09:30 永久丢失。
+
+⇒ 方案 = 在 `_auto_scan_auction()` 末尾起一个 `auto-auction2-chain` 守护线程:
+1. 1 秒粒度轮询等 `SCAN_STATE['running']` 变 False, 上限 `_AUC2_MAX_WAIT = 45.0` 秒; 超时则**放弃**并弹红色气泡(文案含「绝不顶掉打板」), 且**不记 `_AUC2_CHAIN['day']`** ⇒ 当天稍后还能补链。
+2. 补足到距打板起跑 `>= _AUC2_MIN_GAP = 10.0` 秒(避开限流)。
+3. `_AUC2_CHAIN['day']` 一天只链一次。
+4. 起 `run_scan_async('auction2', _ln, 'auto')`, 档位沿用打板同一个 `_ln`(来自 `auto_task.ui_lines()` 心跳, 非法兜底 `'4'`)。
+
+- `auto_task.py` 新增 `notify(title, line, level='info', task_key='')` = `_log_add` + `_ev_add(..., 'auc2', task_key)` 供链式线程发气泡。
+- **不进 `SLOTS` / `status()` / `run_now()` / `_done`** —— 它不是一个独立时点, 没有自己的时刻表。
+
+### 3) 前端文案修正
+
+- 状态条 tips 与按钮 title 里「本模式不写入每日归档(打板数据一个字节不动)」**已过时**, 改为「存档: data_archive/scan_auction2/ (独立目录, 与打板 scan/ 同级, 互不覆盖)」。
+- 调取方式 = 直接打开项目 `data_archive\scan_auction2\` 文件夹(终端内没有前端存档列表, 打板也没有 —— 两者保持一致)。
+
+### 4) 验证
+
+| 层 | 结果 |
+|---|---|
+| 单测(archive 分流/去重/一天一份/路径穿越/打板零变化) | 39/39 PASS |
+| 链式线程(从源码原文抽出整块 exec, 假 time/threading/SCAN_STATE) | 26/26 PASS |
+| 端到端(真实跑 `/api/scan/start?mode=auction2` -> 落盘 -> 读档 -> 跨目录读被拦) | 37/37 PASS |
+| JS 检查 `_chk286.py` | script blocks 24 / failed 0 |
+
+链式线程实测: 打板 3 秒 -> 选股 10.0 秒起; 打板 20 秒 -> 20.0 秒起(不多等); 打板 60 秒不结束 -> 不起选股, 45.0 秒放弃; 同日重复触发 -> 只起一次; 隔天 -> 正常起。
+
+### 5) 打板零污染
+
+`data_archive/scan/` 17 个文件哈希 + `auction_scan.py` sha16 (`32e416c4fd01dfc8`) 在全部改动前后**逐项一致**; 打板缓存槽内 `auction2_info` / `auction2_refs` 均为 None, 两模式完全隔离。
+
 # v2.449 — 2026-12-05 「竞价选股」模式正式开放 + 「行业突破」改名「板块突破」
 
 ## 改了什么

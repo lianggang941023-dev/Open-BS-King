@@ -2428,6 +2428,19 @@ def run_scan_async(mode='20', lines='4', pool='auto'):
                                info=SCAN_STATE.get('auction_info'),
                                extra={'pool_size': SCAN_STATE.get('pool_size'),
                                       'total': SCAN_STATE.get('total')})
+            # >>> AUCTION2 BEGIN (v2.450)
+            # 竞价选股也归档 —— 但写**自己的目录** data_archive/scan_auction2/,
+            #   绝不复用 scan/(archive.py 每个决策日只留 1 份, 混进去会永久删掉
+            #   打板那份不可再生的真竞价快照)。打板那一支一个字节没动。
+            elif mode == 'auction2':
+                _arc.save_scan(mode, pool, lines,
+                               [QuantHandler._summarize_result(None, r) for r in results[:500]],
+                               info=SCAN_STATE.get('auction2_info'),
+                               extra={'pool_size': SCAN_STATE.get('pool_size'),
+                                      'total': SCAN_STATE.get('total'),
+                                      'refs': len(SCAN_STATE.get('auction2_refs') or [])},
+                               scan_dir=_arc.SCAN2_DIR)
+            # <<< AUCTION2 END
         except Exception as _ae:
             _swlog('scan_archive', _ae)
 
@@ -7370,16 +7383,24 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/archive/scans':
                 """v2.323: 竞价打板归档清单（按日汇总 or 逐次明细）"""
                 _md = (qs.get('mode', 'auction') or 'auction').strip()
+                # v2.450: 竞价选股读自己的存档目录(与打板的 scan/ 同级、不同名)
+                _sd = (_arc.SCAN2_DIR if _md == 'auction2' else _arc.SCAN_DIR)
                 if (qs.get('by', '') or '') == 'day':
-                    self._json({'ok': True, 'days': _arc.scan_days(_md)})
+                    self._json({'ok': True, 'days': _arc.scan_days(_md, scan_dir=_sd)})
                 else:
                     self._json({'ok': True,
                                 'items': _arc.list_scans(_md,
-                                                         int(qs.get('limit', '100') or 100))})
+                                                         int(qs.get('limit', '100') or 100),
+                                                         scan_dir=_sd)})
 
             elif path == '/api/archive/scan':
                 """v2.323: 读一份竞价打板归档（file=裸文件名）"""
-                self._json(_arc.load_scan(qs.get('file', '')) or
+                # v2.450: 竞价选股的存档在另一个目录 —— 必须按 mode 选对目录,
+                #   否则读 scan/ 会拿到打板那份(mode='auction')的票, 张冠李戴。
+                _sd2 = (_arc.SCAN2_DIR
+                        if (qs.get('mode', '') or '').strip() == 'auction2'
+                        else _arc.SCAN_DIR)
+                self._json(_arc.load_scan(qs.get('file', ''), scan_dir=_sd2) or
                            {'ok': False, 'error': '没有这份归档'})
 
             elif path == '/api/board_overview':
@@ -10804,6 +10825,52 @@ if __name__ == '__main__':
         t = threading.Thread(target=run_scan_async,
                              args=('auction', _ln, 'auto'), daemon=True)
         t.start()
+        # >>> AUCTION2 BEGIN (v2.450 2026-12-05 用户 m23554)
+        # 「自动跑选股的时间比打板晚 10 秒」—— 做成**链式跟随**, 不新开时点。
+        #   🔴 为什么不能新开一个 09:25:40 的独立时点: run_scan_async 用**单例
+        #      SCAN_STATE + scan_id 换代**, 晚起的扫描会把先起的那个顶掉(旧线程在
+        #      _check_scan_id 抛 _ScanCancelled 静默退出, 连结果、缓存槽、归档都不写)。
+        #      打板实测 3~20 秒, 09:25:40 起选股极可能把打板掐掉 —— 而打板的竞价数据
+        #      过 09:30 永久丢失。⇒ 必须等打板**跑完**再起, 且起跑时刻不早于
+        #      打板起跑 +10 秒(两次全市场快照拉取至少隔 10 秒, 避开限流)。
+        _AUC2_MIN_GAP = 10.0     # 秒; 距打板起跑的最小间隔(用户 m23554「晚 10 秒」)
+        _AUC2_MAX_WAIT = 45.0    # 秒; 等打板结束的上限, 超过就放弃(绝不硬顶掉打板)
+        _auc2_day = datetime.now().strftime('%Y-%m-%d')
+        _AUC2_CHAIN = globals().setdefault('_AUC2_CHAIN', {'day': ''})
+
+        def _chain_auction2(_t0, _ln2, _day):
+            try:
+                # ① 等打板那一趟结束(running 变 False)
+                _t1 = time.time()
+                _ok = False
+                while time.time() - _t1 < _AUC2_MAX_WAIT:
+                    if not SCAN_STATE.get('running'):
+                        _ok = True
+                        break
+                    time.sleep(1.0)
+                if not _ok:
+                    auto_task.notify('竞价选股', '✗ 打板 45 秒未结束, 本次选股放弃(绝不顶掉打板)',
+                                     'err', 'auction2')
+                    return
+                # ② 距打板起跑至少 10 秒
+                _left = _AUC2_MIN_GAP - (time.time() - _t0)
+                if _left > 0:
+                    time.sleep(_left)
+                # ③ 一天只链一次(打板被手动重跑时不重复拉快照)
+                if _AUC2_CHAIN.get('day') == _day:
+                    return
+                _AUC2_CHAIN['day'] = _day
+                auto_task.notify('竞价选股', '▶ 竞价选股 自动发起 (打板已跑完, 间隔 ≥10 秒)',
+                                 'info', 'auction2')
+                threading.Thread(target=run_scan_async,
+                                 args=('auction2', _ln2, 'auto'), daemon=True).start()
+            except Exception as _ce:
+                auto_task.notify('竞价选股', '✗ 选股链式启动失败: %s' % str(_ce)[:120],
+                                 'err', 'auction2')
+
+        threading.Thread(target=_chain_auction2, args=(time.time(), _ln, _auc2_day),
+                         name='auto-auction2-chain', daemon=True).start()
+        # <<< AUCTION2 END
         return {'ok': True, 'mode': 'auction', 'lines': _ln, 'pool': 'auto',
                 'note': ('已有扫描在跑, 本次已接管' if _w else '已发起竞价扫描 (%s线档)' % _ln)}
 

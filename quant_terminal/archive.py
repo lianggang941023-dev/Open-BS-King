@@ -40,6 +40,16 @@ import datetime
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARC_DIR = os.path.join(ROOT, 'data_archive')
 SCAN_DIR = os.path.join(ARC_DIR, 'scan')
+# v2.450 (2026-12-05 用户 m23554): 竞价选股的存档目录。
+#   ★ 与打板的 scan/ **同级**(都直接在 data_archive/ 下)且**不同名** —— 用户原话:
+#     「用新的文件夹(和竞价打板的存档文件夹不同名)放存档文件, 放在"竞价打板"的
+#      选股存档文件的上一级文件夹中, 方便我调取查询」。
+#   ★ 为什么绝不能复用 scan/: `SCAN_KEEP_PER_DAY = 1` 每个决策日只留一份,
+#     save_scan 写完会 os.unlink 同日旧档 + _trim_scans 兜底 —— 两个模式混进去会
+#     互相删除对方那天唯一的存档, 而打板那份是真竞价快照, 不可再生。
+#   ★ 复用同一套 save_scan/_trim_scans 逻辑, 只是多一个 scan_dir 参数 ⇒ 质量分级
+#     (live > locked > replay)、一天一份、_latest 指针、文件名规则全部与打板一致。
+SCAN2_DIR = os.path.join(ARC_DIR, 'scan_auction2')
 WIN_DIR = os.path.join(ARC_DIR, 'window')
 
 # 单次扫描归档里最多留多少行 —— 竞价打板一天最多几十只；
@@ -117,7 +127,7 @@ def _trade_of(info, fallback=''):
     return fallback or time.strftime('%Y%m%d')
 
 
-def _scan_path(mode, trade8, ts=None, tag=''):
+def _scan_path(mode, trade8, ts=None, tag='', scan_dir=None):
     """文件名：`<mode>_<决策日>_<存盘日-时分秒>_<池+档位>.json`
 
     例 `auction_20261113_20261115-051308_auto4.json`
@@ -126,7 +136,7 @@ def _scan_path(mode, trade8, ts=None, tag=''):
     t = ts or time.time()
     stamp = time.strftime('%Y%m%d-%H%M%S', time.localtime(t))
     safe = lambda s: ''.join(c for c in str(s) if c.isalnum() or c in '-')[:20]
-    return os.path.join(SCAN_DIR, '%s_%s_%s_%s.json'
+    return os.path.join(scan_dir or SCAN_DIR, '%s_%s_%s_%s.json'
                         % (safe(mode), safe(trade8), stamp, safe(tag) or 'x'))
 
 
@@ -152,23 +162,25 @@ def _scan_quality(info):
     return {'live': 3, 'locked': 2, 'replay': 1}.get(m, 0)
 
 
-def _same_day_scans(mode, trade8):
+def _same_day_scans(mode, trade8, scan_dir=None):
     """该 mode 在该决策日已有哪些正式归档 —— 返回 [(文件名, 质量)]，质量高的在前。
 
     同质量时按文件名倒序（文件名里带存盘时刻 ⇒ 新的在前），与 `_trim_scans` 一致。
     `<mode>_latest.json` 指针不算。
+    v2.450: scan_dir 给「竞价选股」用独立目录, 默认仍是打板的 SCAN_DIR。
     """
     out = []
+    _sd = scan_dir or SCAN_DIR
     try:
-        if not os.path.isdir(SCAN_DIR):
+        if not os.path.isdir(_sd):
             return out
-        for fn in os.listdir(SCAN_DIR):
+        for fn in os.listdir(_sd):
             if not fn.endswith('.json') or fn.endswith('_latest.json'):
                 continue
             parts = fn[:-5].split('_')
             if len(parts) < 4 or parts[0] != str(mode) or parts[1] != str(trade8):
                 continue
-            d = _read_json(os.path.join(SCAN_DIR, fn)) or {}
+            d = _read_json(os.path.join(_sd, fn)) or {}
             out.append((fn, _scan_quality(d.get('info'))))
     except Exception:
         return out
@@ -176,7 +188,8 @@ def _same_day_scans(mode, trade8):
     return out
 
 
-def save_scan(mode, pool, lines, rows, info=None, extra=None, force=False):
+def save_scan(mode, pool, lines, rows, info=None, extra=None, force=False,
+              scan_dir=None):
     """把一次扫描的**全部行、全部字段**写档。返回写成的路径，失败返回 ''。
 
     rows   : 已经过 _summarize_result() 的行（与前端列表、scan_cache.json 完全同构）
@@ -185,7 +198,8 @@ def save_scan(mode, pool, lines, rows, info=None, extra=None, force=False):
     另写一份 `<mode>_latest.json`，方便「只想看最近一次」的读者直接读。
     """
     try:
-        if not _ensure(SCAN_DIR):
+        _sd = scan_dir or SCAN_DIR
+        if not _ensure(_sd):
             return ''
         rows = list(rows or [])[:SCAN_MAX_ROWS]
         cols = []
@@ -204,7 +218,7 @@ def save_scan(mode, pool, lines, rows, info=None, extra=None, force=False):
         #   等于把不可再生的原始数据丢了。反之，已有的是盘后档、来的是真竞价档，
         #   就照常写、写完把旧的删掉。
         q_new = _scan_quality(info)
-        old_same_day = _same_day_scans(mode, trade8)
+        old_same_day = _same_day_scans(mode, trade8, scan_dir=_sd)
         if old_same_day and not force and old_same_day[0][1] > q_new:
             return ''
         doc = {
@@ -231,19 +245,19 @@ def save_scan(mode, pool, lines, rows, info=None, extra=None, force=False):
                                    separators=(',', ':')).encode('utf-8', 'replace')).hexdigest()
         if _LAST_SCAN_HASH.get(mode) == h and not force:
             return ''
-        p = _scan_path(mode, trade8, tag='%s%s' % (pool, lines))
+        p = _scan_path(mode, trade8, tag='%s%s' % (pool, lines), scan_dir=_sd)
         _atomic_write(p, txt)
-        _atomic_write(os.path.join(SCAN_DIR, '%s_latest.json' % str(mode)), txt)
+        _atomic_write(os.path.join(_sd, '%s_latest.json' % str(mode)), txt)
         _LAST_SCAN_HASH[mode] = h
         # v2.332: 写成功之后再删同一天的旧档 —— **绝不允许先删后写**（写失败就把唯一一份丢了）
         for _fn, _q in old_same_day:
             try:
-                _p_old = os.path.join(SCAN_DIR, _fn)
+                _p_old = os.path.join(_sd, _fn)
                 if os.path.abspath(_p_old) != os.path.abspath(p):
                     os.unlink(_p_old)
             except Exception:
                 pass
-        _trim_scans(mode)          # v2.332: 兜底 —— 每个决策日只留 1 份
+        _trim_scans(mode, scan_dir=_sd)   # v2.332: 兜底 —— 每个决策日只留 1 份
         return p
     except Exception:
         return ''
@@ -252,7 +266,7 @@ def save_scan(mode, pool, lines, rows, info=None, extra=None, force=False):
 _LAST_SCAN_HASH = {}   # mode -> md5(rows)，跳过「内容没变」的重复归档
 
 
-def _trim_scans(mode, keep_per_day=None):
+def _trim_scans(mode, keep_per_day=None, scan_dir=None):
     """同一决策日只留 keep_per_day 份（v2.332 起默认 1 份），多的删掉。
 
     排序 = **质量优先、再按存盘时刻**（live > locked > replay > 未知）。
@@ -261,9 +275,10 @@ def _trim_scans(mode, keep_per_day=None):
     返回删掉的个数。
     """
     keep = int(keep_per_day or SCAN_KEEP_PER_DAY)
+    _sd = scan_dir or SCAN_DIR
     try:
         by_day = {}
-        for fn in os.listdir(SCAN_DIR):
+        for fn in os.listdir(_sd):
             if not fn.endswith('.json') or fn.endswith('_latest.json'):
                 continue
             parts = fn[:-5].split('_')
@@ -279,12 +294,12 @@ def _trim_scans(mode, keep_per_day=None):
             #   一旦只按名字排，被删掉的会是那天真正的竞价数据。
             _q = {}
             for fn in files:
-                _d = _read_json(os.path.join(SCAN_DIR, fn)) or {}
+                _d = _read_json(os.path.join(_sd, fn)) or {}
                 _q[fn] = _scan_quality(_d.get('info'))
             files.sort(key=lambda f: (_q.get(f, 0), f), reverse=True)
             for fn in files[keep:]:
                 try:
-                    os.unlink(os.path.join(SCAN_DIR, fn))
+                    os.unlink(os.path.join(_sd, fn))
                     n += 1
                 except Exception:
                     pass
@@ -293,18 +308,20 @@ def _trim_scans(mode, keep_per_day=None):
         return 0
 
 
-def list_scans(mode='', limit=100):
-    """列出归档文件（新的在前）。mode 为空 = 全部模式。"""
+def list_scans(mode='', limit=100, scan_dir=None):
+    """列出归档文件（新的在前）。mode 为空 = 全部模式。
+    v2.450: scan_dir 给「竞价选股」用独立目录, 默认仍是打板的 SCAN_DIR。"""
     out = []
+    _sd = scan_dir or SCAN_DIR
     try:
-        if not os.path.isdir(SCAN_DIR):
+        if not os.path.isdir(_sd):
             return out
-        for fn in os.listdir(SCAN_DIR):
+        for fn in os.listdir(_sd):
             if not fn.endswith('.json') or fn.endswith('_latest.json'):
                 continue
             if mode and not fn.startswith(str(mode) + '_'):
                 continue
-            p = os.path.join(SCAN_DIR, fn)
+            p = os.path.join(_sd, fn)
             try:
                 st = os.stat(p)
             except Exception:
@@ -317,25 +334,25 @@ def list_scans(mode='', limit=100):
         return out
 
 
-def load_scan(name):
+def load_scan(name, scan_dir=None):
     """按文件名读一份归档（name 只允许归档目录里的裸文件名，绝不允许路径穿越）"""
     try:
         nm = os.path.basename(str(name or ''))
         if not nm.endswith('.json'):
             return None
-        return _read_json(os.path.join(SCAN_DIR, nm))
+        return _read_json(os.path.join(scan_dir or SCAN_DIR, nm))
     except Exception:
         return None
 
 
-def scan_days(mode='auction'):
+def scan_days(mode='auction', scan_dir=None):
     """有哪些交易日有归档 —— 给「历史」列表用。
 
     按**决策日**（文件名第 2 段 / doc['trade_date']）分组，不是按存盘日。
     文件名 `auction_20261113_20261115-051308_auto4.json` ⇒ split('_') = [mode, 决策日, 存盘, tag]
     """
     days = {}
-    for it in list_scans(mode=mode, limit=100000):
+    for it in list_scans(mode=mode, limit=100000, scan_dir=scan_dir):
         parts = it['file'][:-5].split('_')
         day = parts[1] if len(parts) > 1 and len(parts[1]) == 8 and parts[1].isdigit() else ''
         if not day:
@@ -462,6 +479,8 @@ def selftest():
          'windows': window_info()}
     r['scans'] = list_scans(limit=5)
     r['days_auction'] = scan_days('auction')[:5]
+    # v2.450: 竞价选股那份(独立目录 data_archive/scan_auction2/)
+    r['days_auction2'] = scan_days('auction2', scan_dir=SCAN2_DIR)[:5]
     return r
 
 

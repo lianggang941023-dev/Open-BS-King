@@ -236,6 +236,21 @@ def _round_of(key):
     return ''
 
 
+def notify(title, line, level='info', task_key=''):
+    """v2.450: 给 server 侧**链式**任务补一条气泡 + 日志(不占时点名额、不写 _done)
+
+    「竞价选股」不是独立时点 —— 它挂在「竞价打板」那一趟后面链式起(等打板跑完再起,
+    且距打板起跑至少 10 秒, 避开限流), 所以不进 SLOTS / status() 的时点表,
+    只在这里补一条气泡让用户看得见。
+    """
+    try:
+        _log_add(level, line)
+        _ev_add(title, line, level, 'auc2', task_key)
+        return True
+    except Exception:
+        return False
+
+
 def ev_since(after=0):
     """给 /api/auto_task/events 用：序号 > after 的事件"""
     try:
