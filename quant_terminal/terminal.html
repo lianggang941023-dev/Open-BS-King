@@ -9850,14 +9850,14 @@ function qcyBtn(){
     el.innerHTML=want;
     el.setAttribute('data-ic',pulling?'p':'s');
   }
-  // v2.451c: 失败态让边框跟着字色一起变橙 —— 只变字色会看起来像"点了一半"
+  // v2.451: 失败态让边框跟着字色一起变橙 —— 只变字色会看起来像"点了一半"
   var _clr=pulling?(QCY.errs?'var(--orange)':'var(--cyan)'):'var(--tx3)';
   el.style.color=_clr;
   el.style.borderColor=pulling?_clr:'var(--bd)';
   el.style.opacity=tr?'1':'0.6';
   el.style.cursor=tr?'pointer':'not-allowed';
   var cd=Math.ceil((QCY_SLOT-(Date.now()%QCY_SLOT))/1000);
-  // v2.451b: 直接写 data-bs-tip —— 本终端有自建气泡, bsConv() 见到 title 会**永久摘走**,
+  // v2.451: 直接写 data-bs-tip —— 本终端有自建气泡, bsConv() 见到 title 会**永久摘走**,
   //   而它只在 DOM 变化时触发, 所以这里写 el.title 会时灵时不灵。data-bs-tip 才是权威字段。
   var tip=(tr
     ? ('实时刷新 已'+(QCY.on?'开启':'暂停')
