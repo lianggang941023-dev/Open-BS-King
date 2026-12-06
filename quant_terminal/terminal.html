@@ -8253,6 +8253,10 @@ async function renderDSWin(){
     +'<span style="flex:1"></span>'
     // v2.386 (2026-11-25 用户 m04205): 数据同步 —— 只拉行情数据, 不动代码。
     //   项目由「代码 + 数据」两部分组成: 更新版本=两者一起, 数据同步=只拉 kline_data/dragon_data。
+    // v2.453 (2026-12-06 用户 m24930): 数据修复 —— 三块查漏补缺, 放在「数据同步」前面。
+    //   「数据同步」是从 GitHub 拉别人推上去的数据; 「数据修复」是本地缺了、自己去同花顺补。
+    //   只在非交易时段可用(后端有闸, 交易时段点了会直接拒绝并说明原因)。
+    +'<button class="btn sm" onclick="dsKlineRepair()" style="font-size:9px" data-bs-tip="本地数据缺了(落后几天/几周)时用: 查个股日K + 板块指数 + 行业/概念映射表三块的缺口, 从同花顺历史接口补齐, 个股按除权因子修正历史价\n\n只在非交易时段可用; 跑完刷新页面即可, 不用重启\n通常 5~25 分钟(取决于落后多少)">数据修复</button>'
     +'<button class="btn sm" onclick="dsDataSync()" style="font-size:9px" title="只同步行情数据 (kline_data / dragon_data), 不动代码与配置 —— 同步完刷新页面即可, 不用重启">数据同步</button>'
     +'<button class="btn sm" onclick="dsVerCheck(1)" style="font-size:9px" title="去 GitHub 查有没有新版本 (优先走 HTTP, 不需要本机装 git)">检查更新</button>'
     +'<button class="btn sm" onclick="dsVerPull()" style="font-size:9px" title="有 git 且是 git 副本 → git pull 整仓更新 (代码+数据); 否则 → 下载 GitHub zip 覆盖代码与数据 (data_sources.json 等配置一律不动)">更新版本</button>'
@@ -8366,6 +8370,44 @@ function dsVerCheck(force){
 // v2.386 (2026-11-25 用户 m04205): 数据同步 —— 只拉行情数据。
 //   与「更新版本」的分工: 更新版本 = 代码 + 数据整仓更新(要重启);
 //   数据同步 = 只拉 kline_data / dragon_data(不用重启, 刷新页面即可)。
+// v2.453 (2026-12-06 用户 m24930): 数据修复 —— 后台线程跑, 这里只负责发车 + 轮询进度。
+//   后端 /api/kline/repair 立刻返回(已在跑则拒绝), 真活儿在 kline_repair.py 的 daemon 线程里;
+//   /api/kline/repair/progress 回 {running, done, ok, phase, msg, elapsed, result, log}。
+//   轮询 2 秒一次 —— 全市场 5593 只按实测 11.7 次/秒要 8~25 分钟, 1 秒轮询没有意义。
+var _krTimer = null;
+function dsKlineRepair(){
+  var msg=$('ds-ver-msg');
+  if(_krTimer){ if(msg){msg.style.color='var(--tx3)';msg.textContent='数据修复已在运行中…';} return; }
+  if(msg){ msg.style.color='var(--tx3)'; msg.textContent='正在启动数据修复…'; }
+  post('/api/kline/repair',{}).then(function(d){
+    if(!d||d._err){ if(msg){msg.style.color='var(--red)';msg.textContent='数据修复启动失败: '+((d&&d._err)||'未知');} return; }
+    if(!d.ok){
+      if(msg){ msg.style.color='var(--red)'; msg.textContent=d.msg||'数据修复未能启动'; }
+      return;
+    }
+    if(msg){ msg.style.color='var(--gold)'; msg.textContent='数据修复已启动，正在检测缺口…（通常 5~25 分钟）'; }
+    _krTimer=setInterval(dsKlineRepairPoll, 2000);
+    dsKlineRepairPoll();
+  });
+}
+function dsKlineRepairPoll(){
+  var msg=$('ds-ver-msg');
+  api('/api/kline/repair/progress').then(function(d){
+    if(!d||d._err) return;
+    if(msg && d.phase){
+      msg.style.color = d.done ? (d.ok?'var(--gold)':'var(--red)') : 'var(--tx2)';
+      msg.textContent = (d.done ? (d.msg||d.phase) : ('修复中：'+d.phase)) + '（已用 '+Math.round(d.elapsed||0)+' 秒）';
+    }
+    if(d.done){
+      if(_krTimer){ clearInterval(_krTimer); _krTimer=null; }
+      // 数据变了 -> 市场环境/板块/概念那几块各有自己的缓存, 不重拉会显示旧数据
+      if(d.ok){
+        try{ if(typeof window.regLoad==='function') regLoad(true); }catch(e){}
+        try{ if(typeof window.mcapLoad==='function') mcapLoad(); }catch(e){}
+      }
+    }
+  });
+}
 function dsDataSync(){
   var msg=$('ds-ver-msg');
   if(msg){ msg.style.color='var(--tx3)';

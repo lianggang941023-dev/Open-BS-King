@@ -8020,6 +8020,19 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                         pass
                 self._json(_cv)
 
+            # v2.453 (2026-12-06 用户 m24930): 数据修复进度 (前端 2 秒轮一次)。
+            #   启动是 POST /api/kline/repair, 这里是 GET —— 与 board_rebuild 同一范式。
+            elif path == '/api/kline/repair/progress':
+                try:
+                    from quant_terminal import kline_repair as _KR
+                    _kr = _KR.state()
+                except Exception as _e:
+                    self._json({'ok': False, 'error': 'import',
+                                'msg': '数据修复模块加载失败: %s' % _e})
+                    return
+                _kr['elapsed'] = round(time.time() - (_kr.get('started') or time.time()), 1)
+                self._json(_kr)
+
             elif path == '/api/board_rebuild/progress':
                 """v2.417: 成分股重建进度 (前端 1.5 秒轮一次)。running 时把 details 摘掉, 省带宽。"""
                 _st = dict(MAP_RB_STATE)
@@ -8695,6 +8708,27 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             #   与「更新版本」分工: 那个是代码+数据整仓更新, 这个是纯数据增量。
             if path == '/api/version/data_sync':
                 self._json(_do_data_sync())
+                return
+            # v2.453 (2026-12-06 用户 m24930): 「数据修复」—— 三块查漏补缺
+            #   (个股日K + 板块指数 + 行业/概念映射表)。只在**非交易时段**允许。
+            #   🔴 为什么不复用「快照更新」: 那个落后 >=2 天就把全市场 5593 只逐只丢给
+            #      `_tencent_rewrite_tail()`, 单线程 + 每只 sleep 1.3s ≈ 2 小时, 而且
+            #      腾讯 fqkline 本身在风控。详见 quant_terminal/kline_repair.py 开头。
+            if path == '/api/kline/repair':
+                _kr_st = get_trading_status()
+                if _kr_st in ('MORNING', 'AFTERNOON', 'AUCTION'):
+                    self._json({'ok': False, 'error': 'trading',
+                                'msg': '交易时段不能跑数据修复（当前 %s）—— '
+                                       '请在收盘后或非交易日使用' % _kr_st,
+                                'trading_status': _kr_st})
+                    return
+                try:
+                    from quant_terminal import kline_repair as _KR
+                except Exception as _e:
+                    self._json({'ok': False, 'error': 'import',
+                                'msg': '数据修复模块加载失败: %s' % _e})
+                    return
+                self._json(_KR.start(str(BASE_DIR), clear_caches=_clear_data_caches))
                 return
             # v2.417 (用户 m13320): 板块实时 →「成分股重建」—— 同花顺 fuyao 重建三张 map。
             #   后台线程跑 (30~40 秒), 立刻返回; 前端轮询 /api/board_rebuild/progress。
