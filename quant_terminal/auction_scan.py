@@ -990,9 +990,11 @@ def classify(r):
     # ④ 现价 < 50 元  (v2.254 由 20 放宽; 20~50 元之间界面上标红提醒)
     if r['price'] >= PRICE_MAX:
         miss.append('现价%.2f≥%g' % (r['price'], PRICE_MAX))
-    # ⑤ 昨日阳线 (收≥开, 含平盘)
-    if not r['prev_bullish']:
-        miss.append('昨收阴线')
+    # ⑤ 昨日阳线 (收≥开, 含平盘) —— v2.456 起废止 (用户 m28590)
+    #   理由: 票能不能进列表本来就不该限制昨日 K 线阴阳; 而「弱转强」判据 (type_text)
+    #   本身就要求昨阴线 —— 这两条规则互斥, 等于弱转强永远被自己的门槛拦在门外。
+    #   17 天实测: 9 只弱转强均值 +2.11% / 5胜4负, 远好于整体, 却被全部标成淘汰。
+    #   ⚠ prev_bullish / prev_yin 两个字段仍照旧下发 (前端 aucW2S 彩虹染色要用 prev_yin)。
     # ⑥ 20日内现涨停 (不含当日)
     if not r['limitup_20']:
         miss.append('20日内无涨停')

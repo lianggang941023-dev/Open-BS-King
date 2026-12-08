@@ -2372,7 +2372,7 @@ th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offse
         <!-- ⚠️ 只做按钮占位, **模式代码一行未写** —— 后端 /api/scan/start 不认这个 mode,
              真开放前必须先在 auction_scan 里加一套独立参数 + server.py 加独立分支,
              且绝不能复用 auction 的 SCAN_STATE / save_scan(归档一天只留一份, 会覆盖打板数据)。 -->
-        <button class="btn go dim" id="btn-scan-auction2" onclick="viewCached('auction2')" ondblclick="startScan('auction2')" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--gold);color:var(--gold)" title="竞价选股 · 流通市值 160~400 亿 · 昨成交额 &gt;=1 亿 · 昨竞价额 &gt;1000 万(自己按「昨竞额(万)」二次筛) · 现价 &lt;=100 元 · 保留 20 日涨停 · 其余条件同「竞价打板」(昨阳线照搬不动) · 单击=看上次结果 / **双击=现在开始选股**(须在 09:25~09:29 之间跑) · 存档在 data_archive/scan_auction2/(与打板 scan/ 同级, 互不覆盖) · 调取: 直接打开项目 data_archive\scan_auction2\ 文件夹(文件命名规则与打板 scan\ 完全一致)">竞价选股</button>
+        <button class="btn go dim" id="btn-scan-auction2" onclick="viewCached('auction2')" ondblclick="startScan('auction2')" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--gold);color:var(--gold)" title="竞价选股 · 流通市值 160~400 亿 · 昨成交额 &gt;=1 亿 · 昨竞价额 &gt;1000 万(自己按「昨竞额(万)」二次筛) · 现价 &lt;=100 元 · 保留 20 日涨停 · 其余条件同「竞价打板」(昨阳线已于 v2.456 与打板同步废止) · 单击=看上次结果 / **双击=现在开始选股**(须在 09:25~09:29 之间跑) · 存档在 data_archive/scan_auction2/(与打板 scan/ 同级, 互不覆盖) · 调取: 直接打开项目 data_archive\scan_auction2\ 文件夹(文件命名规则与打板 scan\ 完全一致)">竞价选股</button>
         <!-- <<< AUC2 END -->
         <!-- v2.448 (2026-12-05 用户 m22333): 「概念突破」按钮已合并进这一颗 —— 窗口内点「行业 / 概念」切换 -->
         <button class="btn go dim" onclick="bkOpenWin('industry')" ondblclick="bkOpenWin('industry',true)" id="btn-bk-ind" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--up);color:var(--up)" title="板块突破 · 行业板块与概念板块的左峰突破判定, 等权合成指数 · 单击=开窗读上次落盘(秒回) / 再次单击=关闭 / 双击=启动刷新重扫 · **窗口内点「行业 / 概念」切换**">板块突破</button>
@@ -8879,20 +8879,22 @@ function aucTvCol(v){
   if(v<22)return 'var(--gold)';
   return 'var(--red)';
 }
-// 乖离率(昨日收盘偏离 MA20 %) — v2.428 重定档 (13 天 328 只 + 7 年 39.9 万条交叉验证):
-//   0~15%   灰   最差「半山腰」: 7年 0~5% 只有 40.21%(全档最低) / 5~10% 40.72%; 13 天 5~10% 只有 29.8%
-//   15~30%  淡黄 7年 43.0%~44.4%
-//   -15~-5% 金   7年 44.4%~49.5% (越超跌越好)
-//   < -15%  红   7年 53.99% / 均 +0.655% / t=+14.94 —— 全档最好, 显著性极强
-//   ⚠ 13 天小样本在深跌端与 7 年相反 (-20~-10% 只有 37.8%), 但 n 仅 7~37, 以 7 年为准。
+// 乖离率(昨日收盘偏离 MA21 %) — v2.456 重定档 (17 天 11-13~12-07 实测, 仅可买口径 276 只):
+//   >=25%   红    65.6% / 均 +2.03% (32 只) —— 最好
+//   0~5%    橙    58.7% / 均 +0.59% (46 只)
+//   <0%     金    58.0% / 均 +0.92% (81 只)
+//   15~25%  淡黄  37.5% / 均 +0.83% (24 只)
+//   5~15%   灰    31.2% / 均 -3.11% (93 只) —— 「死亡带」, 唯一负收益档
+//   ⚠ 旧档(<-15红/-15~-5金/-5~0淡黄/0~15灰/>=15淡黄) 与实测档位完全不对齐, v2.456 废止。
+//   ⚠ 口径是 MA21 不是 MA20 (engine.bias20 变量名是历史遗留, 实际算的是 MA21)。
 function aucBiasCol(v){
   if(v==null||isNaN(v))return 'var(--tx3)';
   v=Number(v);
-  if(v< -15)return 'var(--red)';
-  if(v< -5) return 'var(--gold)';
-  if(v<0)   return 'var(--lyellow)';
-  if(v<15)  return 'var(--tx3)';
-  return 'var(--lyellow)';
+  if(v>=25) return 'var(--red)';
+  if(v>=15) return 'var(--lyellow)';
+  if(v>=5)  return 'var(--tx3)';
+  if(v>=0)  return 'var(--orange)';
+  return 'var(--gold)';
 }
 // 昨总额(亿) = 昨日全天成交额 — v2.428 新增 (13 天 328 只可买样本, 今开买->次开卖):
 //   <1亿 29.1%/均-1.75% | 1~2亿 41.8% | 2~4亿 44.9% | 4~8亿 55.9% | >=8亿 63.6%
@@ -8982,11 +8984,14 @@ function aucTurnTip(r){
 }
 function aucBiasTip(r){
   var bv=(r.bias_val==null?null:Number(r.bias_val));
-  return '乖离率 = 昨日收盘价偏离 MA20 的百分比  '+(bv==null?'--':(fmt(bv,2)+'%'))+'\n'
-    +'· 越低越好: <-15% 最好(7年 53.99%), -15~-5% 次之(44.4~49.5%)\n'
-    +'· 0~15% 是「半山腰」最差档 (7年 40.21~43.4%), 13 天 5~10% 只有 29.8%\n'
-    +'· >=15% 反而回升一点, 但不如深跌端\n'
-    +'· 染色: 灰(0~15) → 淡黄(0~-5 与 >=15) → 金(-15~-5) → 红(<-15)';
+  return '乖离率 = 昨日收盘价偏离 MA21 的百分比  '+(bv==null?'--':(fmt(bv,2)+'%'))+'\n'
+    +'· 17 天实测胜率 (11-13~12-07, 仅可买 276 只, 今开买→次开卖):\n'
+    +'    >=25%  65.6%  均 +2.03%  ← 最好\n'
+    +'    0~5%   58.7%  均 +0.59%\n'
+    +'    <0%    58.0%  均 +0.92%\n'
+    +'    15~25% 37.5%  均 +0.83%\n'
+    +'    5~15%  31.2%  均 -3.11%  ← 「死亡带」, 唯一负收益档\n'
+    +'· 染色: 红(>=25) → 橙(0~5) → 金(<0) → 淡黄(15~25) → 灰(5~15 死亡带)';
 }
 var _aucTipRows = {};   // 代码 → 当前渲染的整行对象 (只在竞价打板模式填)
 function _aucAmtW(v){   // 元 → 万/亿 人读
@@ -9542,7 +9547,7 @@ function resetTableHead(headMode){
     // v2.292/v2.341：「竞价占比」改名「竞总比」并加一层「竞昨比」——竞总比 = 竞价额 ÷ 昨日全天成交额；
     //   竞昨比 = 竞价额 ÷ 昨日竞价额，显示 xN(150% → x1.5)。两档**点表头切换**、状态进 localStorage。
     midTh='<th class="th-flip" data-col="auct_ratio" onclick="qsFlipRatio(event)" style="width:56px" title="竞总比 = 竞价成交额 ÷ 昨日全天成交额 (入选区间 >=2%, v2.296 起不设上限: 太小=没人认可, 越大=竞价阶段资金越关注); 竞昨比 = 今日竞价额 ÷ 昨日竞价额 (x1.5 = 今天是昨天的 150%, 昨日竞价额只能回溯最近5个交易日, 更早显示 --)"><span class="hdr-swap"><i>竞总比</i><i>竞昨比</i></span></th><th data-col="vol_ratio" onclick="sortTable(\'vol_ratio\')" style="width:50px" title="量比 = 竞价量 ÷ (前5日均量 ÷ 240) — 入选条件 >1">量比</th><th class="th-flip" data-col="seal_rate" data-col2="prev_amt_yi" onclick="qsFlipSeal(event)" style="width:62px" title="点一下切换「封板率 / 昨总额(亿)」—— 封板率 = 最近500根K线里「收盘涨停」根数 ÷ 「最高价涨幅>9.5%」根数 × 100% (分母按最高价算: 盘中摸过9.5%就算一次, 分子要收盘真封住); 昨总额 = 昨日全天成交额(亿), <1亿最差"><span class="hdr-swap"><i>封板率</i><i>昨总额(亿)</i></span></th>';
-    recTh='<th class="th-flip" data-col="turnover" data-col2="bias_val" onclick="qsFlipTurn(event)" style="width:50px" title="点一下切换「换手 / 乖离率」—— 换手 = 成交量 ÷ 自由流通股本 (10:00 前是昨日全天, 之后是当日实时); 乖离率 = 昨日收盘偏离 MA20 的百分比, 越低越好, 0~15% 是「半山腰」最差档"><span class="hdr-swap"><i>换手</i><i>乖离率</i></span></th>'
+    recTh='<th class="th-flip" data-col="turnover" data-col2="bias_val" onclick="qsFlipTurn(event)" style="width:50px" title="点一下切换「换手 / 乖离率」—— 换手 = 成交量 ÷ 自由流通股本 (10:00 前是昨日全天, 之后是当日实时); 乖离率 = 昨日收盘偏离 MA21 的百分比, 5~15% 是「死亡带」(17天实测胜率 31.2% 唯一负收益档), >=25% 最好(65.6%)"><span class="hdr-swap"><i>换手</i><i>乖离率</i></span></th>'
       // v2.425 (2026-12-01 用户 m16328): 这一列表头点一下在「结论 / 类型」之间切换 ——
       //   用的是和「竞总比/竞昨比」同一套 .hdr-swap 双行叠放机制(不是重画表头, 所以不闪)。
       //   左边 data-col 仍是 verdict_tx (排序默认按结论), 类型排序用 type_tx。
