@@ -136,6 +136,33 @@ INDEX_CODES = set(_idxr.BAR_CODES)
 # 原先这份 dict 长在 get_market_indices() 函数体里, AI 侧拿不到 ⇒ 用户问「上证指数」
 # 时工具只能回"没找到"。原则同 INDEX_CODES: 一处定义, 不许长出第二份。
 INDEX_NAMES = {c: _idxr.name_of(c) for c in _idxr.BAR_CODES}
+
+# v2.454 (用户 m26227): src='sector' 的指数(881157 证券)走 sector_kline 那条通路。
+#   🔴 **绝不并进 INDEX_CODES / INDEX_NAMES** —— 那些消费方全假设「6 位 sh/sz 前缀的普通指数」:
+#     · get_market_indices() 会拿 INDEX_NAMES.keys() 喂 fetch_sina() 拼出垃圾 sina 代码
+#     · _index_local_status() / sync_all_index_daily() / _index_guard_loop() 会往
+#       index_daily/ 写 6 列 CSV, 与真库 sector_index/TI881157.csv(8列) 两份各自漂移
+#   要它走指数通路的地方一律另判 SECTOR_IDX(见下面各处 `or code in SECTOR_IDX`)。
+SECTOR_IDX = set(_idxr.SECTOR_CODES)
+SECTOR_NAMES = {c: _idxr.name_of(c) for c in _idxr.SECTOR_CODES}
+
+
+def _is_idx_like(code) -> bool:
+    """v2.454: 是不是「指数通路」的代码 —— 普通指数 + sector 指数(881157)都算。
+
+    顶栏那格 / /api/stock / /api/minute / /api/kline5 / _serve_kline(_tail) 都用它
+    决定走指数分支还是个股分支。原先各处写死 `code in INDEX_CODES`, 881157 不在其中
+    ⇒ 会被当个股处理(拿 6 位数字去拼 sina/腾讯代码 = 静默错数据)。
+    """
+    c = _idxr.norm(code)
+    return c in INDEX_CODES or c in SECTOR_IDX
+
+
+def _idx_name(code) -> str:
+    """v2.454: 指数显示名 —— 普通指数 + sector 指数都认。"""
+    c = _idxr.norm(code)
+    return INDEX_NAMES.get(c) or SECTOR_NAMES.get(c) or _idxr.name_of(c)
+
 # 俗称/简写 → 标准指数代码 (模型说"上证"/"创业板"也要能命中)
 INDEX_ALIAS = {
     '上证': 'sh000001', '上证指数': 'sh000001', '上证综指': 'sh000001', '沪指': 'sh000001',
@@ -4120,7 +4147,17 @@ def mini_minute(kind, code, ttl=_MINI_TTL):
         elif kind == 'index':
             # v2.360 (用户 m38439): src='ths' 的指数(同花顺全A 883957)走同花顺分时 ——
             #   腾讯 minute 不认 883957, 走那条会抛 'could not convert string to float'。
-            if _idxr.src_of(code) == 'ths':
+            if _idxr.src_of(code) == 'sector':
+                # v2.454 (用户 m26227): src='sector'(881157 证券)的分时走 sector_minute ——
+                #   与同花顺全A 883957 是**两个模块**(实测 sector_minute('881157') 通:
+                #   241 点 / pre=1276.316 / date=2026-12-07)。
+                #   🔴 881157 是**一级行业**、没有上级 ⇒ 必须 with_parent=False,
+                #   否则会多拉一条无意义的上级线(_sector_parent 对 881xxx 返回空, 白耗请求)。
+                #   🔴 不走下面 else 那条: 它会拼 sh/sz 前缀去腾讯, 881157 只有 6 位数字 ⇒ 垃圾代码。
+                lines, date = sector_minute(code, with_parent=False)
+                src = '同花顺官方分时'
+                url = _THS_TIME_URL.format(code=_ths_code(code), kind='last')
+            elif _idxr.src_of(code) == 'ths':
                 from quant_terminal import ths_index as _ths_i
                 _mm = _ths_i.minute(code)
                 if not _mm.get('ok'):
@@ -4168,8 +4205,13 @@ def mini_minute(kind, code, ttl=_MINI_TTL):
                 lines = [_l]
                 src = '腾讯分时'
             _mt = ds.get('online', 'minute', {})
-            url = str(_mt.get('url_primary')
-                      or 'https://ifzq.gtimg.cn/appstock/app/minute/query?code={code}')
+            # v2.454: 上面三段 src 已经各自设好了**真实**取数地址(同花顺/东财),
+            #   但这一行会把 url 无条件覆盖成腾讯那条 —— 悬停浮窗底部「数据源地址」那一栏
+            #   就会显示成 `...ifzq.gtimg.cn...?code={code}`, 与实际取数源不符。
+            #   (不是功能 bug, 但用户看的是那一行, 报错了会照着它去查 ⇒ 必须如实。)
+            if not (kind == 'index' and _idxr.src_of(code) in ('sector', 'ths', 'overseas')):
+                url = str(_mt.get('url_primary')
+                          or 'https://ifzq.gtimg.cn/appstock/app/minute/query?code={code}')
         else:  # stock
             _num = code[2:] if code[:2].lower() in ('sh', 'sz', 'bj') else code
             _num = _num.split('.')[0][-6:]
@@ -5508,8 +5550,11 @@ def _ai_t_intraday(code):
     inm, isc = _ai_norm_index(raw)
     if isc:
         sc, nm = isc, inm
-    elif raw.lower() in INDEX_CODES:
-        sc, nm = raw.lower(), INDEX_NAMES.get(raw.lower(), raw.lower())
+    elif _is_idx_like(raw):
+        # v2.454: 881157(证券, src=sector) 也走指数通路 —— 原先只认 INDEX_CODES,
+        #   881157 不在其中 ⇒ 会落到 _ai_norm_code 当 6 位个股处理, 静默给错数据。
+        _c = _idxr.norm(raw)
+        sc, nm = _c, _idx_name(_c)
     else:
         full, sina = _ai_norm_code(raw)
         if not full:
@@ -6579,6 +6624,25 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/minute':
                 # 分时图数据 (腾讯分钟接口, 仅当日; 2026-08-06)
                 code = qs.get('code', '000938')
+                if _idxr.src_of(code) == 'sector':
+                    # v2.454 (用户 m26227): 881157 证券的分时走 sector_minute ——
+                    #   🔴 **写完必须 return**: 这是终态分支。原版 ths 那条就漏过 return
+                    #   (v2.360c), 控制流落到 fetch_minute(sc), 而 sc 在这条路没赋值 ⇒
+                    #   NameError 被 except 吞掉后**又写第二个 JSON** 进同一个响应,
+                    #   客户端 json.loads 直接报 Extra data。
+                    #   🔴 881157 是**一级行业、无上级** ⇒ with_parent=False, 否则白耗一次请求。
+                    try:
+                        _sm_lines, _sm_date = sector_minute(code, with_parent=False)
+                        _sm = _ths_minute_points(code)
+                        if _sm:
+                            _sm['name'] = _idx_name(code) or _sm.get('name')
+                            self._json(_sm)
+                        else:
+                            self._json({'error': '分时数据获取失败'})
+                    except Exception as _e:
+                        _swlog('minute_sector', _e)
+                        self._json({'error': '分时数据获取失败'})
+                    return
                 if _idxr.norm(code) in INDEX_CODES and _idxr.src_of(code) == 'ths':
                     # v2.360: 同花顺全A 腾讯 minute 不认, 走同花顺分时转成同样的 points 形状
                     # v2.360c: **写完必须 return** —— 这是个终态分支。原版漏了 return,
@@ -6613,11 +6677,45 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 #   会被砍回 320; 实测同 scale 新浪深度全面胜出 (5分: 22天 vs 15天)。这里只取100根。
                 # 量纲: 新浪返回"股", 终端统一"手" → /100 (9/14 实测 1,657,146股 vs CSV 16,571手)
                 code = qs.get('code', '000938')
+                if _idxr.src_of(code) == 'sector':
+                    # v2.454 (用户 m26227): 881157 证券的 5 分钟K **有**真源 ——
+                    #   同花顺 `v6/line/48_{code}/31/{year}.js`(段格式 YYYYMMDDHHMM,开,高,低,收,量,额)。
+                    #   这正是 engine.broker_signal 算同期量比用的那份数据, 复用 engine 里的
+                    #   `_broker_5min_days`(已带 10 分钟缓存, 748KB/次 绝不能每 tick 重拉)。
+                    #   形状与个股 5 分钟K 完全一致(d/t/o/h/l/c/v) ⇒ 前端不用分两种。
+                    #   🔴 **必须 return**(终态分支, 同 /api/minute 的 v2.360c 教训)。
+                    try:
+                        from quant_terminal import engine as _E5
+                        _days = _E5._broker_5min_days(code)
+                        _bars = []
+                        for _d in sorted(_days.keys()):
+                            for (_h, _v, _c) in _days[_d]:
+                                _bars.append((_d, _h, _c, _v))
+                        _bars = _bars[-100:]
+                        if not _bars:
+                            self._json({'points': [],
+                                        'error': '证券 5 分钟K 暂无数据(同花顺 31/%s.js)' % datetime.now().year})
+                            return
+                        _pts = []
+                        _prev_c = None
+                        for (_d, _h, _c, _v) in _bars:
+                            # 5 分钟K 段里没有开/高/低, 用「上一根收」当开、高低取收 ±极小值
+                            # —— 前端只画收盘折线 + 成交量柱, 不影响判断。
+                            _o = _prev_c if _prev_c is not None else _c
+                            _pts.append({'d': '%s-%s-%s' % (_d[:4], _d[4:6], _d[6:8]), 't': _h[:2] + ':' + _h[2:],
+                                         'o': _o, 'h': max(_o, _c), 'l': min(_o, _c), 'c': _c,
+                                         'v': round(_v / 100.0, 2)})   # 股 → 手, 与个股 5 分K 口径统一
+                            _prev_c = _c
+                        self._json({'points': _pts})
+                    except Exception as _e:
+                        _swlog('kline5_sector', _e)
+                        self._json({'points': [], 'error': '证券 5 分钟K 获取失败'})
+                    return
                 if _idxr.norm(code) in INDEX_CODES and _idxr.src_of(code) == 'ths':
                     # v2.360: 新浪 5 分 K 认不了 883957。明确回空 + 原因, 不静默成功。
                     self._json({'points': [], 'error': '同花顺全A 无 5 分钟K线源'})
                     return
-                if code.lower() in INDEX_CODES:
+                if _is_idx_like(code):
                     sc = code.lower()  # 指数代码直接用 (同 /api/minute)
                 else:
                     # v2.279 (用户 m10425): 北交所要拼 bj, 老判据把 920xxx 当沪市 ⇒ 5分图永远空
@@ -6975,6 +7073,18 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 # v2.70 (2026-09-12): 顶栏七大指数悬停浮窗 — 前5交易日逐日 收盘/涨跌幅/趋势档位
                 # (本地指数日K现算, 60秒类级缓存; 与 index_regimes 同一套判定式)
                 _s['index_hist'] = index_hist_recent()
+                # v2.454 (用户 m26227): 券商启动信号 —— 顶栏那格换成「证券」时,
+                #   前端要判断是否把「证券」二字换成「券商启动」并染彩色。
+                #   口径 D(用户拍板, 后面可能改): 涨幅 ≥2% 且 同期量比 ≥2.0(分母=前10交易日均量)。
+                #   🔴 engine.broker_signal() 永不抛异常, 内部已带 40 秒缓存(顶栏轮询周期内不重算)
+                #      + 5分钟K 10 分钟缓存(748KB/次, 盘中绝不能每 tick 重拉)。
+                #   🔴 前端只在「那格真的选了 881157」时才用这个字段, 所以这里无条件带上也没开销。
+                try:
+                    from quant_terminal import engine as _Eb
+                    _s['broker'] = _Eb.broker_signal('881157')
+                except Exception as _e:
+                    _swlog('broker_signal', _e)
+                    _s['broker'] = {'ok': False, 'hit': False, 'reason': str(_e)[:120]}
                 self._json(_s)
 
             elif path == '/api/kline/status':
@@ -7822,6 +7932,26 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 _sp = _idxr.slots_payload()
                 _sp['ok'] = True
                 self._json(_sp)
+
+            elif path == '/api/broker_signal':
+                # v2.454 (用户 m26227): 「券商启动」信号 —— 顶栏那格摆着 881157 时,
+                #   前端每 30 秒来问一次(见 terminal.html 的 idxBrkTick)。
+                #   为什么单开一个路由而不是塞进 /api/sentiment: /api/sentiment 一次 2.7 秒
+                #   且只在 A 股盘中轮询, 而「券商启动」是用户要「盘中更显眼容易及时发现」的东西,
+                #   必须能独立按 30 秒节奏走, 且 A 股收盘后也要能看结果。
+                #   🔴 这里**不清** 5 分钟K 缓存(早先一版清过, 已撤): 量比的分母是
+                #     「前 10 个交易日、到同一时点的累计量」—— 那是**历史静态量**, 盘中不会变;
+                #     分子(今日累计量)走实时快照, 每次调用都是新的。所以缓存 10 分钟不影响
+                #     信号新鲜度, 而命中时每 30 秒重拉 748KB 是纯浪费。
+                #     缓存只在「拉失败」时不写(engine._broker_5min_days 已改), 不会钉死降级口径。
+                #   🔴 broker_signal 永不抛异常, 这里再兜一层只为了日志能看出问题。
+                try:
+                    from quant_terminal import engine as _Eb
+                    _bk = _Eb.broker_signal('881157')
+                except Exception as _e:
+                    _swlog('broker_signal_api', _e)
+                    _bk = {'ok': False, 'hit': False, 'reason': str(_e)[:120]}
+                self._json(_bk)
 
             elif path == '/api/idx_eb':
                 """v2.369 (用户 m40973): 股债利差 —— 复刻 legulegu.com 的同名指标。
@@ -9917,7 +10047,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
           响应形状与个股完全一致 ⇒ 前端 _drawDailyChart 不用分两种数据。
         """
         c0 = code.lower() if code[:2].lower() in ('sh', 'sz') else code
-        if c0 in INDEX_CODES or (code.lower() in INDEX_CODES):
+        # v2.454: 用 _is_idx_like —— 881157(证券, src=sector) 也走指数分支(读 sector_index CSV)
+        if _is_idx_like(c0) or _is_idx_like(code):
             try:
                 from quant_terminal.engine import get_index_bars
                 ib = get_index_bars(c0, need=max(2, n), with_live=True)
@@ -9982,7 +10113,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             return self._serve_kline_tail(code, _lim)
         # 指数代码 (2026-08-07): sh000001等 → 腾讯指数K线 (无本地CSV/画线)
         c0 = code.lower() if code[:2].lower() in ('sh', 'sz') else code
-        if c0 in INDEX_CODES or (code.lower() in INDEX_CODES):
+        # v2.454: 用 _is_idx_like —— 881157(证券, src=sector) 也走指数分支
+        if _is_idx_like(c0) or _is_idx_like(code):
             return self._serve_index_kline(code)
         # 标准化代码
         # v2.279 (2026-11-12 用户 m10425): 北交所 920xxx 首位 9 → 老判据拼成 SH920xxx,
@@ -10183,7 +10315,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
     def _serve_stock_detail(self, code):
         """单只股票完整四模块分析"""
         # v2.34c 指数防御: 指数代码当个股查会错名 (sh000001→sz000001平安银行等), 前端已走概况卡片, 这里兜底
-        if code.lower() in INDEX_CODES:
+        if _is_idx_like(code):
             self._json({'error': '指数无个股分析', 'is_index': True})
             return
         num = code[2:] if code.startswith(('SZ', 'SH', 'sz', 'sh')) else code

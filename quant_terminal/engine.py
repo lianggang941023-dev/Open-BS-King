@@ -246,6 +246,20 @@ def _drop_forming_today(rows: List[Dict]) -> List[Dict]:
 
 def read_index_daily(code: str, n: Optional[int] = None) -> Optional[List[Dict]]:
     """读本地指数日K (持锁; 坏行容错滤; 有效<1行视为损坏→None)"""
+    # v2.454 (用户 m26227): src='sector' 的指数(881157 证券)库在 sector_index/ 下(8列),
+    #   走这里的 index_daily 6 列路径必然读到 None / 触发无谓的腾讯回补。
+    #   转给 sector_kline.read_kline(实测 1243 行, 键 shape 与本函数输出完全一致)。
+    if _idxr.src_of(code) == 'sector':
+        try:
+            from quant_terminal import sector_kline as _sk_r
+            _rows = _sk_r.read_kline(code, limit=0) or []
+        except Exception:
+            _rows = []
+        if not _rows:
+            return None
+        _rows = list(_rows)
+        _rows.sort(key=lambda x: x['date'])
+        return _rows if n is None else _rows[-n:]
     with _IDX_RLOCK:
         fpath = _idx_fpath(code)
         if not os.path.exists(fpath):
@@ -357,6 +371,13 @@ def kline_is_fresh(last_date: str, as_of: Optional[str] = None, tol: int = 3) ->
 
 def write_index_daily(code: str, rows: List[Dict]) -> bool:
     """原子落盘 (tmp+os.replace; 持锁; 与读互斥防 Windows 句柄竞争)"""
+    # v2.454 (用户 m26227): 🔴 src='sector'(881157 证券) **绝不能写进 index_daily/** ——
+    #   它的库在 kline_data/sector_index/TI881157.csv, 是 8 列(多了 总市值/流通市值),
+    #   由 sector_kline 自己的 sync_daily/append_today 维护。这里若照写, 会凭空造一个
+    #   6 列的 INDEX_DAILY_DIR/881157.CSV, 与真库两份数据各自漂移 = 静默脏数据。
+    #   返回 True(「已就绪」) 让调用方别重试; 真正的新增由 sector_kline 负责。
+    if _idxr.src_of(code) == 'sector':
+        return True
     with _IDX_RLOCK:
         try:
             os.makedirs(INDEX_DAILY_DIR, exist_ok=True)
@@ -386,6 +407,26 @@ def _live_index_bar(code: str) -> Optional[Dict]:
     #   实时价由 overseas_index.snapshot() 供（顶栏/卡片用）, 与 live bar 是两回事。
     if _idxr.src_of(code) == 'overseas':
         return None
+    # v2.454 (用户 m26227): src='sector'(881157 证券) 的盘中 live bar 走同花顺指数快照 ——
+    #   腾讯/新浪/东财都没有 881157。**快照必须带 .TI 后缀**: 实测 snapshot_indexes(['881157'])
+    #   报 `同花顺错误 code=1002: Invalid parameter format: thscodes`, 带后缀才返数据。
+    #   快照 volume 单位与 sector_index CSV 一致(股), 不需要换算。
+    if _idxr.src_of(code) == 'sector':
+        if not _is_trade_window():
+            return None
+        try:
+            from quant_terminal import sector_kline as _sk_l
+            _snap, _ts = _sk_l.snapshot_indexes([code + '.TI'])
+            _v = _snap.get(code + '.TI') or {}
+            _px = float(_v.get('close') or 0)
+            if _px <= 0:
+                return None
+            return {'date': datetime.now().strftime('%Y-%m-%d'),
+                    'open': float(_v.get('open') or _px), 'close': _px,
+                    'high': float(_v.get('high') or _px), 'low': float(_v.get('low') or _px),
+                    'volume': float(_v.get('volume') or 0)}
+        except Exception:
+            return None
     if not _is_trade_window():
         return None
     if _idxr.src_of(code) == 'ths':
@@ -420,6 +461,11 @@ def _live_index_bar(code: str) -> Optional[Dict]:
 def ensure_index_daily(code: str, need: int = 0) -> bool:
     """文件缺失/损坏/有效行不足 need → 全量回补落盘 (持锁跨网; 盘中建库滤当日 forming bar)
     返回是否本地文件已就绪"""
+    # v2.454 (用户 m26227): src='sector'(881157 证券) 的库由 sector_kline 自己维护,
+    #   不在 index_daily/ 下 ⇒ 绝不能走 _fetch_index_full(会去拉腾讯, 881157 拉不到
+    #   只会白耗一次网络请求) 。本地有就 True, 没有就 False, 不做任何回补。
+    if _idxr.src_of(code) == 'sector':
+        return read_index_daily(code) is not None
     with _IDX_RLOCK:
         cur = read_index_daily(code)  # reentrant RLock, 读=全量
         if cur is not None and (need <= 0 or len(cur) >= need):
@@ -448,6 +494,11 @@ def ensure_index_daily(code: str, need: int = 0) -> bool:
 def sync_index_daily(code: str, force: bool = False) -> str:
     """与远端比对补齐本地 (guard/CLI/手动端点共用). 返回:
     missing-rebuilt | appended:N | noop | gap-rebuilt | fail | trading-skip"""
+    # v2.454 (用户 m26227): src='sector'(881157 证券) 不参与这套增量同步 ——
+    #   它的库由 sector_kline 自己的 append_today/sync_daily 维护(同花顺官方快照)。
+    #   这里直接 noop, 免得 _fetch_index_tail 去腾讯拉一个不存在的 881157 白耗请求。
+    if _idxr.src_of(code) == 'sector':
+        return 'noop'
     if _is_trade_window() and not force:
         return 'trading-skip'
     with _IDX_RLOCK:
@@ -493,6 +544,21 @@ def get_index_bars(code: str, need: Optional[int] = None,
                    with_live: bool = False) -> List[Dict]:
     """统一读入口 (指数K线展示/RSRS/趋势判定三消费方):
     本地优先 → 缺失/不足 need 自动全量回补 → 盘中 with_live 当日live bar内存替换 (绝不写盘)"""
+    # v2.454 (用户 m26227): src='sector' 的指数(881157 证券)日K在 sector_index/ 下,
+    #   走 engine 这套 index_daily 通路会返回空/触发无谓的腾讯回补 ⇒ 直接转 sector_kline。
+    #   实测 read_kline('881157') 1243 行 (2021-10-25 起), 键与 index_daily 完全一致
+    #   (date/open/close/high/low/volume) ⇒ 下游一行都不用改。
+    if _idxr.src_of(code) == 'sector':
+        try:
+            from quant_terminal import sector_kline as _sk_i
+            _rows = _sk_i.read_kline(code, limit=0) or []
+        except Exception:
+            _rows = []
+        if not _rows:
+            return []
+        _rows = list(_rows)
+        _rows.sort(key=lambda x: x['date'])
+        return _rows if not need else _rows[-need:]
     full = read_index_daily(code)
     if full is None or (need and len(full) < need):
         # v2.366: need 可能是调用方随手传的大数(如 limit=6000)，直接拿去 ensure
@@ -514,6 +580,245 @@ def get_index_bars(code: str, need: Optional[int] = None,
             elif lb['date'] > rows[-1]['date']:
                 rows.append(lb)
     return rows
+
+
+# ============================================================
+# v2.454 (用户 m26227): 「券商启动」信号 —— 口径 D
+# ------------------------------------------------------------
+# 用户原话（m26227 逐字）:
+#   「给顶部指数栏后两个指数的右键备选指数菜单增加"证券"，口径暂时用你说的D来定
+#    （后面可能会改），顶部指数栏本来就会在盘中拉取行情，这样就顺便监控了，
+#    当满足条件的时候，"证券"二字变成"券商启动"并渲染成彩色，不满足条件的时候
+#    按其他指数的规则渲染颜色。按我这个方案做，不是你说的那种还要弄到特色指标页，
+#    这个之后可能考虑，我需要的是盘中更显眼容易及时发现。」
+#
+# 口径 D（用户拍板，后面可能改）= 涨幅 ≥ 2.0% 且 量比 ≥ 2.0（分母 = 前 10 个交易日均量）
+#   · 5 年 35 次命中，是唯一在「剔除 924」与「剔除 2024 全年」两个稳健性测试里都没垮的口径
+#   · 2026 年内命中 4 次: 04-10 / 06-15 / 06-22 / 11-27
+#
+# 🔴 为什么不能用「全天量比」盘中判 —— 早盘累计量天然偏小，会一路漏报到尾盘。
+#   改用**同期量比 (like-for-like)**:
+#       vr_t(t) = 今日累计量(至 t) ÷ mean(前 10 个交易日累计量(至同一时点 t))
+#   实测 2026-11-27（已知命中日）: t=0955 vr_t=0.895 → 1015 1.060 → 1055 1.111
+#     → 1305 1.533 → **1345 2.306 命中** → 1500 2.116（= 全天口径值，收盘精确收敛）
+#   反例零误报: 12-03 / 12-04 / 12-07 全天各时点 vr_t 均 < 1.0
+#
+# 🔴 数据源铁律:
+#   · 今日累计量/涨幅 = sector_kline.snapshot_indexes([code + '.TI'])
+#       —— **必须带 .TI 后缀**，实测不带会报 `同花顺错误 code=1002: Invalid parameter format`
+#       —— snapshot 的 volume 单位=股，与 sector_index CSV 一致，**不换算**
+#   · 前 10 日同期累计量 = 同花顺 5 分钟K `v6/line/48_{code}/31/{year}.js`
+#       —— 段格式 `YYYYMMDDHHMM,开,高,低,收,量,额,,,,0`（p[4]=收，p[5]=量）
+#       —— 748KB/次 ⇒ **必须缓存**，盘中绝不能每 tick 重拉
+#       —— `31/{prev_year}.js` 实测 404 ⇒ 跨年凑不齐前 10 日时降级 CSV 全天口径
+#       —— 逐日合计 vs CSV 末 15 日**全部差 +0.0**（口径物理同源）
+#   · 降级口径 = CSV 前 10 日全天量均。它**只会低估不会高估**（今日量是累计的、
+#     分母却是全天的）⇒ 宁可漏报不可误报，与用户「要显眼但别乱报」的诉求一致。
+# ============================================================
+BROKER_PCT_MIN = 2.0          # 口径 D: 涨幅门槛 (%)
+BROKER_VR_MIN = 2.0           # 口径 D: 量比门槛
+BROKER_VR_N = 10              # 口径 D: 分母 = 前 10 个交易日
+_BROKER_5MIN_TTL = 600.0      # 5 分钟K 缓存 10 分钟（748KB/次，盘中绝不能每 tick 重拉）
+_BROKER_SIG_TTL = 40.0        # 信号结果缓存 40 秒（顶栏轮询周期内不重复算）
+_BROKER_5MIN_CACHE: Dict = {'days': None, 'ts': 0.0}
+_BROKER_SIG_CACHE: Dict = {'key': None, 'val': None, 'ts': 0.0}
+
+
+def _broker_fetch_5min(code: str, year: str) -> Dict:
+    """同花顺 5 分钟K → OrderedDict{YYYYMMDD: [(HHMM, vol, close), ...]}（升序）
+
+    走 ths_index 同款直连 opener（用户 SSR 系统代理常开，urllib 默认读注册表会 502）。
+    404 / 解析失败 / 任何异常一律返回空 dict —— 调用方降级 CSV 全天口径，**绝不抛异常**。
+
+    🔴 v2.454 实测补记（2026-12-08 16:29）:
+      · `31/{去年}.js` **早上探针是 404、下午实测是 504 Gateway Time-out(5.19 秒)** ——
+        不是稳定的 404，是同花顺对整年 5 分钟K(751KB) 的网关不稳。所以:
+          ① 失败要**重试一次**(间隔 0.8 秒) ② 调用方不能把空结果缓存 10 分钟(见 _broker_5min_days)
+      · `31/{今年}.js` 实测稳定: 连续 6 次(间隔 0/0/1/2/3/5 秒)全部 200 / 752,568 B / 0.39~0.51 秒
+      · IPv4 强制(netv4)对这个域名**无影响**: v4-only 与双栈都 200(实测 len 752568 vs 741449,
+        差异是首日不同 —— v4 拿到的首日 20260204、双栈 20260209, 内容口径一致)
+    """
+    from collections import OrderedDict as _OD
+    import re as _re
+    import urllib.request as _ur
+    url = 'https://d.10jqka.com.cn/v6/line/48_%s/31/%s.js' % (code, year)
+    body = ''
+    for _try in (0, 1):                     # v2.454: 失败重试一次（504 是网关抖，不是稳定 404）
+        try:
+            from quant_terminal import ths_index as _thi
+            _hdr = getattr(_thi, '_HDR', None) or {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+                'Referer': 'https://www.10jqka.com.cn/'}
+            opener = _ur.build_opener(_ur.ProxyHandler({}))
+            req = _ur.Request(url, headers=_hdr)
+            with opener.open(req, timeout=12) as r:
+                body = r.read().decode('gbk', 'replace')
+            break
+        except Exception:
+            body = ''
+            if _try == 0:
+                time.sleep(0.8)
+    if not body:
+        return _OD()
+    m = _re.search(r'"data"\s*:\s*"([^"]*)"', body)
+    if not m:
+        return _OD()
+    days = _OD()
+    for seg in m.group(1).split(';'):
+        if not seg.strip():
+            continue
+        p = seg.split(',')
+        if len(p) < 6:
+            continue
+        ts = p[0].strip()
+        if len(ts) != 12 or not ts.isdigit():
+            continue
+        try:
+            vol = float(p[5])
+            cl = float(p[4])
+        except (ValueError, IndexError):
+            continue
+        days.setdefault(ts[:8], []).append((ts[8:], vol, cl))
+    return days
+
+
+def _broker_5min_days(code: str) -> Dict:
+    """带 10 分钟缓存的 5 分钟K（OrderedDict，键升序）。
+
+    🔴 v2.454 修两个实测出来的坑（2026-12-08 16:29 服务进程实测）:
+      ① **失败不许缓存**。原来不管拉没拉到都写 `_BROKER_5MIN_CACHE`, 而判据是
+         `days is not None` ⇒ 一次 504 就把「空 dict」钉住 10 分钟, 那 10 分钟里
+         broker_signal 一直走降级的 CSV 全天口径(分母是全天量 ⇒ 盘中**只会低估**,
+         「券商启动」该亮的时候不亮)。现在只有真拿到数据才写缓存。
+      ② **去年那份能不碰就不碰**。`31/{去年}.js` 实测 504 且耗时 5.19 秒;
+         而 12 月这种时候今年那份已有 200 天, 前 10 日根本用不到去年。
+         现在先拉今年, 只有今年不足 `BROKER_VR_N + 2` 天(年初那几天)才去拉去年。
+    """
+    now = time.time()
+    c = _BROKER_5MIN_CACHE
+    if c['days'] and (now - c['ts']) < _BROKER_5MIN_TTL:      # 空 dict 视为「没有缓存」
+        return c['days']
+    y = datetime.now().year
+    from collections import OrderedDict as _OD
+    cur = _broker_fetch_5min(code, str(y)) or _OD()
+    days = _OD(cur)
+    if len(cur) < BROKER_VR_N + 2:                            # 年初凑不够前 10 日 ⇒ 才拉去年
+        prev = _broker_fetch_5min(code, str(y - 1)) or _OD()
+        if prev:
+            days = _OD(prev)
+            days.update(cur)                                  # 去年在前 ⇒ 键天然升序
+    if days:
+        c.update({'days': days, 'ts': now})
+    else:
+        c.update({'days': None, 'ts': 0.0})                   # 拉不到 ⇒ 不缓存, 下次重试
+    return days
+
+
+def broker_signal(code: str = '881157') -> Dict:
+    """券商启动信号（口径 D）。返回 dict，**永不抛异常**。
+
+    返回字段:
+      ok / hit / pct / vr / vr_n / src('5min'|'close') / reason
+      pct_min / vr_min / code / ts / judged_date / caliber
+    """
+    code = _idxr.norm(code) or str(code or '').strip().lower()
+    now_t = time.time()
+    c = _BROKER_SIG_CACHE
+    if c['val'] is not None and c['key'] == code and (now_t - c['ts']) < _BROKER_SIG_TTL:
+        return c['val']
+    res = {'ok': False, 'hit': False, 'pct': 0.0, 'vr': 0.0, 'vr_n': 0, 'src': '',
+           'reason': '', 'pct_min': BROKER_PCT_MIN, 'vr_min': BROKER_VR_MIN,
+           'code': code, 'ts': now_t, 'judged_date': '', 'caliber': ''}
+    try:
+        if _idxr.src_of(code) != 'sector':
+            res['reason'] = '只有 src=sector 的指数(881157 证券)才算券商启动'
+            _BROKER_SIG_CACHE.update({'key': code, 'val': res, 'ts': now_t})
+            return res
+        from quant_terminal import sector_kline as _sk_b
+        rows = sorted([r for r in (_sk_b.read_kline(code, limit=0) or [])
+                       if r.get('date')], key=lambda x: x['date'])
+        if len(rows) < BROKER_VR_N + 2:
+            res['reason'] = '本地日线不足 %d 根（实得 %d）' % (BROKER_VR_N + 2, len(rows))
+            _BROKER_SIG_CACHE.update({'key': code, 'val': res, 'ts': now_t})
+            return res
+
+        today = datetime.now().strftime('%Y-%m-%d')
+        last = rows[-1]
+        live = {}
+        _use_live = False
+        if _index_live_window():
+            _use_live = True
+        elif last['date'] != today:
+            # 收盘后 / 午盘后到 append_today 落盘之间的空窗: 今天是交易日但本地还没有今天
+            # 这一根 ⇒ 仍然用实时快照判今天, 否则会一直显示昨天的信号。
+            _now = datetime.now()
+            _t = _now.hour * 100 + _now.minute
+            if (_now.weekday() < 5 and _t >= 930 and _t <= 2359
+                    and not (lambda: ds.is_holiday())()):
+                _use_live = True
+        if _use_live:
+            try:
+                _snap, _ts = _sk_b.snapshot_indexes([code + '.TI'])
+                live = _snap.get(code + '.TI') or {}
+            except Exception:
+                live = {}
+        _px = float(live.get('close') or 0)
+        if _px > 0:
+            jd = today
+            pct = float(live.get('pct') or 0)
+            vol_today = float(live.get('volume') or 0)
+            hm = datetime.now().strftime('%H%M')
+            caliber = '盘中实时快照'
+        else:
+            jd = last['date']
+            _pc = float(rows[-2]['close']) if len(rows) >= 2 else 0.0
+            pct = ((float(last['close']) / _pc - 1.0) * 100.0) if _pc > 0 else 0.0
+            vol_today = float(last.get('volume') or 0)
+            hm = '1500'
+            caliber = '本地日线末根'
+        base = [r for r in rows if r['date'] < jd][-BROKER_VR_N:]
+        if len(base) < BROKER_VR_N:
+            res['reason'] = '前 %d 个交易日不足（实得 %d）' % (BROKER_VR_N, len(base))
+            _BROKER_SIG_CACHE.update({'key': code, 'val': res, 'ts': now_t})
+            return res
+
+        vr = 0.0
+        src = 'close'
+        try:
+            days = _broker_5min_days(code)
+            jd8 = jd.replace('-', '')
+            need = [d for d in days.keys() if d < jd8][-BROKER_VR_N:]
+            if len(need) >= BROKER_VR_N and vol_today > 0:
+                psums = []
+                for d in need:
+                    acc = 0.0
+                    for (h2, v2, _c2) in days[d]:
+                        if h2 <= hm:
+                            acc += v2
+                    psums.append(acc)
+                den = (sum(psums) / len(psums)) if psums else 0.0
+                if den > 0:
+                    vr = vol_today / den
+                    src = '5min'
+        except Exception:
+            vr = 0.0
+        if src != '5min':
+            den = sum(float(r.get('volume') or 0) for r in base) / len(base)
+            vr = (vol_today / den) if den > 0 else 0.0
+            src = 'close'
+        hit = bool(pct >= BROKER_PCT_MIN and vr >= BROKER_VR_MIN)
+        _cn = '同期' if src == '5min' else '全天'
+        res.update({
+            'ok': True, 'hit': hit, 'pct': round(pct, 3), 'vr': round(vr, 3),
+            'vr_n': len(base), 'src': src, 'judged_date': jd, 'caliber': caliber,
+            'reason': (('命中: 涨幅 %.2f%% ≥ %.1f%% 且 %s量比 %.2f ≥ %.1f'
+                        % (pct, BROKER_PCT_MIN, _cn, vr, BROKER_VR_MIN)) if hit
+                       else ('未命中: 涨幅 %.2f%% / %s量比 %.2f' % (pct, _cn, vr))),
+        })
+    except Exception as e:
+        res['reason'] = '券商信号计算异常: %s: %s' % (type(e).__name__, str(e)[:120])
+    _BROKER_SIG_CACHE.update({'key': code, 'val': res, 'ts': time.time()})
+    return res
 
 
 # ============================================================
@@ -5004,6 +5309,11 @@ def index_hist_recent(n: int = 5) -> Dict[str, List[Dict]]:
         _today = _now.strftime('%Y-%m-%d')
         for code in MarketSentiment.INDEX_MAP:      # 前向引用: 调用时类已定义
             rows = get_index_bars(code, need=n + 60, with_live=True)
+            # v2.454 (用户 m26227): 881157 证券的 sector 库只有 1243 根(2021-10-25 起),
+            #   不是 n+60=65 不够, 而是**全部够用** —— 但 overseas 那些短序列(<65根)会被
+            #   这里 continue 掉。sector 的行数远够, 无需特判。
+            #   🔴 只加一句保护: 浮窗的「前5日」不能因为 with_live 的 forming bar 把
+            #     anchor 算错 —— anchor 逻辑与其它指数完全一致, 不改。
             if len(rows) < n + 40:
                 continue
             anchor = _today if _open else rows[-1]['date']
@@ -5029,7 +5339,13 @@ class MarketSentiment:
 
     # v2.360 (用户 m38512): 登记表全集 —— 悬停浮窗的「前5日历史趋势」与趋势档位
     #   要覆盖所有候选指数, 不管它此刻是否显示在顶栏。
+    # v2.454 (用户 m26227): 追加 src='sector' 的 881157(证券) —— 否则顶栏把它换进来后
+    #   「趋势档位」永远没有它(前端 nmCls 靠 index_regimes 判金色)。sector 分支在
+    #   get_index_bars 里已经转 sector_kline, 键 shape 一致 ⇒ 这里加进 map 即可, 无需改判定式。
+    #   🔴 **不进 INDEX_DAILY_CODES**(那里是 index_daily/ 6列写盘通路, 881157 库在
+    #      sector_index/ 8列) —— 只进本 map, 消费方只有 classify_index_regime()。
     INDEX_MAP = {c: _idxr.short_of(c) for c in _idxr.BAR_CODES}
+    INDEX_MAP.update({c: _idxr.short_of(c) for c in _idxr.SECTOR_CODES})
 
     def __init__(self):
         self.index_data = {}
@@ -5060,11 +5376,15 @@ class MarketSentiment:
         # v1 数据源设置 (2026-08-29): 统一走 ds.fetch_realtime (主备切换, 指数/个股同源)
         # v2.360 (用户 m38512): 登记表全集。tencent 通路走 ds.fetch_realtime;
         #   ths 通路(同花顺全A) ds 没有 provider, 单独补 —— 否则顶栏那格永远空。
-        codes = list(_idxr.BAR_CODES)
+        codes = list(_idxr.BAR_CODES) + list(_idxr.SECTOR_CODES)
         # v2.409 (用户 m11025): ds.fetch_realtime 只认 sina/tencent 的 A 股代码,
         #   海外码(us.DJI...)传进去会被当成个股拼出垃圾请求 ⇒ 这里先滤掉。
+        # v2.454 (用户 m26227): sector 码(881157)同理 —— 它只有 6 位数字, 喂给
+        #   ds.fetch_realtime 会被当个股拼成 sh/sz881157 拉回垃圾数据。一并滤掉,
+        #   它的实时价在下面用 sector_kline.snapshot_indexes 单独补(与 ths/overseas 同款)。
         #   海外的实时价下面用 overseas_index.snapshot() 单独补(与 ths 那条同款)。
-        _local_codes = [c for c in codes if _idxr.src_of(c) != 'overseas']
+        _local_codes = [c for c in codes
+                        if _idxr.src_of(c) not in ('overseas', 'sector')]
         try:
             q = ds.fetch_realtime(_local_codes)
             for code, v in q.items():
@@ -5111,6 +5431,44 @@ class MarketSentiment:
                     'change_pct': round(float(_sq.get('pct') or 0), 2),
                     'amount_yi': 0.0,
                 }
+            except Exception:
+                pass
+        # v2.454 (用户 m26227): sector 通路(881157 证券)补实时价 —— 走同花顺指数快照。
+        #   🔴 **快照必须带 .TI 后缀**: 实测 snapshot_indexes(['881157']) 报
+        #      `同花顺错误 code=1002: Invalid parameter format: thscodes`, 带后缀才返数据。
+        #   🔴 **盘中才拉**: snapshot 是实时接口, 收盘后它返回的仍是当日的定格值, 但为省
+        #      一次网络请求, 非交易时段直接用本地日K末根(与 ths 分支「昨收取本地日K末根」同款思路)。
+        #   失败不抛(接口抖动正常), 拿不到就留空, 顶栏只显示本地日K末根。
+        for _c in codes:
+            if _idxr.src_of(_c) != 'sector' or _c in self.index_data:
+                continue
+            try:
+                _sk_q = __import__('quant_terminal.sector_kline', fromlist=['snapshot_indexes'])
+                _snap, _ts = _sk_q.snapshot_indexes([_c + '.TI'])
+                _v = _snap.get(_c + '.TI') or {}
+                _px = float(_v.get('close') or 0)
+                if _px > 0:
+                    self.index_data[_c] = {
+                        'name': _idxr.name_of(_c),
+                        'price': round(_px, 3),
+                        'change_pct': round(float(_v.get('pct') or 0), 2),
+                        'amount_yi': 0.0,
+                    }
+                    continue
+            except Exception:
+                pass
+            # 快照拿不到(非交易时段 / 接口抖动) → 退本地日K末根, 顶栏那格不至于空白
+            try:
+                _rows = get_index_bars(_c, need=2)
+                if len(_rows) >= 2:
+                    _pc = float(_rows[-2]['close'])
+                    _cc = float(_rows[-1]['close'])
+                    self.index_data[_c] = {
+                        'name': _idxr.name_of(_c),
+                        'price': round(_cc, 3),
+                        'change_pct': round((_cc / _pc - 1.0) * 100, 2) if _pc > 0 else 0.0,
+                        'amount_yi': 0.0,
+                    }
             except Exception:
                 pass
         total_amount = self.index_data.get('sh000001', {}).get('amount_yi', 0) + \

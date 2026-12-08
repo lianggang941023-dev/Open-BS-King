@@ -28,6 +28,13 @@ server.INDEX_CODES、server.INDEX_NAMES、terminal.html 的 IDX_NAMES / idxNames
 - 'em'     ：东财（v2.367 起）。**只给 5 只沪深300ETF 用** —— ETF 不是指数，
              腾讯/同花顺的指数接口一律取不到，只有东财 stock/kline + stock/get 有。
              实际取数在 etf_src.py（那边也是『全仓唯一一份』：代码/短名/东财 secid）。
+- 'sector' ：同花顺板块指数（v2.454 起）。**只有 881157 证券** ——
+             它的日K在 kline_data/sector_index/TI881157.csv（sector_kline.read_kline 读），
+             而 engine._idx_fpath() 会 .upper() 走 index_daily/ 6 列路径 ⇒ 两边物理不通，
+             必须单独开一条通路。实时价走 sector_kline.snapshot_indexes(['881157.TI'])。
+             🔴 **它不进 BAR_CODES** —— BAR_CODES 会被 fetch_sina() / index_daily 落盘 /
+             _index_guard_loop 当成「普通指数」处理，881157 去了只有 6 位数字、
+             会被拼成垃圾 sina 代码。顶栏那格要它走指数通路，靠 SECTOR_CODES 单独判。
 """
 
 # 单一登记表：code -> {'name': 顶栏全名, 'short': 短名, 'src': 取数通路}
@@ -83,6 +90,22 @@ ALL = {
     'fr.fchi': {'name': '法国CAC40', 'short': '法国', 'src': 'overseas'},
     'in.sensex': {'name': '印度孟买SENSEX', 'short': '印度', 'src': 'overseas'},
     'sg.cn00y': {'name': '富时中国A50期货', 'short': 'A50', 'src': 'overseas'},
+
+    # ── v2.454 (用户 m26227): 证券 —— 顶栏后两格的右键候选 ─────────────────
+    #   用户原话「给顶部指数栏后两个指数的右键备选指数菜单增加"证券"，口径暂时用你说的D来定
+    #   （后面可能会改）……当满足条件的时候，"证券"二字变成"券商启动"并渲染成彩色」。
+    #   🔴 为什么 src 单独开一条 'sector'（而不是塞进 'ths'）:
+    #     · 它的日K在 kline_data/sector_index/TI881157.csv（8 列, sector_kline.read_kline 读），
+    #       而 engine._idx_fpath() 会 .upper() 走 index_daily/ 的 6 列路径 —— 物理上不通；
+    #     · 分时走 sector_minute('881157')（实测通: 241 点, pre=1276.316），
+    #       与 ths_index.minute('883957') 是两个模块；
+    #     · 实时快照必须带 .TI 后缀 —— 实测 snapshot_indexes(['881157']) 报
+    #       `同花顺错误 code=1002: Invalid parameter format: thscodes`，
+    #       snapshot_indexes(['881157.TI']) 才返 {close,open,high,low,prev,pct,volume,turnover,ts}。
+    #   🔴 **它不进 BAR_CODES**（见下方 BAR_CODES 的说明）—— 进了就会被 fetch_sina() /
+    #      index_daily 落盘 / _index_guard_loop 当普通指数处理，只有 6 位数字的 881157
+    #      会被拼成垃圾 sina 代码。顶栏那格要它走指数通路，靠 SECTOR_CODES 单独判。
+    '881157':   {'name': '证券', 'short': '证券', 'src': 'sector'},
 }
 
 # v2.367: ETF 子集（顺序 = 特色指标分子的固定顺序，别随手调）
@@ -100,17 +123,31 @@ SLOTS = {
     #   用户要求: 换到顶栏后, 在**对应市场盘中时段**也要自动刷新
     #   (A 股收盘后 /api/sentiment 不再轮询, 所以另开了一条只补海外价的轻量定时器,
     #    见 terminal.html 的 idxOvsTick)。原有七项顺序一个不动, 新增的接在最后。
+    # v2.454 (用户 m26227): 再加 881157 证券 —— 用户原话「给顶部指数栏后两个指数的
+    #   右键备选指数菜单增加"证券"」。同样接在最后，原有各项顺序一个不动。
+    #   触发「券商启动」的口径 D（涨幅≥2% 且 量比≥2.0，分母=前10个交易日均量）
+    #   由 engine.broker_signal() 现算，登记表这里只管「它是谁 / 走哪条路」。
     'sh000300': ('sh000300', '883957', 'sh000852', 'sh000985', 'sh000016', 'sz399905', 'sh000922',
-                 'us.dji', 'us.ixic', 'jp.n225', 'kr.ks11'),
+                 'us.dji', 'us.ixic', 'jp.n225', 'kr.ks11', '881157'),
     'sz399905': ('sz399905', '883957', 'sh000852', 'sh000985', 'sh000016', 'sh000300', 'sh000922',
-                 'us.dji', 'us.ixic', 'jp.n225', 'kr.ks11'),
+                 'us.dji', 'us.ixic', 'jp.n225', 'kr.ks11', '881157'),
 }
+
+# v2.454: src='sector' 的指数 —— 走 sector_kline 那条通路（读 sector_index/*.csv），
+#   **不进 BAR_CODES**。顶栏/AI/指数一览要认它们走指数通路时，用这个集合单独判。
+SECTOR_CODES = tuple(c for c, it in ALL.items() if it['src'] == 'sector')
 
 # v2.409: 海外指数代码 (顺序 = 指数一览左列顺序)
 OVERSEAS_CODES = ('us.dji', 'us.ixic', 'us.ndx', 'us.inx', 'hk.hsi', 'jp.n225', 'kr.ks11', 'tw.twii', 'au.as51', 'uk.ftse', 'de.gdaxi', 'fr.fchi', 'in.sensex', 'sg.cn00y')
 
-# 所有需要本地日K + 实时 + 存档的指数（= 登记表全集，顺序稳定便于日志对齐）
-BAR_CODES = tuple(ALL.keys())
+# 所有需要本地日K + 实时 + 存档的指数（= 登记表里**非 sector** 的全集，顺序稳定便于日志对齐）
+# 🔴 v2.454: 为什么把 881157 排除在外 —— 这个元组是 engine.INDEX_DAILY_CODES /
+#   server.INDEX_CODES / server.INDEX_NAMES / MarketSentiment.INDEX_MAP 的唯一来源，
+#   而那些消费方全都假设「6 位 sh/sz 前缀的普通指数」：fetch_sina() 会拿它拼 sina 代码、
+#   _index_guard_loop 会往 index_daily/ 写 6 列 CSV、sync_all_index_daily 会去腾讯拉。
+#   881157 一样都不满足（它的库在 sector_index/ 下、8 列、只有同花顺有）。
+#   要它走指数通路的地方（顶栏那格 / /api/kline / /api/minute / AI 工具）一律另判 SECTOR_CODES。
+BAR_CODES = tuple(c for c, _it in ALL.items() if _it['src'] != 'sector')
 
 # 「指数一览」页的 12 只（用户 m39345：七大 + 可替换候选全都要 + 中证红利）
 #   ⚠ 顺序 = 页面左列从上到下的顺序，别随手调。七大在前是因为最常用。
@@ -180,10 +217,17 @@ def selftest():
             if c not in ALL:
                 print('!! 槽 %s 的候选 %s 不在登记表' % (slot, c)); ok = False
     for c, it in ALL.items():
-        if it['src'] not in ('tencent', 'ths', 'em', 'overseas'):
+        if it['src'] not in ('tencent', 'ths', 'em', 'overseas', 'sector'):
             print('!! %s 的 src=%r 不认识' % (c, it['src'])); ok = False
-    print('登记表 %d 只 / 顶栏 %d 格 / 可换 %d 格'
-          % (len(ALL), len(TOP7), len(SLOTS)))
+    # v2.454: sector 通路的代码绝不能漏进 BAR_CODES —— 漏进去就会被
+    #   fetch_sina() / index_daily 落盘 / _index_guard_loop 当普通指数处理（静默写垃圾行）。
+    for c in SECTOR_CODES:
+        if c in BAR_CODES:
+            print('!! %s 是 sector 通路却出现在 BAR_CODES 里' % c); ok = False
+    if not SECTOR_CODES:
+        print('!! SECTOR_CODES 是空的 —— 登记表里没有 src=sector 的条目？'); ok = False
+    print('登记表 %d 只 / 顶栏 %d 格 / 可换 %d 格 / BAR_CODES %d 只 / sector %d 只'
+          % (len(ALL), len(TOP7), len(SLOTS), len(BAR_CODES), len(SECTOR_CODES)))
     print('OK' if ok else 'FAIL')
     return ok
 

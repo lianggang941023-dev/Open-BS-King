@@ -163,6 +163,21 @@ body{background:var(--bg0);color:var(--tx1);font-family:var(--mono);font-size:va
 /* v2.63 (2026-09-08): 名称着色 — 单指数上升趋势=名称金色; 全部指数上升趋势=名称彩虹动画(优先) */
 #hd .idx .name.gold{color:var(--gold)}
 #hd .idx .name.rainbow{animation:idxRainbow 3s linear infinite}
+/* v2.454 (用户 m26227): 「券商启动」—— 口径 D 命中时, 名称换成这四个字并渲染成彩色。
+   用户原话: 「当满足条件的时候, "证券"二字变成"券商启动"并渲染成彩色, 不满足条件的时候
+   按其他指数的规则渲染颜色」⇒ 命中用**静态彩虹**(与简称列 .rainbow / .nz-txt.on 同一套
+   --rainbow 变量, v2.43 用户定案「不必制造流动感」), 不命中则什么都不加(照旧金色/彩虹动画)。
+   🔴 选 class 而不是 inline style: 顶栏那格名字是 `<span class="name+nmCls">`,
+   #hd .idx .name 的选择器权重(0,2,1) 高于单 class, 所以这里**必须**写成
+   `#hd .idx .name.brk-on` 同样带前缀, 否则 `.brk-on` 压不过 `#hd .idx .name{color:var(--tx1)}`。 */
+#hd .idx .name.brk-on{font-weight:700;color:var(--gold)}
+@supports((-webkit-background-clip:text) or (background-clip:text)){
+  #hd .idx .name.brk-on{
+    background:var(--rainbow);
+    -webkit-background-clip:text;background-clip:text;
+    -webkit-text-fill-color:transparent;color:transparent;
+  }
+}
 /* v2.94l (2026-09-13): 七大指数 —— 指数之间一条分割线, 首尾不加。
    "前面不加" = :first-child 去掉 border-left; "后面不加" = 用 border-left 就天然没有右边线,
    不必再写 :last-child。悬停 = 整格高亮(含本格 padding, 铺满一格、顶到两边的分割线)。
@@ -3034,6 +3049,13 @@ var IDX_SLOT_LS='qt_idx_slot_v1';
 var INDEX_TOP7=['sh000001','sz399001','sz399006','sh000680','sh000688','sh000300','sz399905'];
 var INDEX_SLOTS={};        /* slot -> 候选数组 [{code,name,short}], 由 /api/idx_slots 填 */
 var IDX_SRC={};            /* v2.412: code -> 取数通路 ('overseas' 等), 由 /api/idx_slots 填 */
+/* v2.454 (用户 m26227): 券商启动信号 —— /api/sentiment 的 broker 字段, 由 fetchSentiment 填。
+   🔴 **必须是独立全局**, 不能塞进 window._lastSentiment:
+     · renderIndices() 在 idxSlotsFetch / idxOvsTick 两处会被**只带 indices+index_regimes** 重调,
+       那两个调用点手里没有 broker, 塞进 _lastSentiment 会被旧值/缺值覆盖, 命中状态随机闪烁。
+     · 现在写成「_lastSentiment 的同一次 fetch 里存一份, 渲染时只读这个全局」⇒ 两条重渲路径都不丢状态。
+   字段: {ok, hit, pct, vr, vr_n, src, reason, judged_date, caliber, pct_min, vr_min} */
+var _BROKER=null;
 var idxSlotPick={};        /* slot -> 当前选中的 code（偏离默认才有键）*/
 function idxSlotsLoad(){
   try{
@@ -3071,6 +3093,7 @@ function idxSlotsFetch(){
     try{ if(typeof mtxAbsorbIdx==='function') mtxAbsorbIdx(); }catch(e){}
     try{ if(window._lastSentiment) renderIndices(window._lastSentiment.indices, window._lastSentiment.index_regimes); }catch(e){}
     try{ idxOvsStart(); }catch(e){}   /* v2.412: 上次选中过海外指数的话, 开机就接着刷 */
+    try{ idxBrkStart(); }catch(e){}   /* v2.454: 上次选中过「证券」的话, 开机就接着刷券商启动信号 */
   });
 }
 idxSlotsLoad();
@@ -3119,10 +3142,17 @@ function renderIndices(indices, regimes){
   for(var j=0;j<items.length;j++){
     var it=items[j], k=it.k, v=it.v, r=it.r;
     var _ms=!!v._miss;                                  // v2.430: 无行情占位格
-    var c=_ms?'dn':(v.change_pct>0?'up':'dn'), n=names[k];  // 0% 归绿
+    var c=_ms?'dn':(v.change_pct>0?'up':'dn'), n=names[k]||k;  // 0% 归绿
     var tc=r?(REGIME_COLORS[r.regime]||'var(--tx2)'):'var(--tx2)';
-    // v2.422: 彩虹只给前五格(且需前五格全升); 后两格即使全升也不染彩虹, 仍走单升金
-    var nmCls=(it.top5&&top5AllUp)?' rainbow':((r&&r.regime==='上升趋势')?' gold':'');
+    /* v2.454 (用户 m26227): 「券商启动」—— 那格是 881157 且 broker_signal 命中时,
+       名称换成这四个字 + 静态彩虹(.brk-on)。不命中则什么都不加, 照旧走 gold/rainbow。
+       🔴 判据用 k(实际显示的代码) 而不是 slot —— 用户右键换进来的就是 k,
+         万一以后别的格也能换到 881157, 这个判据照样成立。
+       🔴 「名称」只换**显示文字**, 不换 onclick/openIndexKline 的 code(还是 881157)。 */
+    var _brk = (k==='881157') && !!(_BROKER && _BROKER.ok && _BROKER.hit);
+    var nmTxt = _brk ? '券商启动' : n;
+    var nmCls = _brk ? ' brk-on'
+               : ((it.top5&&top5AllUp)?' rainbow':((r&&r.regime==='上升趋势')?' gold':''));
     // v2.4 (2026-08-07): 点击指数 → 查看该指数日K/分时
     // v2.70 (2026-09-12): 取消原生 title 停留提示("点击查看 X 日K/分时"), 改悬停浮窗 = 前5交易日
     var _slot=it.slot||'';
@@ -3130,7 +3160,7 @@ function renderIndices(indices, regimes){
     var _ctx=((_slot==='sh000300'||_slot==='sz399905')
               ?(' oncontextmenu="return idxMenuOpen(event,\''+_slot+'\')"'):'');
     h+='<span class="idx" data-slot="'+(_slot||'')+'" style="cursor:pointer"'+_ctx+' onmouseenter="showIdxTip(event,\''+k+'\');miniIdx(event,\''+k+'\')" onmousemove="showIdxTip(event,\''+k+'\')" onmouseleave="hideTvTip();miniHide()" onclick="openIndexKline(\''+k+'\')">';
-    h+='<span class="name'+nmCls+'">'+n+'</span>&nbsp;';
+    h+='<span class="name'+nmCls+'">'+nmTxt+'</span>&nbsp;';
     // v2.104 (2026-09-19): 名称↔点数之间补 1 个等宽空格(&nbsp;) —— 这两个 span 原来紧贴,
     //   和右边「点数↔涨跌 2 空格」摆在同一排, 显得名称和数字粘在一起(用户 9/19 指出)。
     // v2.62~c (2026-09-08): 价/涨跌 2 位小数; 价↔涨跌 2 空格(等宽&nbsp;); 涨跌↔趋势 1 空格
@@ -3167,6 +3197,40 @@ function idxOvsCodes(){
     if(c && IDX_SRC[c]==='overseas') a.push(c);
   }
   return a;
+}
+/* v2.454 (用户 m26227): 顶栏摆着 881157「证券」时, 券商量比是**盘中实时**变的 ——
+   broker_signal 的 5 分钟K 缓存是 10 分钟量级(748KB/次, 不能每秒拉),
+   但「券商启动」四个字是用户要「盘中更显眼容易及时发现」的东西, 14:45 才亮就晚了。
+   🔴 所以单开一条 30 秒的**只补信号**轮询 (不动任何价格, 不碰 renderIndices 的价格来源):
+     · 只在顶栏确实摆着 881157 时才跑 ⇒ 没摆 = 一个请求都不发
+     · 走 /api/broker_signal: 后端 40 秒缓存, 命中时**顺带把 5 分钟K 缓存清掉**重算 ⇒
+       命中后的下一个 30 秒周期一定能反映最新量比 (不会卡在旧缓存上)
+     · 只在 hit/pct/vr 真的变了时才 renderIndices ⇒ 空闲时零重绘
+   ⚠ 为什么不复用 idxOvsTick: 那条只认 IDX_SRC==='overseas', 而且 /api/idx_live
+     只推「此刻开市」的市场 —— A 股盘中它一条都不推, 摆着证券那格不会更新。 */
+var IDX_BRK_T=null, IDX_BRK_MS=30000;
+function idxBrkOn(){
+  for(var i=0;i<INDEX_TOP7.length;i++){ if(slotCodeOf(INDEX_TOP7[i])==='881157') return true; }
+  return false;
+}
+function idxBrkStop(){ if(IDX_BRK_T){ clearTimeout(IDX_BRK_T); IDX_BRK_T=null; } }
+function idxBrkStart(){
+  idxBrkStop();
+  if(!idxBrkOn()) return;                 /* 没摆证券 → 不轮询 */
+  IDX_BRK_T=setTimeout(idxBrkTick, 3000); /* 选完先等一下, 别跟右键那一下抢 */
+}
+async function idxBrkTick(){
+  IDX_BRK_T=null;
+  if(!idxBrkOn()) return;                 /* 期间被换掉了 → 自然停 */
+  var d=null;
+  try{ d=await api('/api/broker_signal'); }catch(e){}
+  if(d && d.ok){
+    var o=_BROKER||{}, chg=(o.hit!==d.hit || o.pct!==d.pct || o.vr!==d.vr);
+    _BROKER=d;
+    if(chg){ try{ var ls=window._lastSentiment||{};
+                 renderIndices(ls.indices||{}, ls.index_regimes||{}); }catch(e){} }
+  }
+  if(idxBrkOn()) IDX_BRK_T=setTimeout(idxBrkTick, IDX_BRK_MS);
 }
 function idxOvsStop(){
   if(IDX_OVS_T){ clearTimeout(IDX_OVS_T); IDX_OVS_T=null; }
@@ -4293,7 +4357,20 @@ function showMxTip(e){showTip(e,mxTipHTML());}
 function idxTipHTML(k){
   var a=(_IDXH&&_IDXH[k])||[];
   if(!a.length)return '';
-  var h='<div class="th">'+(IDX_NAMES[k]||k)+' · 前5个交易日</div>';
+  /* v2.454 (用户 m26227): 命中时浮窗标题也换成「券商启动」, 并在标题下加一行信号明细 ——
+     用户原话「当满足条件的时候, "证券"二字变成"券商启动"并渲染成彩色」; 浮窗是同一个悬停动作
+     的另一半, 标题不改会与顶栏那四个字对不上。
+     🔴 只在 k==='881157' 且命中时改; 不命中**不加任何东西**(保持原样, 不给用户「差一点」的噪音)。 */
+  var _bk=(k==='881157')&&_BROKER&&_BROKER.ok?_BROKER:null;
+  var _hit=!!(_bk&&_bk.hit);
+  var h='<div class="th">'+(_hit?'券商启动':(IDX_NAMES[k]||k))+' · 前5个交易日</div>';
+  if(_hit){
+    var _c=(_bk.pct>=0?'var(--up)':'var(--dn)');
+    h+='<div class="r2"><span class="d">信号</span>'
+      +'<span class="v" style="color:'+_c+'">'+((_bk.pct>=0?'+':'')+fmt(_bk.pct,2))+'%</span>'
+      +'<span class="v">量比 '+fmt(_bk.vr,2)+'</span>'
+      +'<span style="color:var(--gold)">口径D ✓</span></div>';
+  }
   // v2.73 (2026-09-12): 由新到旧 — 顶栏是最新那根, 浮窗第一行接它前一交易日, 往下越来越早 (用户口径)
   // (后端 index_hist 仍按时间正序返回, 只有这里倒着渲染, 保持数据本身的时间序列语义)
   for(var i=a.length-1;i>=0;i--){
@@ -4314,6 +4391,10 @@ async function fetchSentiment(){
   if(s._err)return;
   // 更新指数趋势标签
   _IDXH=s.index_hist||_IDXH;   // v2.70: 悬停浮窗数据 (须在 renderIndices 前就位)
+  /* v2.454 (用户 m26227): 券商启动信号 —— 🔴 **必须在 renderIndices 之前**存进 _BROKER,
+     因为 renderIndices 里要用 _BROKER.hit 决定那格名字显示「券商启动」还是「证券」。
+     /api/sentiment 没带 broker 字段(老缓存/报错)时保持上次的值不动, 避免命中态闪回「证券」。 */
+  if(s.broker)_BROKER=s.broker;
   if(s.indices && s.index_regimes) renderIndices(s.indices, s.index_regimes);
   // v2.31 (2026-09-01): 大盘沪深勾选下线 — 降级标志由后端 /api/sentiment 的 tier 计算
   // (上证/深证成指=上升趋势→对应市场牌放行; 状态变化才重渲染表格)
@@ -19777,6 +19858,8 @@ function idxMenuPick(slot, code){
   try{ if(window._lastSentiment) renderIndices(window._lastSentiment.indices, window._lastSentiment.index_regimes); }catch(e){}
   /* v2.412: 换成海外指数 → 起那条独立轮询; 换回 A 股指数 → 它会自己停 */
   try{ idxOvsStart(); }catch(e){}
+  /* v2.454: 换成 881157 证券 → 起「券商启动」信号轮询(30 秒); 换走 → 它会自己停 */
+  try{ idxBrkStart(); }catch(e){}
 }
 (function(){
   /* 点菜单项 */
