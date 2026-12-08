@@ -9035,6 +9035,18 @@ function aucSumHtml(r){
   h+=row('封板率', (sr==null?'--':(fmt(sr,1)+'%')), srCol);
   h+=row('乖离率', (r.bias_val==null?'--':(fmt(r.bias_val,2)+'%')), aucBiasCol(r.bias_val));
   if(r.verdict_tx)h+=row('结论', escAttr(r.verdict_tx)+(r.reason?(' · '+escAttr(r.reason)):''), 'var(--tx1)');
+  // v2.457 (用户 m29024): 类型 + 「反包」的判据说明 —— 用户要「后续我观察其胜率」,
+  //   浮窗里把判据写清楚才看得出这只票为什么被标成反包。
+  if(r.type_tx){
+    var _tt=r.type_tx, _why='';
+    // v2.457 (2026-12-09): _why 里原来直接写了裸 `<` —— 浏览器当成标签起始,
+    //   「昨量<前日量」后面的字会被吞掉。改用中文「＜」, 不需要转义也读得懂。
+    if(_tt==='反包')_why=' · 昨阴线 + 缩量(昨量＜前日量)';
+    else if(_tt==='弱转强')_why=' · 昨阴线 + 放量'+(r.prev_vr5==null?'':' (5日量比 '+fmt(Number(r.prev_vr5),2)+')');
+    else if(_tt==='首板')_why=' · 昨日没涨停';
+    var _ttC=(_tt==='反包')?'var(--green)':((_tt==='弱转强')?'var(--gold)':'var(--tx1)');
+    h+=row('类型', escAttr(_tt)+_why, _ttC);
+  }
   return h;
 }
 function aucSumShow(ev, code){
@@ -9552,7 +9564,7 @@ function resetTableHead(headMode){
       //   用的是和「竞总比/竞昨比」同一套 .hdr-swap 双行叠放机制(不是重画表头, 所以不闪)。
       //   左边 data-col 仍是 verdict_tx (排序默认按结论), 类型排序用 type_tx。
       +'<th class="th-flip" data-col="verdict_tx" data-col2="type_tx" onclick="qsFlipVerdict(event)" style="width:44px"'
-      +' title="点一下切换「结论 / 类型」两栏 —— 结论: 主推(红)/推荐(橙)/备选(红)/备选*(橙)/谨慎/观察/参考(紫); 类型: 首板/弱转强(彩虹=5日量比>=1.5, 金色=1.2~1.5)/一进二/二进三…(弱转强优先>首板)。悬停看逐条判定原因">'
+      +' title="点一下切换「结论 / 类型」两栏 —— 结论: 主推(红)/推荐(橙)/备选(红)/备选*(橙)/谨慎/观察/参考(紫); 类型: 首板/弱转强(彩虹=5日量比>=1.5, 金色=1.2~1.5)/反包(绿=昨阴线且缩量)/一进二/二进三…(优先级 弱转强>反包>首板)。悬停看逐条判定原因">'
       +'<span class="hdr-swap"><i>结论</i><i>类型</i></span></th>';
   }else if(headMode==='rebound'){
     // v2.257 (2026-11-07) 超跌反弹仍用**14 列**: 四个 mid 位 → 距百低/5日低/探底/距百高;
@@ -11298,7 +11310,12 @@ function renderTable(filter){
       var _w2v=(r.prev_vr5==null?null:Number(r.prev_vr5));
       var _ttW2=(_tt==='弱转强');
       var _ttRb=_ttW2&&(_w2v!=null&&_w2v>=AUC_W2S_VR);
+      // v2.457 (用户 m29024): 新增「反包」档 —— 用户原话「这个类型表头『反包』用绿色渲染」。
+      //   反包 = 昨阴线 + 昨量 < 前日量 (缩量阴线), 与弱转强(昨阴线+放量)互斥。
+      //   ⚠️ 只染色, 不加 class —— .rb-txt.on 是静态彩虹(弱转强专属), 反包不用。
+      var _ttFb=(_tt==='反包');
       var _ttCol=_ttW2?'var(--gold)'
+        :_ttFb?'var(--green)'
         :(_lb>=4)?'var(--red)'
         :(_lb===3)?'var(--orange)'
         :(_lb===2)?'var(--lyellow)'

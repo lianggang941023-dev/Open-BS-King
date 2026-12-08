@@ -950,6 +950,11 @@ def evaluate_one(code, name, rows, quote, prev_amt=None, prev5_vol=None,
         'prev_up_vol': (len(hist) >= 2 and yday['vol'] > hist[-2]['vol']),
         'prev_vr1': (round(yday['vol'] / hist[-2]['vol'], 2)
                      if len(hist) >= 2 and hist[-2]['vol'] > 0 else None),
+        # v2.457 (2026-12-09 用户 m29024): 「反包」判据 —— 昨阴线 + 昨量**小于**前日量。
+        #   用户明确「缩量不按量比判, 只判昨量 < 前天的量即可」。
+        #   ★ 刻意用严格 < 而不是 prev_up_vol 取反: prev_up_vol 是 >, 取反会把
+        #     「昨量 == 前日量」也算进缩量, 那不叫缩量。
+        'prev_dn_vol': (len(hist) >= 2 and yday['vol'] < hist[-2]['vol']),
         'prev_date': yday['date'],
         # v2.292 (2026-11-12 用户 m13718): 昨日那根 K 线的日期 —— scan() 要用它去
         #   腾讯 day/query 查「昨日 09:30 竞价额」，算「竞昨比」= 今竞价额 / 昨竞价额。
@@ -1053,7 +1058,9 @@ def hard_gate(r):
     ——「不进入股票列表」意味着**根本不出现在列表里**, 不是出现在列表里标「淘汰」。
     所以这道闸放在 screen() 之前, 被拦下的票连 sample 都进不去。
 
-    与 classify() 的关系: classify 里 ⑦⑧⑨⑩ 四条判的是同一批指标, 阈值也已同步。
+    v2.457 (用户 m29024) 加第 5 道「20 日内无涨停」, 用户口径: 「不是单纯淘汰掉它们就行了」。
+
+    与 classify() 的关系: classify 里 ⑥⑦⑧⑨⑩ 五条判的是同一批指标, 阈值也已同步。
     这里再判一次不是重复: classify 只负责给「进列表的票」贴主推/观察/淘汰标签,
     而 hard_gate 决定「能不能进列表」。边界都取闭区间(>=)。
     """
@@ -1067,6 +1074,14 @@ def hard_gate(r):
     if (r.get('prev_amt') or 0) < HARD_PREV_AMT_MIN:
         miss.append('昨额%.2f亿<%g亿' % ((r.get('prev_amt') or 0) / 1e8,
                                         HARD_PREV_AMT_MIN / 1e8))
+    # v2.457 (2026-12-09 用户 m29024): 第 5 道硬门槛「20 日内无涨停」。
+    #   用户口径: 「不是单纯淘汰掉它们就行了」—— 这些票**根本不应该出现在列表里**。
+    #   实测依据(18 天 631 行): 单一原因是「20日内无涨停」的 81 只, 收阳率 27.3% / 均值 -2.34%,
+    #   t=-3.76 极显著 —— 是全部淘汰原因里最差的一档。
+    #   ⚠️ classify() 里的 ⑥ 条同名判定**保留不动**: 这里是「能不能进列表」, 那里是给
+    #      「已经进列表的票」贴标签时的防御性冗余 (与 ⑦⑧⑨⑩ 同样双判, 是既有范式)。
+    if not r.get('limitup_20'):
+        miss.append('20日内无涨停')
     if miss:
         return False, ' / '.join(miss)
     return True, ''
@@ -1162,7 +1177,10 @@ CAUT_HI = None         # 保留常量名(旧引用兜底), 新逻辑不再用它
 #     而 prev_zt5 是上一个版本就已经有的字段, 于是旧缓存被判成"已经是新口径"
 #     直接跳过, 一次都没重判。规则改了却看不见效果, 用户先发现的。
 #     这次把版本号本身写进行里, 守卫直接比版本号, 不会再有这种歧义。
-RULE_VER = 'v445'
+# v2.457 (2026-12-09): 规则变了两处 —— ① hard_gate 加第 5 道「20 日内无涨停」硬门槛
+#   ② type_text 新增「反包」类型 (昨阴线 + 昨量 < 前日量)。版本号必须跟着升,
+#   否则旧缓存一行都不会被 _rejudge_old_auction_rows() 重判, 用户看不到新规则生效。
+RULE_VER = 'v457'
 
 
 # 结论 → 前端染色键 (前端 vCol 按这个走, 不要在前端再判一遍字符串)
@@ -1187,14 +1205,14 @@ def _cn_num(n):
 
 
 def type_text(r):
-    """v2.425 「类型」列文本 —— 首板 / 弱转强 / 一进二 / 二进三 / …
+    """v2.425 「类型」列文本 —— 首板 / 弱转强 / 反包 / 一进二 / 二进三 / …
 
-    ★ 优先级: 弱转强 > 首板 (用户原话「弱转强优先级＞首板, 如果满足弱转强则不再显示首板」)
+    ★ 优先级: 弱转强 > 反包 > 首板 (用户原话「弱转强优先级＞首板, 如果满足弱转强则不再显示首板」)
     ★ 弱转强判据必须与前端 aucW2S() 完全一致, 否则同一只票两处显示不同:
         前端 terminal.html 的 aucW2S(r):
           prev_yin && prev_up_vol && prev_vr5 >= 1.5 && prev_zt5
         这里逐字复刻 (W2S_VR_MIN = 1.5, 前端 AUC_W2S_VR = 1.5)
-    ★ 只有「昨日没涨停」时才可能是首板/弱转强 —— 昨日涨停了就是 n 进 n+1,
+    ★ 只有「昨日没涨停」时才可能是首板/弱转强/反包 —— 昨日涨停了就是 n 进 n+1,
       那是"连板晋级"问题, 不是"首板"问题。
     """
     lb = r.get('lianban_y') or 0
@@ -1211,6 +1229,20 @@ def type_text(r):
     if (r.get('prev_yin') and r.get('prev_up_vol') and r.get('prev_zt5')
             and (_v is not None and _v > W2S_VR_LO)):
         return '弱转强'
+    # v2.457 (2026-12-09 用户 m29024): 新增「反包」类型。
+    #   用户原话: 「奥普光电这种票, 选出来的前一天是阴线, 但是是缩量的阴线, 所以没有被判定为弱转强,
+    #             但它也可以有专门的类型『反包』」
+    #   用户定的判据(逐字): 「反包的缩量不按量比判, 只判昨量＜前天的量即可」
+    #   「昨阴线把昨日没涨停本来就包含在内了, 所以代码只要昨阴线就行了」
+    #   ⇒ 判据 = prev_yin(昨阴线) + prev_dn_vol(昨量 < 前日量)
+    #   ⚠️ 必须放在「弱转强」分支**之后**: 弱转强是「昨阴线 + 放量」, 反包是「昨阴线 + 缩量」,
+    #      二者互斥, 且弱转强优先级更高 (前端简称列的彩虹/金色就靠它)。
+    #   ⚠️ 只标类型, 不进筛选门槛、不判淘汰 (用户 m29024 选中「只标类型, 不影响买卖」)。
+    #      用户原话: 「后续我观察其胜率…实盘我暂时避开」。
+    #   ⚠️ 这个函数被竞价打板与竞价选股**共用** (auction2_scan.py 从这里 import),
+    #      改一处两个模式同时生效。
+    if r.get('prev_yin') and r.get('prev_dn_vol'):
+        return '反包'
     return '首板'
 
 
@@ -1703,7 +1735,8 @@ def scan(progress_callback=None, log=None, with_ann=False, limit=0):
     t_eval = time.time()
     rows = []
     # v2.262: 四道硬门槛 —— 被拦下的票「不进入股票列表」, 连 sample 都不进
-    hdrop = {'pct': 0, 'ratio': 0, 'vr': 0, 'amt': 0}
+    # v2.457: 第 5 道「20 日内无涨停」加入统计
+    hdrop = {'pct': 0, 'ratio': 0, 'vr': 0, 'amt': 0, 'zt20': 0}
     n_hard = 0
     for n, q, kl_rows, cap_yday in cands:
         amt, p5 = amt_map.get(n, (None, None))
@@ -1722,6 +1755,8 @@ def scan(progress_callback=None, log=None, with_ann=False, limit=0):
                 hdrop['vr'] += 1
             if (r.get('prev_amt') or 0) < HARD_PREV_AMT_MIN:
                 hdrop['amt'] += 1
+            if not r.get('limitup_20'):
+                hdrop['zt20'] += 1
             continue
         v, why = classify(r)
         r['verdict'] = v
@@ -1730,9 +1765,10 @@ def scan(progress_callback=None, log=None, with_ann=False, limit=0):
     stages['evaluate'] = round(time.time() - t_eval, 2)
     if n_hard:
         log('[硬门槛] v2.262 淘汰 %d 只不进入列表 (竞价<%.1f%% %d / 占比<%.1f%% %d / '
-            '量比<%.1f %d / 昨额<%g万 %d; 可重复计数)'
+            '量比<%.1f %d / 昨额<%g万 %d / 20日无涨停 %d; 可重复计数)'
             % (n_hard, HARD_PCT_MIN, hdrop['pct'], HARD_RATIO_MIN, hdrop['ratio'],
-               HARD_VOLRATIO_MIN, hdrop['vr'], HARD_PREV_AMT_MIN / 1e4, hdrop['amt']))
+               HARD_VOLRATIO_MIN, hdrop['vr'], HARD_PREV_AMT_MIN / 1e4, hdrop['amt'],
+               hdrop['zt20']))
     log('[判定] 有效样本 %d 只 (exec %d / watch %d / no %d)'
         % (len(rows),
            sum(1 for r in rows if r['verdict'] == 'exec'),
@@ -1937,8 +1973,14 @@ def backfill_prev_fields(rows, data_date=None):
     # v2.430 (用户 m18068): prev 也要算进 need —— v2.427 已经把 prev_zt5 补进旧缓存了,
     #   只看 prev_zt5 会让 need 为空, prev 永远补不上(4 线档就是这样, 顺景科技/丽尚国潮
     #   在 4 线档一直是「观察」)。
+    # v2.457 (用户 m29024): prev_dn_vol 也要算进 need —— 「反包」判据靠它,
+    #   旧缓存里没这个字段, 不补的话旧缓存永远出不了「反包」。
+    #   limitup_20 同理 —— v2.457 把它变成硬门槛, 而 to_scan_rows() 在 v2.457 之前
+    #   从来没下发过它(631 行历史归档里全是 None), 不补算的话旧缓存一行都过不了新门槛。
     need = [r for r in (rows or [])
-            if r.get('code') and (r.get('prev_zt5') is None or not r.get('prev'))]
+            if r.get('code') and (r.get('prev_zt5') is None or not r.get('prev')
+                                  or r.get('prev_dn_vol') is None
+                                  or r.get('limitup_20') is None)]
     if not need:
         return 0
     day = data_date or _today()
@@ -1963,8 +2005,23 @@ def backfill_prev_fields(rows, data_date=None):
             r['yday_close'] = yday['close']
         if r.get('prev_yin') is None:
             r['prev_yin'] = yday['close'] < yday['open']
-        if r.get('prev_up_vol') is None:
-            r['prev_up_vol'] = (len(hist) >= 2 and yday['vol'] > hist[-2]['vol'])
+        # v2.457 (用户 m29024): 放量/缩量必须**成对重算**, 不能只补一个。
+        #   ★ 实测踩到的坑: 旧缓存里 prev_up_vol 是当初扫描时写死的, 而 prev_dn_vol
+        #     是 v2.457 从**当前**本地 K 线补算的 —— v2.453「数据修复」按前复权重写过
+        #     CSV, 成交量口径变了, 于是出现 3 行「缩量=True 且 放量=True」的自相矛盾
+        #     (000410 沈阳机床 / 002165 红宝丽 / 600567 山鹰国际)。
+        #     两个字段判的是同一对量, 必须取自同一份 hist, 否则「弱转强」和「反包」
+        #     会同时成立 —— 优先级规则就失效了。
+        if r.get('prev_up_vol') is None or r.get('prev_dn_vol') is None:
+            _up = (len(hist) >= 2 and yday['vol'] > hist[-2]['vol'])
+            _dn = (len(hist) >= 2 and yday['vol'] < hist[-2]['vol'])
+            r['prev_up_vol'] = _up
+            # 严格 <, 刻意不是 _up 取反 (取反会把「昨量 == 前日量」也算进缩量)
+            r['prev_dn_vol'] = _dn
+        # v2.457: 「20 日内涨停」硬门槛用的字段 —— 与 evaluate_one() 同一函数同一口径
+        #   (had_limit_up(hist), hist 已去掉当日)。旧缓存里没有, 这里补算。
+        if r.get('limitup_20') is None:
+            r['limitup_20'] = had_limit_up(hist)
         if r.get('prev_vr5') is None:
             r['prev_vr5'] = (round(yday['vol'] / _pv5, 2) if _pv5 > 0 else None)
         if r.get('prev_vr1') is None:
@@ -2238,10 +2295,19 @@ def to_scan_rows(res):
             #   后端 evaluate_one() 早就算好了, 只是倒数据时漏了。
             'prev_yin': r.get('prev_yin'),
             'prev_up_vol': r.get('prev_up_vol'),
+            # v2.457 (用户 m29024): 「反包」判据用的缩量字段 —— 必须下发, 否则前端
+            #   拿不到 (后端 type_text 已经算好 type_tx, 但浮窗/复核要这个原始量)。
+            'prev_dn_vol': r.get('prev_dn_vol'),
             'prev_vr5': r.get('prev_vr5'),
             'prev_vr1': r.get('prev_vr1'),
             'prev_date': r.get('prev_date'),
             'prev_zt5': r.get('prev_zt5'),
+            # v2.457 (用户 m29024): 「20 日内涨停」必须下发。
+            #   ★ 踩坑记录: 这个字段 evaluate_one() 早就算好了(本文件 963 行), 但
+            #     to_scan_rows() 从来没把它写进落盘行 ⇒ 631 行历史归档里它全是 None。
+            #     v2.457 把它变成硬门槛后, 「下发」就成了必须项 —— 否则 _rejudge_old_
+            #     auction_rows() 拿不到值, 只能靠 backfill 从本地 K 线补算。
+            'limitup_20': r.get('limitup_20'),
             'verdict_tx': (r.get('verdict_tx') or '观察'),
             # v2.439: 规则版本 —— 供 _rejudge_old_auction_rows() 判断要不要按新规则重算
             'rule_v': RULE_VER,

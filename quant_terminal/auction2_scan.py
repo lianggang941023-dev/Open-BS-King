@@ -67,7 +67,7 @@ from auction_scan import (
 # =====================================================================
 MODE_KEY = 'auction2'
 MODE_NAME = '竞价选股'
-RULE_VER = 'v449'          # 供 _rejudge_old_auction_rows 判断要不要重判
+RULE_VER = 'v457'          # 供 _rejudge_old_auction_rows 判断要不要重判
 
 # ① 市值区间 (亿元, 昨收口径, 含两端)
 MKT_CAP_MIN = 160.0
@@ -244,11 +244,11 @@ def classify2(r):
 
 
 def hard_gate2(r):
-    """五道硬门槛 → (pass: bool, 原因: str)
+    """六道硬门槛 → (pass: bool, 原因: str)
 
-    打板是四道 (竞价涨幅 / 竞总比 / 量比 / 昨成交额), 本模式多一道「昨竞价额」。
+    打板是五道 (竞价涨幅 / 竞总比 / 量比 / 昨成交额 / 20日内无涨停), 本模式多一道「昨竞价额」。
     被拦下的票**根本不进列表**, 连 sample 都不进 —— 与打板同一语义。
-    边界: 打板四道取闭区间 >=, 本模式新增的昨竞价额按用户原话取严格 >。
+    边界: 打板五道取闭区间 >=, 本模式新增的昨竞价额按用户原话取严格 >。
     """
     miss = []
     if (r.get('auct_pct') or 0) < HARD_PCT_MIN:
@@ -269,6 +269,10 @@ def hard_gate2(r):
         miss.append('昨竞价额取不到')
     elif _ay <= AUCT_AMT_YDAY_MIN:
         miss.append('昨竞价额%.0f万≤%g万' % (_ay / 1e4, AUCT_AMT_YDAY_MIN / 1e4))
+    # v2.457 (2026-12-09 用户 m29024): 第 6 道硬门槛「20 日内无涨停」, 与打板同口径。
+    #   用户口径: 「不是单纯淘汰掉它们就行了」—— 这些票**根本不应该出现在列表里**。
+    if not r.get('limitup_20'):
+        miss.append('20日内无涨停')
     if miss:
         return False, ' / '.join(miss)
     return True, ''
@@ -665,7 +669,7 @@ def scan2(progress_callback=None, log=None, with_ann=False, limit=0):
     # ---- 第四步: 逐只判定 -----------------------------------------
     t_eval = time.time()
     rows = []
-    hdrop = {'pct': 0, 'ratio': 0, 'vr': 0, 'amt': 0, 'ay': 0, 'ay_miss': 0}
+    hdrop = {'pct': 0, 'ratio': 0, 'vr': 0, 'amt': 0, 'ay': 0, 'ay_miss': 0, 'zt20': 0}
     n_hard = 0
     for n, q, kl_rows, cap_yday in cands:
         amt, p5 = amt_map.get(n, (None, None))
@@ -698,6 +702,8 @@ def scan2(progress_callback=None, log=None, with_ann=False, limit=0):
                 hdrop['ay_miss'] += 1
             elif float(_v) <= AUCT_AMT_YDAY_MIN:
                 hdrop['ay'] += 1
+            if not r.get('limitup_20'):
+                hdrop['zt20'] += 1
             continue
         v, why = classify2(r)
         r['verdict'] = v
@@ -706,10 +712,11 @@ def scan2(progress_callback=None, log=None, with_ann=False, limit=0):
     stages['evaluate'] = round(time.time() - t_eval, 2)
     if n_hard:
         log('[硬门槛] 淘汰 %d 只不进入列表 (竞价<%.1f%% %d / 占比<%.1f%% %d / '
-            '量比<%.1f %d / 昨额<%g亿 %d / 昨竞价额≤%g万 %d / 昨竞价额取不到 %d; 可重复计数)'
+            '量比<%.1f %d / 昨额<%g亿 %d / 昨竞价额≤%g万 %d / 昨竞价额取不到 %d / '
+            '20日无涨停 %d; 可重复计数)'
             % (n_hard, HARD_PCT_MIN, hdrop['pct'], HARD_RATIO_MIN, hdrop['ratio'],
                HARD_VOLRATIO_MIN, hdrop['vr'], HARD_PREV_AMT_MIN / 1e8, hdrop['amt'],
-               AUCT_AMT_YDAY_MIN / 1e4, hdrop['ay'], hdrop['ay_miss']))
+               AUCT_AMT_YDAY_MIN / 1e4, hdrop['ay'], hdrop['ay_miss'], hdrop['zt20']))
         if hdrop['ay_miss'] and hdrop['ay_miss'] == n_hard:
             log('[硬门槛] ⚠️ 全部候选都取不到「昨竞价额」—— 腾讯 day/query 只回最近5个'
                 '交易日, 该日可能已超出窗口。列表为空是数据原因, 不是没有符合条件的票。')
@@ -824,6 +831,16 @@ def to_scan_rows2(res):
 # =====================================================================
 def backfill_prev_fields2(rows, data_date=None):
     return _A.backfill_prev_fields(rows, data_date)
+
+
+# ★ v2.457 (2026-12-09): 无后缀别名 —— server.py 的 _rejudge_old_auction_rows() 是按
+#   mode 取模块后直接调 `_A.backfill_prev_fields(...)` / `_A.judge_verdicts(...)` 的
+#   (server.py:3225 / :3229)。v2.449 只定义了带 2 后缀的版本, 没给无后缀别名,
+#   于是 AttributeError 被那里的 except 吞掉 ⇒ 竞价选股的旧缓存**从来没被重判过**。
+#   本次规则升到 v457 后必须补上, 否则「反包」在竞价选股的旧缓存里出不来。
+#   ⚠️ 只在本文件加别名, 绝不碰 auction_scan.py (用户 m22333 硬约束)。
+backfill_prev_fields = backfill_prev_fields2
+judge_verdicts = judge_verdicts2
 
 
 if __name__ == '__main__':

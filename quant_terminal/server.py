@@ -3229,6 +3229,23 @@ def _rejudge_old_auction_rows(rows, mode, data_date=None):
         _A.judge_verdicts(rows, log=None)
     except Exception:
         return rows
+    # v2.457 (2026-12-09 用户 m29024): 「20 日内无涨停」是**硬门槛** —— 用户原话
+    #   「不是单纯淘汰掉它们就行了」, 这些票根本不该出现在列表里。
+    #   真扫描时 hard_gate()/hard_gate2() 已经把它们挡在 sample 之外了; 但**读旧缓存**
+    #   这条路不经过 scan(), 只能在这里补筛一遍, 否则历史缓存里那批票还挂着。
+    #   ★ 只筛 limitup_20 这一条: 其余几道闸在当初扫描时就已经生效, 这里重跑会把
+    #     字段缺失的旧行(auct_amt_yday=None 之类)误删。
+    #   ★ 判据用 `is False` 而不是 `not`: 补算失败(本地 K 线不足 21 根)时字段是 None,
+    #     那种情况**保留**该行, 不能凭空把票删掉。
+    _n_zt20 = 0
+    _kept = []
+    for _r in rows:
+        if _r.get('code') and _r.get('limitup_20') is False:
+            _n_zt20 += 1
+            continue
+        _kept.append(_r)
+    if _n_zt20:
+        rows = _kept
     # v2.439: 重判完打上本次规则版本 —— 同一进程内第二次请求会命中上面的守卫直接返回。
     #   (不落盘: 下次真扫描时 to_scan_rows 会写新的 rule_v; 进程重启重判一次也无害, 0.07 秒)
     if _RVER:
