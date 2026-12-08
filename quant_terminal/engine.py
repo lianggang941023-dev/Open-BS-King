@@ -592,13 +592,36 @@ def get_index_bars(code: str, need: Optional[int] = None,
 #    按其他指数的规则渲染颜色。按我这个方案做，不是你说的那种还要弄到特色指标页，
 #    这个之后可能考虑，我需要的是盘中更显眼容易及时发现。」
 #
-# 口径 D（用户拍板，后面可能改）= 涨幅 ≥ 2.0% 且 量比 ≥ 2.0（分母 = 前 10 个交易日均量）
+# 口径 D（用户 m26227 拍板）= 涨幅 ≥ 2.0% 且 量比 ≥ 2.0（分母 = 前 10 个交易日均量）
 #   · 5 年 35 次命中，是唯一在「剔除 924」与「剔除 2024 全年」两个稳健性测试里都没垮的口径
 #   · 2026 年内命中 4 次: 04-10 / 06-15 / 06-22 / 11-27
 #
+# 🔴 v2.455 (用户 m28079 逐字「改」) —— 口径放宽为 **D+**:
+#     涨幅 ≥ 2.0%（**不动**）且 量比 ≥ 1.8（分母改成**前 5** 个交易日均量）
+#   用户 m28054 逐字: 「口径D的触发条件还是相对苛刻，不能根据我提供的哪些日期，排除924行情，
+#     看一下怎么降低口径标准但不会对胜率造成太大影响吗」
+#
+#   依据（全部排除 2024-09-24~10-31 的 924 极端行情，纯本地 CSV 回测）:
+#     ① **起作用的是量比不是涨幅** —— 涨幅≥2% 但量比<2.0 的 66 次，科创板 2 日 −0.14%/胜50%（白干）；
+#        涨幅<2% 但量比≥2.0 的 17 次，创业板 2 日 +0.84%/胜76%。⇒ 放宽余地全在量比这一侧。
+#     ② **量比门槛有明确悬崖**（涨幅固定 2.0、N=10）:
+#          ≥2.0 → 30 次 / 9格均胜 60.0%    ≥1.8 → 38 次 / 59.9%
+#          ≥1.7 → 43 次 / 59.2%             **≥1.6 → 49 次 / 53.3%（悬崖式下跌）**
+#          ≥1.5 → 55 次 / 52.5%             ≥1.0 → 88 次 / 52.4%（≈基准）
+#        ⇒ 1.7 是最后一档不掉胜率的，**绝不能降到 1.6**。
+#     ③ 只放宽涨幅没用：≥2.0→30次/60.0%、≥1.8→32次/58.3%、≥1.0→37次/54.4%（多 3 样本掉 3.4pp）。
+#     ④ **分母改 5 日**比 10 日更稳: 2.0/1.8/N5 全期 38 次 9格均胜 59.1%，
+#        样本外（2024~2026）验证段 64.7%，是所有候选里最高的。
+#     ⑤ 显著性反而变强（20000 次置换检验，去 924）:
+#          严格D 科创板2日 p=0.0165、创业板2日 p=0.0792(边缘)
+#          D+ 2.0/1.8/5 科创板2日 **p=0.0076**、创业板2日 **p=0.0124**（从边缘变显著）
+#     ⑥ 覆盖用户肉眼挑的 58 个日期: 严格D 24 个(44%) → D+ 31 个。
+#     ⑦ 持有期就是 2~3 天: 科创板 2日 +1.10%/胜68%、3日 +1.38%/胜66%；5 日后胜率掉到 50% 以下。
+#     ⑧ 扣双向 0.20% 成本后: 科创板 2日仍 +0.70%/胜61%；**上证归零**（+0.35% → −0.05%）。
+#
 # 🔴 为什么不能用「全天量比」盘中判 —— 早盘累计量天然偏小，会一路漏报到尾盘。
 #   改用**同期量比 (like-for-like)**:
-#       vr_t(t) = 今日累计量(至 t) ÷ mean(前 10 个交易日累计量(至同一时点 t))
+#       vr_t(t) = 今日累计量(至 t) ÷ mean(前 5 个交易日累计量(至同一时点 t))
 #   实测 2026-11-27（已知命中日）: t=0955 vr_t=0.895 → 1015 1.060 → 1055 1.111
 #     → 1305 1.533 → **1345 2.306 命中** → 1500 2.116（= 全天口径值，收盘精确收敛）
 #   反例零误报: 12-03 / 12-04 / 12-07 全天各时点 vr_t 均 < 1.0
@@ -607,17 +630,36 @@ def get_index_bars(code: str, need: Optional[int] = None,
 #   · 今日累计量/涨幅 = sector_kline.snapshot_indexes([code + '.TI'])
 #       —— **必须带 .TI 后缀**，实测不带会报 `同花顺错误 code=1002: Invalid parameter format`
 #       —— snapshot 的 volume 单位=股，与 sector_index CSV 一致，**不换算**
-#   · 前 10 日同期累计量 = 同花顺 5 分钟K `v6/line/48_{code}/31/{year}.js`
+#   · 前 5 日同期累计量 = 同花顺 5 分钟K `v6/line/48_{code}/31/{year}.js`
 #       —— 段格式 `YYYYMMDDHHMM,开,高,低,收,量,额,,,,0`（p[4]=收，p[5]=量）
 #       —— 748KB/次 ⇒ **必须缓存**，盘中绝不能每 tick 重拉
-#       —— `31/{prev_year}.js` 实测 404 ⇒ 跨年凑不齐前 10 日时降级 CSV 全天口径
+#       —— `31/{prev_year}.js` 实测 404 ⇒ 跨年凑不齐前 5 日时降级 CSV 全天口径
 #       —— 逐日合计 vs CSV 末 15 日**全部差 +0.0**（口径物理同源）
-#   · 降级口径 = CSV 前 10 日全天量均。它**只会低估不会高估**（今日量是累计的、
+#   · 降级口径 = CSV 前 5 日全天量均。它**只会低估不会高估**（今日量是累计的、
 #     分母却是全天的）⇒ 宁可漏报不可误报，与用户「要显眼但别乱报」的诉求一致。
 # ============================================================
-BROKER_PCT_MIN = 2.0          # 口径 D: 涨幅门槛 (%)
-BROKER_VR_MIN = 2.0           # 口径 D: 量比门槛
-BROKER_VR_N = 10              # 口径 D: 分母 = 前 10 个交易日
+# ── 最终口径 = 「混合A」（用户 m28226 拍板）──────────────────────────────
+#   涨幅 >= 2.0% 且（5 日同期量比 >= 1.8 **或** 10 日同期量比 >= 2.0）
+#
+#   🔴 为什么不是纯 D+5(2.0/1.8/5)：那样会漏掉 2026-06-22 —— 该日
+#      N=5 时 vr=1.6999(<1.8)、N=10 时 vr=2.1023 ⇒ 分母 10→5 反而把它踢出去
+#      （前 5 日量 [4622608600, 5704005500, 3921534100, 2990954100, 3353968600]，
+#        前 10 日里更早那 5 天量更小、把分母拉低）。该日科创板 2 日 +2.08%、3 日 +6.02%。
+#
+#   9 格（3指数 × 持有 1/2/3 日，已排除 924 簇）对比:
+#      严格D  2.0/2.0/10             30 次  9格均胜 60.00%  均值 +0.586%  06-22 命中
+#      D+5    2.0/1.8/5              39 次  9格均胜 58.40%  均值 +0.612%  06-22 漏
+#      混合A  vr5>=1.8 或 vr10>=2.0  41 次  9格均胜 58.81%  均值 +0.632%  06-22 命中  ← 采用
+#      混合C  vr5>=2.0 或 vr10>=2.0  36 次  9格均胜 61.42%  均值 +0.629%  06-22 命中
+#   ⚠ n=30~41 时 58.4~61.4 的胜率差**都在噪声范围内**，真正有意义的差别只有
+#     「06-22 漏不漏」这一条 ⇒ 选样本最多、均值最高、且保住 06-22 的混合A。
+#   用户 m28226 逐字: 「混合A不是也行吗？胜率58已经不少了」
+# ─────────────────────────────────────────────────────────────────────────
+BROKER_PCT_MIN = 2.0          # 混合A: 涨幅门槛 (%) —— 实测放宽它没用，保持 2.0
+BROKER_VR_MIN = 1.8           # 混合A: 短窗口量比门槛（分母=前5日）。1.6 是悬崖，别再降
+BROKER_VR_N = 5               # 混合A: 短窗口分母 = 前 5 个交易日
+BROKER_VR_MIN2 = 2.0          # 混合A: 长窗口量比门槛（分母=前10日，即原始严格 D 的门槛）
+BROKER_VR_N2 = 10             # 混合A: 长窗口分母 = 前 10 个交易日
 _BROKER_5MIN_TTL = 600.0      # 5 分钟K 缓存 10 分钟（748KB/次，盘中绝不能每 tick 重拉）
 _BROKER_SIG_TTL = 40.0        # 信号结果缓存 40 秒（顶栏轮询周期内不重复算）
 _BROKER_5MIN_CACHE: Dict = {'days': None, 'ts': 0.0}
@@ -692,7 +734,8 @@ def _broker_5min_days(code: str) -> Dict:
          「券商启动」该亮的时候不亮)。现在只有真拿到数据才写缓存。
       ② **去年那份能不碰就不碰**。`31/{去年}.js` 实测 504 且耗时 5.19 秒;
          而 12 月这种时候今年那份已有 200 天, 前 10 日根本用不到去年。
-         现在先拉今年, 只有今年不足 `BROKER_VR_N + 2` 天(年初那几天)才去拉去年。
+         现在先拉今年, 只有今年不足 `BROKER_VR_N2 + 2` 天(年初那几天)才去拉去年
+         （混合A 的长窗口要前 10 日, 所以这里从 5 改成 10）。
     """
     now = time.time()
     c = _BROKER_5MIN_CACHE
@@ -702,7 +745,7 @@ def _broker_5min_days(code: str) -> Dict:
     from collections import OrderedDict as _OD
     cur = _broker_fetch_5min(code, str(y)) or _OD()
     days = _OD(cur)
-    if len(cur) < BROKER_VR_N + 2:                            # 年初凑不够前 10 日 ⇒ 才拉去年
+    if len(cur) < BROKER_VR_N2 + 2:                           # 年初凑不够前 10 日 ⇒ 才拉去年
         prev = _broker_fetch_5min(code, str(y - 1)) or _OD()
         if prev:
             days = _OD(prev)
@@ -715,19 +758,26 @@ def _broker_5min_days(code: str) -> Dict:
 
 
 def broker_signal(code: str = '881157') -> Dict:
-    """券商启动信号（口径 D）。返回 dict，**永不抛异常**。
+    """券商启动信号（口径 混合A）。返回 dict，**永不抛异常**。
+
+    混合A（用户 m28226 拍板）= 涨幅 >= 2.0% 且
+        （5 日同期量比 >= 1.8 **或** 10 日同期量比 >= 2.0）
 
     返回字段:
-      ok / hit / pct / vr / vr_n / src('5min'|'close') / reason
-      pct_min / vr_min / code / ts / judged_date / caliber
+      ok / hit / pct / src('5min'|'close') / reason / code / ts / judged_date / caliber
+      vr / vr_n / vr_min         ← 短窗口（分母 = 前 5 日，门槛 1.8）
+      vr10 / vr_n2 / vr_min2     ← 长窗口（分母 = 前 10 日，门槛 2.0）
+      pct_min / hit_by('both'|'vr5'|'vr10'|'')
     """
     code = _idxr.norm(code) or str(code or '').strip().lower()
     now_t = time.time()
     c = _BROKER_SIG_CACHE
     if c['val'] is not None and c['key'] == code and (now_t - c['ts']) < _BROKER_SIG_TTL:
         return c['val']
-    res = {'ok': False, 'hit': False, 'pct': 0.0, 'vr': 0.0, 'vr_n': 0, 'src': '',
-           'reason': '', 'pct_min': BROKER_PCT_MIN, 'vr_min': BROKER_VR_MIN,
+    res = {'ok': False, 'hit': False, 'pct': 0.0, 'vr': 0.0, 'vr_n': 0,
+           'vr10': 0.0, 'vr_n2': 0, 'hit_by': '',
+           'src': '', 'reason': '', 'pct_min': BROKER_PCT_MIN,
+           'vr_min': BROKER_VR_MIN, 'vr_min2': BROKER_VR_MIN2,
            'code': code, 'ts': now_t, 'judged_date': '', 'caliber': ''}
     try:
         if _idxr.src_of(code) != 'sector':
@@ -737,8 +787,8 @@ def broker_signal(code: str = '881157') -> Dict:
         from quant_terminal import sector_kline as _sk_b
         rows = sorted([r for r in (_sk_b.read_kline(code, limit=0) or [])
                        if r.get('date')], key=lambda x: x['date'])
-        if len(rows) < BROKER_VR_N + 2:
-            res['reason'] = '本地日线不足 %d 根（实得 %d）' % (BROKER_VR_N + 2, len(rows))
+        if len(rows) < BROKER_VR_N2 + 2:
+            res['reason'] = '本地日线不足 %d 根（实得 %d）' % (BROKER_VR_N2 + 2, len(rows))
             _BROKER_SIG_CACHE.update({'key': code, 'val': res, 'ts': now_t})
             return res
 
@@ -776,19 +826,28 @@ def broker_signal(code: str = '881157') -> Dict:
             vol_today = float(last.get('volume') or 0)
             hm = '1500'
             caliber = '本地日线末根'
-        base = [r for r in rows if r['date'] < jd][-BROKER_VR_N:]
+        # 混合A: 长窗口(前10)是主口径, 短窗口(前5)= 长窗口的最后 5 根 ⇒ 一次取全
+        base2 = [r for r in rows if r['date'] < jd][-BROKER_VR_N2:]
+        if len(base2) < BROKER_VR_N2:
+            res['reason'] = '前 %d 个交易日不足（实得 %d）' % (BROKER_VR_N2, len(base2))
+            _BROKER_SIG_CACHE.update({'key': code, 'val': res, 'ts': now_t})
+            return res
+        base = base2[-BROKER_VR_N:]
         if len(base) < BROKER_VR_N:
             res['reason'] = '前 %d 个交易日不足（实得 %d）' % (BROKER_VR_N, len(base))
             _BROKER_SIG_CACHE.update({'key': code, 'val': res, 'ts': now_t})
             return res
 
         vr = 0.0
+        vr10 = 0.0
         src = 'close'
         try:
             days = _broker_5min_days(code)
             jd8 = jd.replace('-', '')
-            need = [d for d in days.keys() if d < jd8][-BROKER_VR_N:]
-            if len(need) >= BROKER_VR_N and vol_today > 0:
+            need = [d for d in days.keys() if d < jd8][-BROKER_VR_N2:]
+            # 🔴 混合A 两个窗口必须同源: 5 分钟K 不够 10 天就**两个都降级** CSV 全天口径,
+            #    绝不「5 日用同期、10 日用全天」混口径 —— 那样两个门槛就没法比了。
+            if len(need) >= BROKER_VR_N2 and vol_today > 0:
                 psums = []
                 for d in need:
                     acc = 0.0
@@ -796,24 +855,38 @@ def broker_signal(code: str = '881157') -> Dict:
                         if h2 <= hm:
                             acc += v2
                     psums.append(acc)
-                den = (sum(psums) / len(psums)) if psums else 0.0
-                if den > 0:
-                    vr = vol_today / den
+                _p5 = psums[-BROKER_VR_N:]                    # days 键升序 ⇒ 末 5 根=最近 5 日
+                den10 = (sum(psums) / len(psums)) if psums else 0.0
+                den5 = (sum(_p5) / len(_p5)) if _p5 else 0.0
+                if den10 > 0 and den5 > 0:
+                    vr = vol_today / den5
+                    vr10 = vol_today / den10
                     src = '5min'
         except Exception:
             vr = 0.0
+            vr10 = 0.0
         if src != '5min':
-            den = sum(float(r.get('volume') or 0) for r in base) / len(base)
-            vr = (vol_today / den) if den > 0 else 0.0
+            den10 = sum(float(r.get('volume') or 0) for r in base2) / len(base2)
+            den5 = sum(float(r.get('volume') or 0) for r in base) / len(base)
+            vr = (vol_today / den5) if den5 > 0 else 0.0
+            vr10 = (vol_today / den10) if den10 > 0 else 0.0
             src = 'close'
-        hit = bool(pct >= BROKER_PCT_MIN and vr >= BROKER_VR_MIN)
+        _ok5 = bool(vr >= BROKER_VR_MIN)
+        _ok10 = bool(vr10 >= BROKER_VR_MIN2)
+        hit = bool(pct >= BROKER_PCT_MIN and (_ok5 or _ok10))
+        _by = 'both' if (_ok5 and _ok10) else ('vr5' if _ok5 else ('vr10' if _ok10 else ''))
         _cn = '同期' if src == '5min' else '全天'
         res.update({
-            'ok': True, 'hit': hit, 'pct': round(pct, 3), 'vr': round(vr, 3),
-            'vr_n': len(base), 'src': src, 'judged_date': jd, 'caliber': caliber,
-            'reason': (('命中: 涨幅 %.2f%% ≥ %.1f%% 且 %s量比 %.2f ≥ %.1f'
-                        % (pct, BROKER_PCT_MIN, _cn, vr, BROKER_VR_MIN)) if hit
-                       else ('未命中: 涨幅 %.2f%% / %s量比 %.2f' % (pct, _cn, vr))),
+            'ok': True, 'hit': hit, 'pct': round(pct, 3),
+            'vr': round(vr, 3), 'vr10': round(vr10, 3),
+            'vr_n': len(base), 'vr_n2': len(base2),
+            'src': src, 'judged_date': jd, 'caliber': caliber, 'hit_by': _by,
+            'reason': (('命中(%s): 涨幅 %.2f%% ≥ %.1f%% 且 [%s] 5日量比 %.2f≥%.1f %s / 10日量比 %.2f≥%.1f %s'
+                        % (_by, pct, BROKER_PCT_MIN, _cn, vr, BROKER_VR_MIN,
+                           '✓' if _ok5 else '✗', vr10, BROKER_VR_MIN2,
+                           '✓' if _ok10 else '✗')) if hit
+                       else ('未命中: 涨幅 %.2f%% / %s 5日量比 %.2f / 10日量比 %.2f'
+                             % (pct, _cn, vr, vr10))),
         })
     except Exception as e:
         res['reason'] = '券商信号计算异常: %s: %s' % (type(e).__name__, str(e)[:120])

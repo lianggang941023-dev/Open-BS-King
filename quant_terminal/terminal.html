@@ -163,13 +163,15 @@ body{background:var(--bg0);color:var(--tx1);font-family:var(--mono);font-size:va
 /* v2.63 (2026-09-08): 名称着色 — 单指数上升趋势=名称金色; 全部指数上升趋势=名称彩虹动画(优先) */
 #hd .idx .name.gold{color:var(--gold)}
 #hd .idx .name.rainbow{animation:idxRainbow 3s linear infinite}
-/* v2.454 (用户 m26227): 「券商启动」—— 口径 D 命中时, 名称换成这四个字并渲染成彩色。
+/* v2.454 (用户 m26227): 「券商启动」—— 信号命中时, 名称换成这四个字并渲染成彩色。
    用户原话: 「当满足条件的时候, "证券"二字变成"券商启动"并渲染成彩色, 不满足条件的时候
    按其他指数的规则渲染颜色」⇒ 命中用**静态彩虹**(与简称列 .rainbow / .nz-txt.on 同一套
    --rainbow 变量, v2.43 用户定案「不必制造流动感」), 不命中则什么都不加(照旧金色/彩虹动画)。
    🔴 选 class 而不是 inline style: 顶栏那格名字是 `<span class="name+nmCls">`,
    #hd .idx .name 的选择器权重(0,2,1) 高于单 class, 所以这里**必须**写成
-   `#hd .idx .name.brk-on` 同样带前缀, 否则 `.brk-on` 压不过 `#hd .idx .name{color:var(--tx1)}`。 */
+   `#hd .idx .name.brk-on` 同样带前缀, 否则 `.brk-on` 压不过 `#hd .idx .name{color:var(--tx1)}`。
+   🔴 触发口径 = 混合A(用户 m28226 拍板): 涨幅>=2.0% 且 (5日量比>=1.8 或 10日量比>=2.0)。
+   判定全部在后端 engine.broker_signal() 里, **这里一个字都不用改** —— 颜色/文字只看 hit。 */
 #hd .idx .name.brk-on{font-weight:700;color:var(--gold)}
 @supports((-webkit-background-clip:text) or (background-clip:text)){
   #hd .idx .name.brk-on{
@@ -3054,7 +3056,9 @@ var IDX_SRC={};            /* v2.412: code -> 取数通路 ('overseas' 等), 由
      · renderIndices() 在 idxSlotsFetch / idxOvsTick 两处会被**只带 indices+index_regimes** 重调,
        那两个调用点手里没有 broker, 塞进 _lastSentiment 会被旧值/缺值覆盖, 命中状态随机闪烁。
      · 现在写成「_lastSentiment 的同一次 fetch 里存一份, 渲染时只读这个全局」⇒ 两条重渲路径都不丢状态。
-   字段: {ok, hit, pct, vr, vr_n, src, reason, judged_date, caliber, pct_min, vr_min} */
+   字段: {ok, hit, pct, src, reason, judged_date, caliber, pct_min, hit_by,
+           vr / vr_n / vr_min     ← 短窗口(分母=前5日, 门槛 1.8)
+           vr10 / vr_n2 / vr_min2 ← 长窗口(分母=前10日, 门槛 2.0)  混合A} */
 var _BROKER=null;
 var idxSlotPick={};        /* slot -> 当前选中的 code（偏离默认才有键）*/
 function idxSlotsLoad(){
@@ -3146,6 +3150,8 @@ function renderIndices(indices, regimes){
     var tc=r?(REGIME_COLORS[r.regime]||'var(--tx2)'):'var(--tx2)';
     /* v2.454 (用户 m26227): 「券商启动」—— 那格是 881157 且 broker_signal 命中时,
        名称换成这四个字 + 静态彩虹(.brk-on)。不命中则什么都不加, 照旧走 gold/rainbow。
+       🔴 命中口径 = 混合A(用户 m28226 拍板): 涨幅>=2.0% 且 (5日量比>=1.8 或 10日量比>=2.0),
+         两个窗口任一达标即命中 —— 判定全在后端, 这里只看 _BROKER.hit。
        🔴 判据用 k(实际显示的代码) 而不是 slot —— 用户右键换进来的就是 k,
          万一以后别的格也能换到 881157, 这个判据照样成立。
        🔴 「名称」只换**显示文字**, 不换 onclick/openIndexKline 的 code(还是 881157)。 */
@@ -3205,7 +3211,7 @@ function idxOvsCodes(){
      · 只在顶栏确实摆着 881157 时才跑 ⇒ 没摆 = 一个请求都不发
      · 走 /api/broker_signal: 后端 40 秒缓存, 命中时**顺带把 5 分钟K 缓存清掉**重算 ⇒
        命中后的下一个 30 秒周期一定能反映最新量比 (不会卡在旧缓存上)
-     · 只在 hit/pct/vr 真的变了时才 renderIndices ⇒ 空闲时零重绘
+     · 只在 hit/pct/vr/vr10 真的变了时才 renderIndices ⇒ 空闲时零重绘
    ⚠ 为什么不复用 idxOvsTick: 那条只认 IDX_SRC==='overseas', 而且 /api/idx_live
      只推「此刻开市」的市场 —— A 股盘中它一条都不推, 摆着证券那格不会更新。 */
 var IDX_BRK_T=null, IDX_BRK_MS=30000;
@@ -3225,7 +3231,7 @@ async function idxBrkTick(){
   var d=null;
   try{ d=await api('/api/broker_signal'); }catch(e){}
   if(d && d.ok){
-    var o=_BROKER||{}, chg=(o.hit!==d.hit || o.pct!==d.pct || o.vr!==d.vr);
+    var o=_BROKER||{}, chg=(o.hit!==d.hit || o.pct!==d.pct || o.vr!==d.vr || o.vr10!==d.vr10);
     _BROKER=d;
     if(chg){ try{ var ls=window._lastSentiment||{};
                  renderIndices(ls.indices||{}, ls.index_regimes||{}); }catch(e){} }
@@ -4366,10 +4372,22 @@ function idxTipHTML(k){
   var h='<div class="th">'+(_hit?'券商启动':(IDX_NAMES[k]||k))+' · 前5个交易日</div>';
   if(_hit){
     var _c=(_bk.pct>=0?'var(--up)':'var(--dn)');
+    /* 混合A (用户 m28226 拍板): 涨幅>=2.0% 且 (5日量比>=1.8 或 10日量比>=2.0)。
+       🔴 门槛值全部由后端 /api/broker_signal 的 pct_min / vr_min / vr_min2 下发,
+         **不写死在前端** —— 以后再调口径只改 engine.py 那五个常量, 浮窗永远显示
+         当前真实门槛, 不会对不上。
+       🔴 两个窗口**各占一格、各自染色**: 达标的染金色打 ✓, 没达标的灰掉打 ✗ ——
+         用户一眼看出「这次是 5 日那条腿触发的还是 10 日那条腿触发的」(hit_by)。
+       🔴 老响应兜底: vr10/vr_min2 缺失时按「未达标」渲染, 不崩、不 NaN。 */
+    var _v5=Number(_bk.vr)||0, _v10=Number(_bk.vr10)||0;
+    var _m5=Number(_bk.vr_min)||0, _m10=Number(_bk.vr_min2)||0;
+    var _p5=(_m5>0 && _v5>=_m5), _p10=(_m10>0 && _v10>=_m10);
     h+='<div class="r2"><span class="d">信号</span>'
       +'<span class="v" style="color:'+_c+'">'+((_bk.pct>=0?'+':'')+fmt(_bk.pct,2))+'%</span>'
-      +'<span class="v">量比 '+fmt(_bk.vr,2)+'</span>'
-      +'<span style="color:var(--gold)">口径D ✓</span></div>';
+      +'<span class="v" style="color:'+(_p5?'var(--gold)':'var(--tx2)')+'">5日量比 '+fmt(_v5,2)+(_p5?' ✓':' ✗')+'</span>'
+      +'<span class="v" style="color:'+(_p10?'var(--gold)':'var(--tx2)')+'">10日量比 '+fmt(_v10,2)+(_p10?' ✓':' ✗')+'</span></div>';
+    h+='<div class="r2"><span class="d">门槛</span>'
+      +'<span style="color:var(--gold)">涨幅≥'+fmt(_bk.pct_min,1)+'% 且（5日≥'+fmt(_m5,1)+' 或 10日≥'+fmt(_m10,1)+'）</span></div>';
   }
   // v2.73 (2026-09-12): 由新到旧 — 顶栏是最新那根, 浮窗第一行接它前一交易日, 往下越来越早 (用户口径)
   // (后端 index_hist 仍按时间正序返回, 只有这里倒着渲染, 保持数据本身的时间序列语义)
