@@ -8823,14 +8823,16 @@ function isRainbowRow(r){
   if(r.sector_status!=='强多头')return false;
   return (r.dist_pct>=-1&&r.dist_pct<=5)&&r.sync_pct>=70&&r.body_pct>=60;
 }
-// v2.391 (2026-11-26 用户 m06098): 竞价打板的简称染色 —— 从「一刀切彩虹」改成「跟行业/概念趋势色」。
-//   用户原话: 「所属行业或概念板块有偏多及以上，股票简称染色改为和行业概念趋势对应的颜色
-//             (按行业或概念板块中最高的颜色级别)」「非偏多及以上仍保持白色」「中性这个级别也要跟着趋势色」
-//   取「行业 + 所有包含概念」里**级别最高**的那一个，用 ratingColor 上色:
+// v2.460 (2026-12-09 用户 m30404): 竞价打板的简称染色 —— **只看行业板块**，概念板块不再参与。
+//   v2.391 (2026-11-26 用户 m06098) 原本是「行业 + 所有包含概念」里取级别最高的那个上色。
+//   v2.460 改口径的原因（12-09 全历史 667 只统计）:
+//     行业偏多 11 只 +3.72%/胜率 81.8%，而**只有概念偏多**的 9 只 −3.41%/胜率 33.3%/封死 0%
+//     ⇒ 概念偏多 = 该概念已涨 2.5%、行业没动的补涨跟风票，不该给简称染色。
+//   用户原话: 「概念板块的状态不再对简称的颜色产生影响」。
+//   上色口径（只对行业）:
 //     强多头 pct>=70 → 红 var(--up)   强多头 40~70 → 金 var(--gold)   偏多 → 淡黄 var(--lyellow)
 //     中性 → 淡绿 var(--lgreen)       偏空 / 未收录 → 不着色(保持默认白)
-//   数据来源: server.py 的 _attach_trend_status() 已经把 sector_status / sector_pct / concept_status
-//   (含 中性/偏空) 挂到行上，所以前端不必再问后端要东西。
+//   数据来源: server.py 的 _attach_trend_status() 已经把 sector_status / sector_pct 挂到行上。
 //   老落盘槽若没有这些键 ⇒ 取到 undefined ⇒ 返回空串 ⇒ 不染，绝不误染。
 var AUC_TIER = {'强多头':0, '偏多':1, '中性':2, '偏空':3};
 function aucBestTrend(r){
@@ -8846,11 +8848,13 @@ function aucBestTrend(r){
     }
   }
   take(r.sector_status, r.sector_pct, r.sector||'', '行业');
-  var sts = r.concept_status || {};
-  for(var k in sts){ if(!sts.hasOwnProperty(k)) continue; var d = sts[k] || {}; take(d.status, d.pct, k, '概念'); }
+  // v2.460: 概念板块不再参与简称染色（v2.391 的概念 take 循环已删除）。
+  //   ⚠ 概念格内逐段染色 (conceptSegs / conceptShownHtml) 不受影响，那是另一套逻辑。
   if(!best) return null;
   return {status: best, pct: bpct, name: bname, kind: bkind};
 }
+// v2.460 (2026-12-09 用户 m30404): 只看行业板块，概念板块状态不再影响简称颜色。
+//   口径（不变）: 强多头 pct>=70 → 红 / 强多头 40~70 → 金 / 偏多 → 淡黄 / 中性 → 淡绿 / 偏空 → 不染
 function aucNameStyle(r){
   if(aucRainbowWhy(r)) return '';      // v2.392: 彩虹优先 —— 命中弱转强就不叠趋势色
   var b = aucBestTrend(r);
@@ -8863,7 +8867,7 @@ function aucNameStyle(r){
 //   按游资说法就是「弱转强 / 超预期」。
 //   ★ 为什么不再要求「今日竞价红开」: 竞价打板模式选出来的票 **本来就是高开**
 //     (284 行历史归档 auct_pct 全部 >0, 最小 1.01%) ⇒ 这个条件恒成立, 不必重复判。
-//   ★ 彩虹优先于趋势色 (用户 m06467 第 3 条): 命中弱转强就染彩虹, 不再叠行业/概念趋势色。
+//   ★ 彩虹优先于趋势色 (用户 m06467 第 3 条): 命中弱转强就染彩虹, 不再叠行业趋势色。
 //   阈值: v2.426 (2026-12-01 用户 m17070) 由 1.2 提到 **1.5**。
 //     依据: 11-26 定 1.2 当天命中 4 只, 涨上去的两只是 2.62 / 1.59,
 //     卡在 1.2~1.3 的两只(北京科锐 1.27 / 创新医疗 1.29)恰是失败案例。
