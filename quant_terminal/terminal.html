@@ -5926,10 +5926,16 @@ async function loadSimState(){
   $('sim-pnl').textContent=(accPnl>=0?'+':'')+fmt(accPnl,2)+' ('+(accPct>=0?'+':'')+fmt(accPct,2)+'%)';
   $('sim-pnl').className='val '+clr(accPnl);
   renderSimRecords(s.records||[]);
-  // v2.6 (2026-08-10): 同花顺五列持仓格式 — 市值|盈亏|持仓/可用|成本/现价|当日盈亏; 简称可点击开K线
+  // v2.458 (2026-12-09 用户 m29508): 同花顺手机版两行持仓格式。
+  //   表头 5 格不变 (每格是「上/下」两个标签): 市值 | 盈亏 | 持仓/可用 | 成本/现价 | 当日盈亏
+  //   每只票两行、字号相同 (原来 3 行: 简称 + 值 + 「损xx 盈xx」, 删掉参考行后腾出的高度用来放大字号):
+  //     行1 = 简称   / 盈亏额 / 持仓 / 成本 / 当日盈亏额  + 行尾「卖」
+  //     行2 = 市值   / 盈亏%  / 可用 / 现价 / 当日盈亏%
   var dayTotal=0, mvTotal=0, h='';
-  h+='<div style="display:flex;gap:6px;font-size:10px;color:var(--tx3);padding:1px 0;border-bottom:1px solid var(--bd)">'
-    +'<span style="flex:1.1">市值</span><span style="flex:1.1">盈亏</span><span style="flex:0.8">持仓/可用</span><span style="flex:1.1">成本/现价</span><span style="flex:1">当日盈亏</span></div>';
+  h+='<div style="display:flex;gap:5px;font-size:12px;color:var(--tx3);padding:1px 0;border-bottom:1px solid var(--bd)">'
+    +'<span style="flex:1.15">市值</span><span style="flex:1.05">盈亏</span>'
+    +'<span style="flex:0.9">持仓/可用</span><span style="flex:0.9">成本/现价</span>'
+    +'<span style="flex:1.05">当日盈亏</span><span style="flex:0 0 26px"></span></div>';
   (s.positions||[]).forEach(function(p){
     var px=(s.prices&&s.prices[p.code])?s.prices[p.code]:p.avg_cost;
     var pcv=(s.prev_closes&&s.prev_closes[p.code])?s.prev_closes[p.code]:px;   // 昨收
@@ -5961,20 +5967,31 @@ async function loadSimState(){
     if(px<=p.stop_loss)st='<span class="badge high">止损</span>';
     else if(px>=p.take_profit_at)st='<span class="badge" style="background:var(--green)">止盈</span>';
     // v2.103: 「加仓」徽章已删 — 终端取消加仓, 不再有加仓触发
+    // v2.458: T+1 可用股数 (服务端权威 /api/sim/state 的 available 字段)
+    var avail=(p.available!==undefined&&p.available!==null)?p.available:p.shares;
+    var av1=(avail<=0)?'var(--tx3)':pc1;   // 可用 0 → 灰掉, 一眼看出「今天卖不掉」
+    var sellTitle=(avail<=0)?'T+1: 今日买入部分不可卖, 需等下一交易日':'卖出: 一笔全清可用部分 ('+avail+'股)';
     h+='<div class="mk-row" style="flex-wrap:wrap;border-bottom:1px solid var(--bd);padding:1px 0">';
+    // 行1: 简称 / 盈亏额 / 持仓 / 成本 / 当日盈亏额  + 行尾「卖」
     // v2.6: 简称替代代码 (点击简称打开该股K线), 颜色跟随持仓盈亏
-    h+='<span style="color:'+pc1+';cursor:pointer;text-decoration:underline dotted" title="点击查看K线" onclick="openStockKline(\''+p.code+'\')">'+p.name+'</span>'+st;
-    h+='<div style="display:flex;gap:6px;font-size:10px;width:100%">';
-    h+='<span style="flex:1.1;color:'+pc1+'">¥'+fmt(mv,2)+'</span>';
-    h+='<span style="flex:1.1;color:'+pc1+'">'+(pnlAmt>=0?'+':'')+fmt(pnlAmt,2)+' ('+(pnlPct>=0?'+':'')+fmt(pnlPct,1)+'%)</span>';
-    h+='<span style="flex:0.8;color:'+pc1+'">'+p.shares+'股</span>';
-    h+='<span style="flex:1.1;color:'+pc1+'">'+fmt(p.avg_cost,2)+'/'+fmt(px,2)+'</span>';
-    h+='<span style="flex:1;color:'+dc1+'">'+(dayPnl>=0?'+':'')+fmt(dayPnl,2)+' ('+(dayPct>=0?'+':'')+fmt(dayPct,1)+'%)</span>';
+    h+='<div style="display:flex;gap:5px;width:100%;align-items:center;font-size:12px">';
+    h+='<span style="flex:1.15;color:'+pc1+';cursor:pointer;text-decoration:underline dotted;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="点击查看K线" onclick="openStockKline(\''+p.code+'\')">'+p.name+'</span>'+st;
+    h+='<span style="flex:1.05;color:'+pc1+'">'+(pnlAmt>=0?'+':'')+fmt(pnlAmt,0)+'</span>';
+    h+='<span style="flex:0.9;color:'+pc1+'">'+p.shares+'</span>';
+    h+='<span style="flex:0.9;color:'+pc1+'">'+fmt(p.avg_cost,2)+'</span>';
+    h+='<span style="flex:1.05;color:'+dc1+'">'+(dayPnl>=0?'+':'')+fmt(dayPnl,0)+'</span>';
+    h+='<span style="flex:0 0 26px;display:flex;justify-content:flex-end">'
+      +'<button class="btn sm" onclick="simSell(\''+p.code+'\')" style="font-size:11px;padding:0 5px'+(avail<=0?';opacity:.45':'')+'" title="'+sellTitle+'">卖</button></span>';
     h+='</div>';
-    h+='<span style="color:var(--tx3);font-size:10px;width:100%">损'+fmt(p.stop_loss,2)+' 盈'+fmt(p.take_profit_at,2)+'</span>';
-    // v2.103 (2026-09-19): 行内「买」已删 — 终端取消除加仓 (全进全出: 买=一次买满20%, 卖=一笔全清)
-    h+='<span style="margin-left:auto;display:flex;gap:4px">'
-      +'<button class="btn sm" onclick="simSell(\''+p.code+'\')" style="font-size:10px;padding:0 5px" title="卖出: 一笔全清">卖</button></span>';
+    // 行2: 市值 / 盈亏% / 可用 / 现价 / 当日盈亏%
+    h+='<div style="display:flex;gap:5px;width:100%;font-size:12px">';
+    h+='<span style="flex:1.15;color:'+pc1+'">¥'+fmt(mv,0)+'</span>';
+    h+='<span style="flex:1.05;color:'+pc1+'">'+(pnlPct>=0?'+':'')+fmt(pnlPct,2)+'%</span>';
+    h+='<span style="flex:0.9;color:'+av1+'" title="T+1 可用股数 (今日买入部分当日不可卖)">'+avail+'</span>';
+    h+='<span style="flex:0.9;color:'+pc1+'">'+fmt(px,2)+'</span>';
+    h+='<span style="flex:1.05;color:'+dc1+'">'+(dayPct>=0?'+':'')+fmt(dayPct,2)+'%</span>';
+    h+='<span style="flex:0 0 26px"></span>';
+    h+='</div>';
     h+='</div>';
   });
   // 顶部: 持仓总市值 (Σ现价×股数)
@@ -6112,8 +6129,13 @@ async function simSell(code){
   (s.positions||[]).forEach(function(p){if(p.code===code||code.endsWith(p.code))pos=p});
   if(!pos){term('✗ 无此持仓','err');return}
   var px=(s.prices&&s.prices[code])?s.prices[code]:pos.avg_cost;
-  var out=pos.shares;
-  if(!confirm('模拟卖出 '+pos.name+' '+out+'股@'+fmt(px,2)+'\n⚠ 一笔全清, 卖完不再持有\n金额≈¥'+fmt(out*px,0)))return;
+  // v2.458 (2026-12-09 用户 m29508): T+1 —— 只卖「可用」部分, 今天买入的那部分当天不可卖。
+  //   服务端 /api/sim/state 权威下发 available, 这里只做前置拦截 + 文案, 真正的闸在
+  //   simulator.sell(available=...) 与 /api/sim/sell (不信前端传的股数)。
+  var out=(pos.available!==undefined&&pos.available!==null)?pos.available:pos.shares;
+  if(out<=0){term('✗ T+1: '+pos.name+' 今日买入的 '+pos.shares+' 股当天不可卖出, 需等下一交易日','err');return}
+  var tail=(out<pos.shares)?('\n持仓 '+pos.shares+' 股, 其中今日买入 '+(pos.shares-out)+' 股不可卖 (T+1)'):'';
+  if(!confirm('模拟卖出 '+pos.name+' '+out+'股@'+fmt(px,2)+'\n⚠ 一笔全清可用部分, 卖完不再持有'+tail+'\n金额≈¥'+fmt(out*px,0)))return;
   var r=await post('/api/sim/sell',{code:code,shares:out,reason:'手动清仓'});
   if(r.ok&&typeof snd==='function')snd('sell');   // v2.94: 成交音
   term(r.ok?'✓ '+r.msg:'✗ '+r.msg,r.ok?'ok':'err');
@@ -6146,21 +6168,30 @@ async function simSellAll(){
   if(s._err||s.error){term('✗ 无法获取账户状态','err');return}
   var pos=s.positions||[];
   if(!pos.length){term('✗ 当前无持仓, 无需清仓','err');return}
-  var lines='', tot=0;
+  var lines='', tot=0, sellable=0, locked=0;
   pos.forEach(function(p){
     var px=(s.prices&&s.prices[p.code])?s.prices[p.code]:p.avg_cost;
-    var amt=px*p.shares; tot+=amt;
-    lines+='  '+p.name+' '+p.shares+'股 @'+fmt(px,2)+' ≈¥'+fmt(amt,0)+'\n';
+    // v2.458: T+1 —— 可用 0 的票当天卖不掉, 列出来但不计金额
+    var av=(p.available!==undefined&&p.available!==null)?p.available:p.shares;
+    if(av<=0){locked++; lines+='  '+p.name+' 持仓'+p.shares+'股 → 可用 0 (T+1 今日买入不可卖)\n'; return}
+    sellable++;
+    var amt=px*av; tot+=amt;
+    lines+='  '+p.name+' '+av+'股 @'+fmt(px,2)+' ≈¥'+fmt(amt,0)+(av<p.shares?'  (持仓'+p.shares+', 今日买入'+(p.shares-av)+'股不可卖)':'')+'\n';
   });
-  if(!confirm('一键清仓: 按现价卖出全部 '+pos.length+' 只持仓\n\n'+lines+'\n合计≈¥'+fmt(tot,0)+'\n⚠ 不可撤销'))return;
-  var ok=0, fail=0, errs=[];
+  if(!sellable){term('✗ T+1: 全部 '+pos.length+' 只持仓都是今日买入, 可用为 0, 需等下一交易日','err');return}
+  var lockNote=locked?('\n\n⚠ 另有 '+locked+' 只今日买入, 可用为 0, 本次跳过 (T+1)'):'';
+  if(!confirm('一键清仓: 按现价卖出全部可用持仓 ('+sellable+' 只)\n\n'+lines+'合计≈¥'+fmt(tot,0)+lockNote+'\n⚠ 不可撤销'))return;
+  var ok=0, fail=0, skip=0, errs=[];
   for(var i=0;i<pos.length;i++){
     var p=pos[i];
-    var r=await post('/api/sim/sell',{code:p.code,shares:p.shares,reason:'一键清仓'});
+    var av2=(p.available!==undefined&&p.available!==null)?p.available:p.shares;
+    if(av2<=0){skip++; continue}
+    var r=await post('/api/sim/sell',{code:p.code,shares:av2,reason:'一键清仓'});
     if(r&&r.ok)ok++; else{fail++; errs.push(p.name+': '+(r&&r.msg||'未知错误'))}
   }
   if(ok&&typeof snd==='function')snd('sell');
-  term(ok?('✓ 一键清仓完成: 卖出 '+ok+' 只'+(fail?' · 失败 '+fail+' 只 ('+errs.join('; ')+')':''))
+  var skipNote=skip?(' · 跳过 '+skip+' 只 (T+1 今日买入不可卖)'):'';
+  term(ok?('✓ 一键清仓完成: 卖出 '+ok+' 只'+skipNote+(fail?' · 失败 '+fail+' 只 ('+errs.join('; ')+')':''))
          :('✗ 一键清仓全部失败: '+errs.join('; ')), fail?'err':'ok');
   loadSimState();
 }

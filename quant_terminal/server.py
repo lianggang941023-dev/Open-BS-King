@@ -3632,6 +3632,31 @@ def _sim_effective_date(now=None):
     return d.strftime('%Y-%m-%d')
 
 
+def _sim_available(account, code, today):
+    """T+1 可用股数 = 持仓 − 今日买入(买入+加仓) 全部锁定。
+
+    v2.458 (2026-12-09 用户 m29508): A股 T+1 —— 当日买入的股票当日不可卖出。
+      昨持 1 万 + 今买 1 万 ⇒ 持仓 2 万 / 可用 1 万 (用户举的例子)
+      今买 1 万、无昨仓   ⇒ 持仓 1 万 / 可用 0
+    今日卖出的股数**已经**体现在 pos['shares'] 里了, 所以不用再减 —— 而且
+    按 T+1 今日的卖出只可能来自昨日持仓, 绝不可能是今日买入的那部分,
+    所以「先冲减今日买入」的口径在这里是**错的**(会把昨仓错算成锁定)。
+    历史遗留的「当日买当日卖」违规记录用 max(0, ...) 兜底, 不出负数。
+    """
+    pos = account._find_pos(code)
+    if not pos:
+        return 0
+    bought_today = 0
+    for rec in account.records:
+        if rec.get('code') != pos.get('code'):
+            continue
+        if rec.get('time', '')[:10] != today:
+            continue
+        if rec.get('action') in ('买入', '加仓'):
+            bought_today += int(rec.get('shares', 0) or 0)
+    return max(0, int(pos.get('shares', 0) or 0) - bought_today)
+
+
 def get_trading_status():
     now = datetime.now()
     if now.weekday() >= 5: return 'WEEKEND'
@@ -8538,8 +8563,11 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 #   今日卖出部分计入 (先冲减今日买入, 余量按昨收) — 卖出后当日盈亏不清零
                 day_pnl = 0.0
                 day_pnl_by_code = {}
+                avail_by_code = {}
                 for p in account.positions:
                     c = p['code']
+                    # v2.458 (2026-12-09 用户 m29508): T+1 可用股数 (持仓 − 今日买入), 前端「可用」列
+                    avail_by_code[c] = _sim_available(account, c, today)
                     px = prices.get(c, p['avg_cost'])
                     pcv = prev_closes.get(c, px)
                     bi = buy_today.get(c)
@@ -8577,6 +8605,10 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     day_pnl += pnl
                     day_pnl_by_code[c] = round(pnl, 2)
                 state = account.to_dict()
+                # v2.458: 每个持仓挂 available (T+1 可用股数)。用浅拷贝, 绝不污染
+                #   account.positions 本体 —— 否则下一次 save() 会把 available 写进 sim_state.json。
+                state['positions'] = [dict(p, available=avail_by_code.get(p['code'], 0))
+                                      for p in account.positions]
                 state['holdings_value'] = round(account.holdings_value(prices), 2)
                 state['nav'] = round(account.nav(prices), 2)
                 state['prices'] = prices
@@ -9082,7 +9114,9 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                         pos = account._find_pos(full)
                         price = pos['avg_cost'] if pos else 0
                     account = SimAccount()
-                    self._json(account.sell(full, price, shares, reason=reason))
+                    # v2.458: T+1 闸 —— 今日买入部分不可卖。服务端权威计算, 不信前端传的股数。
+                    avail = _sim_available(account, full, _sim_effective_date())
+                    self._json(account.sell(full, price, shares, reason=reason, available=avail))
 
             elif path == '/api/sim/check':
                 self._json(self._sim_check())
@@ -9108,7 +9142,9 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     price = rt.get('price', 0)
                     if price <= 0: price = pos['avg_cost']
                     kline = load_csv_kline(full)
-                    self._json(account.confirm(full, action, price, kline))
+                    # v2.458: T+1 闸 —— 纪律自动卖出也受「可用股数」限制
+                    avail = _sim_available(account, full, _sim_effective_date())
+                    self._json(account.confirm(full, action, price, kline, available=avail))
 
             elif path == '/api/sim/reset':
                 body = self._read_json_body()

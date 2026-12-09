@@ -237,18 +237,33 @@ class SimAccount:
         return {'ok': True, 'msg': f'{action} {name} {shares}股@{price:.2f}{tip}', 'shares': shares}
 
     def sell(self, code: str, price: float, shares: int = 0,
-             reason: str = '手动卖出') -> Dict:
-        """卖出 (shares=0 表示全部)"""
+             reason: str = '手动卖出', available: Optional[int] = None) -> Dict:
+        """卖出 (shares=0 表示全部)
+
+        available: T+1 可用股数上限 (None = 不做 T+1 校验)。
+          🔴 回测路径 (persist=False, 见 simulate_history) **必须**保持 None ——
+          一旦传值就会静默改掉历史回测结论。终端由 server._sim_available() 算好传进来。
+        """
         pos = self._find_pos(code)
         if not pos: return {'ok': False, 'msg': '无此持仓'}
         if price <= 0: return {'ok': False, 'msg': '价格无效'}
         shares = shares if shares > 0 else pos['shares']
         shares = min(shares, pos['shares'])
+        # v2.458 (2026-12-09 用户 m29508): A股 T+1 —— 今日买入部分当日不可卖, 只放行「可用」部分
+        if available is not None:
+            available = max(0, int(available))
+            if available <= 0:
+                return {'ok': False,
+                        'msg': f'T+1 限制: {pos["name"]} 今日买入部分不可卖出, 需等下一交易日'}
+            if shares > available:
+                shares = available
         if shares <= 0: return {'ok': False, 'msg': '股数无效'}
         # P3-23 fix: 部分卖出取整百 (A股卖出须整手; 全部卖出不受限可带零股)
         if shares < pos['shares']:
             shares = (shares // 100) * 100
-            if shares <= 0: return {'ok': False, 'msg': '部分卖出须整百股'}
+            if shares <= 0:
+                return {'ok': False, 'msg': ('T+1 可用不足 100 股, 无法卖出'
+                                             if available is not None else '部分卖出须整百股')}
 
         amount = price * shares
         fee = self.sell_fee(amount)
@@ -337,8 +352,12 @@ class SimAccount:
 
         return triggers
 
-    def confirm(self, code: str, action: str, price: float, kline: List[Dict]) -> Dict:
-        """确认执行纪律动作"""
+    def confirm(self, code: str, action: str, price: float, kline: List[Dict],
+                available: Optional[int] = None) -> Dict:
+        """确认执行纪律动作
+
+        available: T+1 可用股数上限 (None = 不校验, 回测路径保持 None)。
+        """
         pos = self._find_pos(code)
         if not pos: return {'ok': False, 'msg': '无此持仓'}
         reason_map = {'stop_loss': '止损', 'chandelier': '吊灯止损',
@@ -347,14 +366,14 @@ class SimAccount:
         label = reason_map.get(action, action)
 
         if action in ('stop_loss', 'chandelier', 'time_stop'):
-            return self.sell(code, price, reason=f'{label}纪律执行')
+            return self.sell(code, price, reason=f'{label}纪律执行', available=available)
         if action == 'take_profit':
             # v2.76: 终端全进全出 → 一次全清 (回测仍按海龟卖1/4)
             if self.full_in_out:
-                return self.sell(code, price, reason=f'{label}纪律执行')
+                return self.sell(code, price, reason=f'{label}纪律执行', available=available)
             sell_shares = max(100, pos['shares'] // 4 // 100 * 100)
             sell_shares = min(sell_shares, pos['shares'])
-            r = self.sell(code, price, sell_shares, reason=f'{label}纪律执行')
+            r = self.sell(code, price, sell_shares, reason=f'{label}纪律执行', available=available)
             # 修复: 止盈位随当前价上移15% — 防止价格在止盈线上方时每天重复触发卖1/4直到卖光
             # (之前take_profit_at是静态值, 688138连续4天止盈卖光 = 盈利端被吃光)
             if r.get('ok') and self._find_pos(code):
