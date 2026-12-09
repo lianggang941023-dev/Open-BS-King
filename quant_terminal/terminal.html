@@ -8855,11 +8855,65 @@ function aucBestTrend(r){
 }
 // v2.460 (2026-12-09 用户 m30404): 只看行业板块，概念板块状态不再影响简称颜色。
 //   口径（不变）: 强多头 pct>=70 → 红 / 强多头 40~70 → 金 / 偏多 → 淡黄 / 中性 → 淡绿 / 偏空 → 不染
+//
+// v2.461 (2026-12-10 用户 m30599): 默认白提亮 + 「竞价涨幅 >=7% 但未到涨停价」染灰。
+//   ★ 优先级: 弱转强彩虹 > 行业板块色 > 灰 > 默认白。
+//     即「本该染成白色」的行(无行业状态 / 行业偏空), 只要竞价涨幅 >=7% 且没到涨停价就变灰;
+//     已经该染彩虹或行业色的行**不灰**。
+//   ★ 默认白从继承 body 的 var(--tx1) 提到 var(--tx0) —— 就是为了和灰拉开对比度。
+var AUC_NAME_BASE = 'var(--tx0)';   // 默认白(提亮后)
+var AUC_NAME_GREY = 'var(--tx3)';   // 染灰
+var AUC_GREY_PCT  = 7.0;            // 竞价涨幅 >=7% 才灰 (用户原话「竞价涨幅≥7%」)
+
+// 涨停幅度 —— 与后端 auction_scan.limit_up_pct() 逐条对齐: 北证 30 / 主板 10 / 其余 20。
+//   ★ 不能复用 _tierLim(): 它把「非双创非北证」一律当 10, 而后端是「非主板一律 20」。
+function aucLimitPct(code){
+  var c = String(code==null?'':code).replace(/\D/g,'');
+  if(c.length!==6) return 20;
+  if(/^(92|43|83|87|88)/.test(c)) return 30;
+  if(/^(600|601|603|605|000|001|002|003)/.test(c)) return 10;
+  return 20;
+}
+// 交易所真实涨停价 = 昨收 ×(1+幅度), 四舍五入到分(round-half-up) —— 与后端 zt_price() 同式。
+function aucZtPrice(code, prev){
+  if(!prev || prev<=0) return null;
+  return Math.floor(prev*(1+aucLimitPct(code)/100)*100+0.5)/100;
+}
+// 「竞价那一刻是否开在涨停价上」—— 与后端 judge_verdicts() 的两层判据完全同式。
+//   🔴 只能用 auct_pct 反推开盘价, **绝不能拿 price 比** (price 会被实时行情覆盖成收盘价)。
+//   主线: 有 prev 时用「昨收 + 竞价涨幅」反推开盘价, 与涨停价差 <0.005 元算涨停。
+//   兜底: 没有 prev 时退回「竞价涨幅是否够到涨停幅度」, 容差 ±0.20 个百分点。
+function aucIsZtOpen(r){
+  if(!r) return false;
+  var prev = +r.prev || 0;
+  var ap = +r.auct_pct;
+  if(isNaN(ap)) ap = 0;
+  var zt = aucZtPrice(r.code, prev);
+  if(zt && prev){
+    if(ap > 0){
+      var imp = Math.floor(prev*(1+ap/100)*100+0.5)/100;
+      if(Math.abs(imp - zt) < 0.005) return true;
+    }
+    return false;
+  }
+  var lp = aucLimitPct(r.code);
+  return (ap > 0) && (Math.abs(ap - lp) <= 0.20);
+}
+// 该行是否该染灰 —— 返回原因串(不灰返回空串)。
+function aucGreyWhy(r){
+  if(!r) return '';
+  var ap = +r.auct_pct;
+  if(isNaN(ap) || !(ap >= AUC_GREY_PCT)) return '';
+  if(aucIsZtOpen(r)) return '';
+  return '竞价涨幅 '+fmt(ap,2)+'% ≥ '+AUC_GREY_PCT+'% 但未到涨停价 —— 简称染灰(优先级低于行业板块色与弱转强彩虹)';
+}
 function aucNameStyle(r){
   if(aucRainbowWhy(r)) return '';      // v2.392: 彩虹优先 —— 命中弱转强就不叠趋势色
   var b = aucBestTrend(r);
-  if(!b) return '';
-  if(b.status === '偏空') return '';                 // 偏空及以下: 保持默认白
+  if(!b || b.status === '偏空'){       // 无行业状态 / 偏空及以下: 本该是默认白
+    // v2.461: 默认白提亮; 竞价涨幅 >=7% 且未涨停的染灰
+    return 'color:' + (aucGreyWhy(r) ? AUC_NAME_GREY : AUC_NAME_BASE);
+  }
   return 'color:' + ratingColor(b.status, b.pct) + ';font-weight:700';
 }
 // v2.392 (2026-11-26 用户 m06467): 弱转强 → 简称静态彩虹。
@@ -11074,6 +11128,23 @@ function renderTable(filter){
   //   对全部选股模式生效（含竞价打板/超跌反弹/波段低吸，见 v2.308 用户 m17423）。
   ztFilterSync();
   rows=applyZtFilter(rows);
+  // v2.461 (2026-12-10 用户 m30599): 竞价模式 —— 「竞价即涨停」的票拦在选股列表之外。
+  //   用户原话: 「我们现在有一张板参考列表, 所以我想把选股列表中的涨停价开盘的股票拦下
+  //   反正也不会去买, 这样可以精简一下列表免得票太多看花眼」。
+  //   ★ 它们不会丢: 上方独立的「📌 一字板参考」块(aurRefHtml / window._aurRefs)照旧显示。
+  //   ★ 只在前端拦 —— 后端 results / 每日归档一个字节不动(归档要留全量做回测, 且 m22333
+  //     硬约束「不得篡改竞价打板的数据」)。
+  //   ★ 判据取「或」: 后端已判成 verdict_tx==='参考' 的, 或前端按同一公式复算出来确实开在
+  //     涨停价上的 —— 两条任一成立即拦(旧缓存没重判过时也能拦住)。
+  window._v461ZtHidden = 0;
+  if(isAucMode(mode)){
+    var _ztHid = 0;
+    rows = rows.filter(function(r){
+      if(r && (r.verdict_tx==='参考' || aucIsZtOpen(r))){ _ztHid++; return false; }
+      return true;
+    });
+    window._v461ZtHidden = _ztHid;
+  }
   window._rowsShown=rows.length;   // v2.96: 供 loadMoreRows 用, 别拿未过滤的 scanResults.length
   // v2.48: 「涨停」列 — 数据未就绪时首拉一次 (后端盘中TTL/盘后当日缓存, 成本受控);
   // 行对象注入 zt_cnt 供表头排序 (ztData null=不可用, 排序按-1落底)
@@ -11475,6 +11546,11 @@ function renderTable(filter){
         _arbTip='前一日 '+((r.prev_date||'')?r.prev_date:'?')+': 阴线 · '+_why
           +(aucW2S(r)?'\n→ 弱转强/超预期, 简称彩虹':'\n→ 不染彩虹');
       }
+      // v2.461: 简称**真的**染灰时, 浮窗补一句原因(只在最终样式确实是灰的时候)
+      var _gWhy = aucGreyWhy(r);
+      if(_gWhy && !_arbT && _arbS && _arbS.indexOf(AUC_NAME_GREY)>=0){
+        _arbTip = (_arbTip?(_arbTip+'\n'):'') + _gWhy;
+      }
       try{ r.sector_par=(typeof IND_PARENT!=='undefined'?(IND_PARENT[r.sector||'']||''):''); }catch(e){ r.sector_par=''; }
       _aucTipRows[r.code]=r;   // v2.420: 结论列浮窗用 (按代码取整行, 过滤后行号会变)
       h+='<tr id="row-'+i+'" data-code="'+r.code+'" onclick="selectStock(\''+r.code+'\','+i+')">'
@@ -11631,7 +11707,9 @@ function renderTable(filter){
   zt20Paint();  // v2.147: 代码列 20 日涨停染色 (攒码→批量拉→只回填代码格颜色)
   tblAnim();  // v2.83: 股票列表从上到下逐行出现 (切换列表全播 / 加载更多只播新行)
   tierPulse(mode==='ai'||mode==='smart'?1:0);  // v2.88: 涨停突破/涨停回调也是整表涨停票 (ai 每行"N板/首板" · smart 每行"1板/2板") → 不打红光, 第13列脉冲照留
-  $('tbl-count').textContent=rows.length+'只 (显示'+Math.min(dispCount,rows.length)+')';
+  // v2.461: 竞价模式把「已拦掉的一字板」数量写出来, 免得看着票变少以为数据丢了
+  var _ztHidTxt = (isAucMode(mode) && window._v461ZtHidden) ? (' · 已拦涨停开盘'+window._v461ZtHidden+'只') : '';
+  $('tbl-count').textContent=rows.length+'只 (显示'+Math.min(dispCount,rows.length)+')'+_ztHidTxt;
   aurRender();   // v2.376: 一字板参考块 (非竞价模式自动隐藏)
   if(mode==='ai')checkDragonDegrade();  // v2.66: 降级提示 (快照识别时无连板/封板资金)
 }
