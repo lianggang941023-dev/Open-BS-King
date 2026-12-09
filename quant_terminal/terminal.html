@@ -5931,11 +5931,13 @@ async function loadSimState(){
   //   每只票两行、字号相同 (原来 3 行: 简称 + 值 + 「损xx 盈xx」, 删掉参考行后腾出的高度用来放大字号):
   //     行1 = 简称   / 盈亏额 / 持仓 / 成本 / 当日盈亏额  + 行尾「卖」
   //     行2 = 市值   / 盈亏%  / 可用 / 现价 / 当日盈亏%
+  // v2.459 (2026-12-09 用户 m30159): 字号 12px → 14px (再加两号); 「卖」按钮放大成
+  //   占满两行高度的方块 (44×44), 原来只占行1 的 26px 宽窄条。
   var dayTotal=0, mvTotal=0, h='';
-  h+='<div style="display:flex;gap:5px;font-size:12px;color:var(--tx3);padding:1px 0;border-bottom:1px solid var(--bd)">'
+  h+='<div style="display:flex;gap:5px;font-size:13px;color:var(--tx3);padding:1px 0;border-bottom:1px solid var(--bd)">'
     +'<span style="flex:1.15">市值</span><span style="flex:1.05">盈亏</span>'
     +'<span style="flex:0.9">持仓/可用</span><span style="flex:0.9">成本/现价</span>'
-    +'<span style="flex:1.05">当日盈亏</span><span style="flex:0 0 26px"></span></div>';
+    +'<span style="flex:1.05">当日盈亏</span><span style="flex:0 0 44px"></span></div>';
   (s.positions||[]).forEach(function(p){
     var px=(s.prices&&s.prices[p.code])?s.prices[p.code]:p.avg_cost;
     var pcv=(s.prev_closes&&s.prev_closes[p.code])?s.prev_closes[p.code]:px;   // 昨收
@@ -5972,25 +5974,30 @@ async function loadSimState(){
     var av1=(avail<=0)?'var(--tx3)':pc1;   // 可用 0 → 灰掉, 一眼看出「今天卖不掉」
     var sellTitle=(avail<=0)?'T+1: 今日买入部分不可卖, 需等下一交易日':'卖出: 一笔全清可用部分 ('+avail+'股)';
     h+='<div class="mk-row" style="flex-wrap:wrap;border-bottom:1px solid var(--bd);padding:1px 0">';
-    // 行1: 简称 / 盈亏额 / 持仓 / 成本 / 当日盈亏额  + 行尾「卖」
+    // v2.459: 左块两行 (每行 22px, 共 44px) + 右侧「卖」方块按钮 (44×44, 占满整行高度)
+    h+='<div style="display:flex;gap:5px;width:100%;align-items:stretch">';
+    h+='<div style="flex:1;min-width:0">';
+    // 行1: 简称 / 盈亏额 / 持仓 / 成本 / 当日盈亏额
     // v2.6: 简称替代代码 (点击简称打开该股K线), 颜色跟随持仓盈亏
-    h+='<div style="display:flex;gap:5px;width:100%;align-items:center;font-size:12px">';
+    h+='<div style="display:flex;gap:5px;align-items:center;height:22px;font-size:14px">';
     h+='<span style="flex:1.15;color:'+pc1+';cursor:pointer;text-decoration:underline dotted;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="点击查看K线" onclick="openStockKline(\''+p.code+'\')">'+p.name+'</span>'+st;
     h+='<span style="flex:1.05;color:'+pc1+'">'+(pnlAmt>=0?'+':'')+fmt(pnlAmt,0)+'</span>';
     h+='<span style="flex:0.9;color:'+pc1+'">'+p.shares+'</span>';
     h+='<span style="flex:0.9;color:'+pc1+'">'+fmt(p.avg_cost,2)+'</span>';
     h+='<span style="flex:1.05;color:'+dc1+'">'+(dayPnl>=0?'+':'')+fmt(dayPnl,0)+'</span>';
-    h+='<span style="flex:0 0 26px;display:flex;justify-content:flex-end">'
-      +'<button class="btn sm" onclick="simSell(\''+p.code+'\')" style="font-size:11px;padding:0 5px'+(avail<=0?';opacity:.45':'')+'" title="'+sellTitle+'">卖</button></span>';
     h+='</div>';
     // 行2: 市值 / 盈亏% / 可用 / 现价 / 当日盈亏%
-    h+='<div style="display:flex;gap:5px;width:100%;font-size:12px">';
+    h+='<div style="display:flex;gap:5px;align-items:center;height:22px;font-size:14px">';
     h+='<span style="flex:1.15;color:'+pc1+'">¥'+fmt(mv,0)+'</span>';
     h+='<span style="flex:1.05;color:'+pc1+'">'+(pnlPct>=0?'+':'')+fmt(pnlPct,2)+'%</span>';
     h+='<span style="flex:0.9;color:'+av1+'" title="T+1 可用股数 (今日买入部分当日不可卖)">'+avail+'</span>';
     h+='<span style="flex:0.9;color:'+pc1+'">'+fmt(px,2)+'</span>';
     h+='<span style="flex:1.05;color:'+dc1+'">'+(dayPct>=0?'+':'')+fmt(dayPct,2)+'%</span>';
-    h+='<span style="flex:0 0 26px"></span>';
+    h+='</div>';
+    h+='</div>';
+    // 右侧: 「卖」方块按钮 —— 44×44, 高度 = 两行合计, 宽高相等成整行高度的正方形
+    h+='<div style="flex:0 0 44px;display:flex">'
+      +'<button class="btn sm" onclick="simSell(\''+p.code+'\')" style="width:44px;height:44px;padding:0;font-size:18px;font-weight:700;line-height:1;display:flex;align-items:center;justify-content:center'+(avail<=0?';opacity:.45':'')+'" title="'+sellTitle+'">卖</button></div>';
     h+='</div>';
     h+='</div>';
   });
