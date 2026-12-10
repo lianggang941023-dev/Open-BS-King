@@ -7660,6 +7660,31 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 self._json(_arc.load_scan(qs.get('file', ''), scan_dir=_sd2) or
                            {'ok': False, 'error': '没有这份归档'})
 
+            elif path == '/api/auction/history':
+                """v2.462 (2026-12-11 用户 m31696): 竞价打板 · 历史战绩统计。
+
+                右键「竞价打板」按钮 → 弹出战绩窗口（口径与买卖规则见 auction_hist.py 文件头）。
+
+                参数:
+                  cap   档位上限 —— a3=≤3% / a5=≤5% / a7=≤7% / zt=<涨停价(全部)，默认 zt
+                  rows  1=带「弱转强」逐笔明细（默认 1），0=只给聚合表
+
+                ⚠️ 纯离线：只读 data_archive/scan/ 与本地 K 线，不联网、不占竞价扫描的状态。
+                   首次调用约 0.4 秒（读 583 只票的 CSV 尾部 90 行），之后 180 秒内走内存缓存。
+                """
+                try:
+                    import quant_terminal.auction_hist as _AH
+                except Exception:
+                    import auction_hist as _AH
+                _cap = (qs.get('cap', 'zt') or 'zt').strip()
+                _rows = (qs.get('rows', '1') or '1').strip() != '0'
+                try:
+                    self._json(_AH.stats(cap=_cap, want_rows=_rows))
+                except Exception as _e:
+                    import traceback
+                    traceback.print_exc()
+                    self._json({'ok': False, 'error': '%s: %s' % (type(_e).__name__, _e)})
+
             elif path == '/api/board_overview':
                 """v2.285 (2026-11-12 用户 m11544): 「市场总览」大盘快照 —— 从 TSP 看板移植。
 
