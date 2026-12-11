@@ -7688,6 +7688,37 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     traceback.print_exc()
                     self._json({'ok': False, 'error': '%s: %s' % (type(_e).__name__, _e)})
 
+            elif path == '/api/auction2/history':
+                """v2.464 (2026-12-12 用户 m33714): 竞价转强 · 历史战绩统计。
+
+                右键「竞价转强」按钮 → 弹出战绩窗口（口径与买卖规则见 auction_hist2.py 文件头）。
+                与打板那颗（/api/auction/history）是**两个独立模块 + 两个独立存档目录**，
+                互不影响：打板读 data_archive/scan/，本模式读 data_archive/scan_auction2/。
+
+                参数:
+                  cap   档位上限 —— a3=≤3% / a5=≤5% / a7=≤7% / zt=<涨停价(全部)，默认 zt
+                  rows  1=带逐笔明细（默认 1），0=只给聚合表
+
+                ★ 主表不按「类型」分组（本模式只收弱转强，没有类型），改按**昨VR5 三档**
+                  （>1.5 彩虹 / 1.3~1.5 金 / 1.2~1.3 淡黄）—— 用户按它配仓位。
+                ★ 逐笔也不按类型切换，直接给全部（最近 100 笔）。
+
+                ⚠️ 纯离线：只读 data_archive/scan_auction2/ 与本地 K 线，不联网、
+                   不占竞价扫描的状态。首次调用约零点几秒，之后 180 秒内走内存缓存。
+                """
+                try:
+                    import quant_terminal.auction_hist2 as _AH2
+                except Exception:
+                    import auction_hist2 as _AH2
+                _cap2 = (qs.get('cap', 'zt') or 'zt').strip()
+                _rows2 = (qs.get('rows', '1') or '1').strip() != '0'
+                try:
+                    self._json(_AH2.stats(cap=_cap2, want_rows=_rows2))
+                except Exception as _e:
+                    import traceback
+                    traceback.print_exc()
+                    self._json({'ok': False, 'error': '%s: %s' % (type(_e).__name__, _e)})
+
             elif path == '/api/board_overview':
                 """v2.285 (2026-11-12 用户 m11544): 「市场总览」大盘快照 —— 从 TSP 看板移植。
 

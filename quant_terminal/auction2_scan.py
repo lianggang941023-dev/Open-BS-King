@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-竞价选股 (auction2) —— 独立模块 · v2.449 · 2026-12-05
+竞价转强 (auction2) —— 独立模块 · v2.464 · 2026-12-12
 
 =====================================================================
 🔴 硬约束 (用户 m22333 原话):
@@ -10,29 +10,29 @@
      打板的一切行为保持原样。
 =====================================================================
 
-与「竞价打板」的唯一差别 (用户 m22500 逐条拍板):
-  ① 流通市值    < 160 亿        →  160 ~ 400 亿 (含两端)
-  ② 昨成交额    >= 5000 万      →  >= 1 亿
-  ③ 昨竞价额    (无入场闸)      →  > 1000 万才进列表
-       用户原话:「昨竞价额只要＞1000万就放进去, 我自己会根据"昨竞额(万)"这个表头
-                 来二次筛选」
-  ④ 现价上限    < 50 元         →  < 100 元
-  ⑤ 20日内涨停  保留 (用户原话「没有涨停就没有资金关注度」)
-  ⑥ 昨阳线      **v2.456 起废止** (与打板同步, 用户 m28590 明确「一起改」)
-       原为照搬打板 (用户 m22569), 打板已于 v2.456 去掉这条, 选股同步去掉。
-       理由同打板: 「弱转强」判据本身要求昨阴线, 两条规则互斥。
-  ⑦ 其余条件 (竞价涨幅>=1% / 竞总比>=2% / 量比>=5 / 结论五条规则 / 主推区间
-     [4.5%,6%] / 淘汰线 7% / 弱转强判据) **全部与打板一致**。
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+v2.464 (2026-12-11 用户 m33714) 大改造：模式改名「竞价转强」，专做弱转强
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+用户原话：「我的目的是在竞价打板的基础上放宽市值…这样一来我可能能捕捉到更多
+的弱转强股票，这个模式之前出过一个东华软件，虽然第二天大低开并不能赚到钱，但是
+也不亏，主要目的是捕捉更多弱转强。」
 
-为什么「昨竞价额」这道闸必须新写一段取数:
-   打板的 auct_amt_yday 是在 **screen() 之后**的「竞昨比」段才填的(只给进列表的
-   20~40 只算, 省网络)。而本模式要把它当**入场条件**, 必须在 hard_gate 之前就
-   拿到 —— 所以这里对**粗筛后的全部候选**提前取一次昨日 09:30 定格 bar。
-   粗筛后约 100~200 只, 16 线程 ≈ 1~2 秒。
+四条特色条件（用户逐条拍板）:
+  ① 流通市值    160~400 亿   →  **0~500 亿**（「市值不设下限」「0 到 500 亿」）
+  ② 现价上限    < 100 元     →  **100**（不变，市值放大后股价上限同步放宽）
+  ③ 昨成交额    >= 1 亿      →  **>= 5000 万**（「昨成交额下调到 5000 万」）
+  ④ 昨竞价额闸  > 1000 万    →  **取消**（用户第 3 条「取消」）
+      ⚠ 字段仍下发（前端「昨竞额(万)」「竞昨比」照常显示），只是不再挡人。
+  ⑤ **只收弱转强**（新增）：反包/首板/一进二/二进三… 一律不收。
+      用户原话：「这个模式全是弱转强，所以就没必要区分类型了」
+                「反包胜率低，这个模式不要这类票」
+  ⑥ 其余 (竞价涨幅>=1% / 竞总比>=2% / 量比>=5 / 20日内涨停 / 结论五条规则 /
+     主推区间[4.5%,6%] / 淘汰线7% / 弱转强判据) **全部与打板一致**。
+     用户第 3 条：「暂时不动竞价门槛，经常不出票没有关系，因为高胜率的模式
+                   本来就不应该降低标准频繁出手。」
 
-为什么昨竞价额取不到就整票不放行:
-   用户口径是「>1000万就放进去」—— 拿不到数据就无法证明它 >1000万, 只能拦掉。
-   拦掉的数量会单独打日志, 不会静默清空列表。
+⚠ 涨幅与竞价额闸取消后，"昨竞价额"这道闸的**取数段保留** ——
+   因为前端两列还要它，而且 16 线程取数本来就要跑（与改造前同耗时）。
 """
 
 import os
@@ -66,24 +66,33 @@ from auction_scan import (
 # 本模式自己的常量 —— 与打板同名但取值不同, 互不干扰
 # =====================================================================
 MODE_KEY = 'auction2'
-MODE_NAME = '竞价选股'
-RULE_VER = 'v457'          # 供 _rejudge_old_auction_rows 判断要不要重判
+# v2.464 (2026-12-11 用户 m33714): 模式改造成**专用弱转强**模式, 名字改「竞价转强」。
+#   为什么改名: 四条特色条件(放宽市值/股价、降昨成交额、取消昨竞价额闸)全部是
+#   「为了捕捉更多弱转强」服务的 —— 它已经不是通用竞价选股了, 名字得对得上内容。
+MODE_NAME = '竞价转强'
+RULE_VER = 'v464'          # 供 _rejudge_old_auction_rows 判断要不要重判
 
-# ① 市值区间 (亿元, 昨收口径, 含两端)
-MKT_CAP_MIN = 160.0
-MKT_CAP_MAX = 400.0
+# ① 流通市值区间 (亿元, 昨收口径, 含两端) —— v2.464 用户 m33714 定案:
+#   「市值不设下限」「0 到 500 亿」。★ 是**流通**市值不是总市值。
+#   为什么敢放开到 500 亿: 用户原话「在竞价打板的基础上放宽市值…大市值容易有更高价的
+#   股票, 这样一来我可能能捕捉到更多的弱转强股票」。
+MKT_CAP_MIN = 0.0
+MKT_CAP_MAX = 500.0
 
-# ④ 现价上限 (元, 用今开价) —— 打板是 50
+# ④ 现价上限 (元, 用今开价) —— 打板是 50。市值放大后股价上限同步放大到 100。
 PRICE_MAX = 100.0
 
-# ② 昨成交额下限 (元) —— 打板是 5e7
-YDAY_AMT_MIN = 1e8
+# ② 昨成交额下限 (元) —— v2.464 用户 m33714 定案「昨成交额下调到 5000 万」(与打板同)
+YDAY_AMT_MIN = 5e7
 HARD_PREV_AMT_MIN = YDAY_AMT_MIN
 
-# ③ 昨竞价额入场闸 (元) —— 打板没有这道闸, 打板只用它做 A/B/C 分组(3000万)
-AUCT_AMT_YDAY_MIN = 1e7
-#   结论分组的「昨竞价额门槛」跟着入场闸走, 否则分组恒为 C
-AY_STRONG = AUCT_AMT_YDAY_MIN
+# ③ 昨竞价额入场闸 —— v2.464 用户 m33714 定案「取消」。
+#   原值 1e7(1000万), 现在彻底不用: 既不是硬门槛, 也不再参与 A/B/C 分组
+#   (分组改按**竞价量比**分档, 见 judge_verdicts2)。
+#   保留这个常量名只为兼容 server.py 里 SCAN_STATE['auction2_info'] 的旧键,
+#   值写 None 表示「本模式没有这道闸」。
+AUCT_AMT_YDAY_MIN = None
+AY_STRONG = None
 
 # ---- 以下与打板完全一致, 直接沿用打板模块的值 (不复制, 免得两处漂移) ----
 AUCT_PCT_MIN = _A.AUCT_PCT_MIN            # 1.0
@@ -104,6 +113,16 @@ SEAL_TOUCH_PCT = _A.SEAL_TOUCH_PCT
 SEAL_LOCK_PCT = _A.SEAL_LOCK_PCT
 TURN_SWITCH_MIN = _A.TURN_SWITCH_MIN
 PRICE_SOFT = _A.PRICE_SOFT                # 只影响 price_over20 标记, 不淘汰
+
+# ⑤ v2.464 (用户 m33714): 本模式**只收弱转强**, 反包/首板/一进二… 全部不要。
+#   用户原话: 「这个模式全是弱转强, 所以就没必要区分类型了」「反包胜率低, 这个模式不要这类票」。
+#   判据直接用打板那套 type_text() —— 不另写一份, 保证列表与后端口径永远一致。
+W2S_ONLY = True
+#   「昨VR5」染色三档 (用户 m33714 定): >1.5 彩虹 / 1.3~1.5 金 / 1.2~1.3 淡黄
+#   这里是**后端**的同一套门槛, 只用于日志统计; 真正染色在前端 terminal.html。
+W2S_VR_LO = _A.W2S_VR_LO                  # 1.2  弱转强入选下限 (= type_text 用的那档)
+VR5_GOLD = 1.3                            # 1.3~1.5 金
+VR5_RAINBOW = 1.5                         # >1.5 彩虹
 
 LOG_DIR = _A.LOG_DIR
 
@@ -179,16 +198,17 @@ def log_writer(date_str=None):
 def classify2(r):
     """→ ('exec' | 'watch' | 'no', 原因)
 
-    十二条与 auction_scan.classify() 一一对应, 差别只在:
-      ③ 市值改成区间 (160~400, 含两端)
+    v2.464 与本模式改造前(160~400亿/昨额1亿/昨竞价额闸)的差别:
+      ③ 流通市值 0~500 亿 (含两端, 等于不设下限)
       ④ 现价上限 100
-      ⑩ 昨成交额下限 1 亿
-      ⑬ 新增: 昨竞价额 > 1000 万 (打板没有这条)
+      ⑩ 昨成交额下限 5000 万
+      ⑬ 昨竞价额闸 **已取消** (用户 m33714 第 3 条「取消」)
+      ⑭ 新增: 只收「弱转强」(反包/首板/一进二… 一律不收)
     ⑤ 昨阳线 **照搬打板** (用户 m22569 明确不许动)
     """
     miss = []
     # ① 主板 ② 非ST —— 已在粗筛排除
-    # ③ 流通市值 160~400 亿 (含两端)
+    # ③ 流通市值 0~500 亿 (含两端) —— 下限 0 等于不设闸
     _mc = r.get('mkt_cap')
     if not _mc or _mc < MKT_CAP_MIN or _mc > MKT_CAP_MAX:
         miss.append('流通市值%s亿不在%g~%g' % (_mc, MKT_CAP_MIN, MKT_CAP_MAX))
@@ -210,23 +230,22 @@ def classify2(r):
     # ⑨ 竞价额占比 >= 2%
     if r['auct_ratio'] < AUCT_RATIO_MIN:
         miss.append('占比%.2f%%<%g%%' % (r['auct_ratio'], AUCT_RATIO_MIN))
-    # ⑩ 昨日成交额 >= 1 亿 (打板是 5000 万)
+    # ⑩ 昨日成交额 >= 5000 万 (v2.464 由 1 亿下调)
     if r['prev_amt'] < YDAY_AMT_MIN:
         miss.append('昨成交%.2f亿<%g万' % (r['prev_amt'] / 1e8, YDAY_AMT_MIN / 1e4))
     # ⑪ 今开 ≠ 涨停价 (一字板买不进)
     _zt = zt_price(r['code'], r['prev'])
     if _zt and abs(r['price'] - _zt) < 0.005:
         miss.append('一字涨停买不进')
-    # ⑬ 昨竞价额 > 1000 万 (本模式新增的入场条件)
-    _ay = r.get('auct_amt_yday')
-    try:
-        _ay = None if _ay is None else float(_ay)
-    except Exception:
-        _ay = None
-    if _ay is None:
-        miss.append('昨竞价额取不到')
-    elif _ay <= AUCT_AMT_YDAY_MIN:
-        miss.append('昨竞价额%.0f万≤%g万' % (_ay / 1e4, AUCT_AMT_YDAY_MIN / 1e4))
+    # ⑫ (原 ⑬) 昨竞价额闸 —— v2.464 **取消**。字段仍下发, 前端「昨竞额」列照常显示,
+    #   只是不再拿它当入场条件 (用户 m33714: 「暂时不动竞价门槛, 经常不出票没有关系」)。
+    # ⑬ (新) 只收弱转强 —— 用户 m33714: 「这个模式全是弱转强」「反包胜率低, 这个模式不要这类票」
+    #   判据调打板自己的 type_text(), 保证与列表现有「类型」判定完全同源。
+    if W2S_ONLY:
+        _tx = type_text(r)
+        if _tx != '弱转强':
+            miss.append('非弱转强(%s)' % _tx)
+        r['type_tx'] = _tx        # 让下游/存档都有这个字段(本模式全是弱转强, 但仍写死防漂移)
 
     if miss:
         return 'no', ' / '.join(miss)
@@ -244,11 +263,16 @@ def classify2(r):
 
 
 def hard_gate2(r):
-    """六道硬门槛 → (pass: bool, 原因: str)
+    """硬门槛 → (pass: bool, 原因: str)
 
-    打板是五道 (竞价涨幅 / 竞总比 / 量比 / 昨成交额 / 20日内无涨停), 本模式多一道「昨竞价额」。
+    v2.464 (用户 m33714) 现行五道:
+      ① 竞价涨幅 >= 1%   ② 竞总比 >= 2%   ③ 量比 >= 5
+      ④ 昨成交额 >= 5000 万   ⑤ 20 日内有涨停
+      ⑥ **只收弱转强** (新增) —— 反包/首板/一进二… 一律拦在列表外
+    原「昨竞价额 > 1000 万」那道闸已按用户第 3 条「取消」删除;
+    该字段仍下发, 只作展示与分组参考, 不再是入场条件。
+
     被拦下的票**根本不进列表**, 连 sample 都不进 —— 与打板同一语义。
-    边界: 打板五道取闭区间 >=, 本模式新增的昨竞价额按用户原话取严格 >。
     """
     miss = []
     if (r.get('auct_pct') or 0) < HARD_PCT_MIN:
@@ -260,31 +284,34 @@ def hard_gate2(r):
     if (r.get('prev_amt') or 0) < HARD_PREV_AMT_MIN:
         miss.append('昨额%.2f亿<%g亿' % ((r.get('prev_amt') or 0) / 1e8,
                                         HARD_PREV_AMT_MIN / 1e8))
-    _ay = r.get('auct_amt_yday')
-    try:
-        _ay = None if _ay is None else float(_ay)
-    except Exception:
-        _ay = None
-    if _ay is None:
-        miss.append('昨竞价额取不到')
-    elif _ay <= AUCT_AMT_YDAY_MIN:
-        miss.append('昨竞价额%.0f万≤%g万' % (_ay / 1e4, AUCT_AMT_YDAY_MIN / 1e4))
-    # v2.457 (2026-12-09 用户 m29024): 第 6 道硬门槛「20 日内无涨停」, 与打板同口径。
-    #   用户口径: 「不是单纯淘汰掉它们就行了」—— 这些票**根本不应该出现在列表里**。
+    # v2.457: 「20 日内无涨停」—— 用户口径「不是单纯淘汰掉它们就行了」, 根本不该出现
     if not r.get('limitup_20'):
         miss.append('20日内无涨停')
+    # v2.464 (用户 m33714): 只收弱转强
+    if W2S_ONLY:
+        _tx = type_text(r)
+        if _tx != '弱转强':
+            miss.append('非弱转强(%s)' % _tx)
     if miss:
         return False, ' / '.join(miss)
     return True, ''
 
 
 # =====================================================================
-# 结论五条规则 —— 与打板 judge_verdicts() 逐字同构, 只换 AY_STRONG
+# 结论五条规则 —— 与打板 judge_verdicts() 同构, 但**换掉 A/B/C 分组依据**
 # =====================================================================
 def judge_verdicts2(rows, log=None):
     """给每行写 verdict_tx / type_tx / vgrp / vrank (原地改 rows)
 
-    与 auction_scan.judge_verdicts() 的唯一差别: ay_ok 的门槛是 1000 万而不是 3000 万。
+    ★ v2.464 (用户 m33714) 最重要的一处改动: A/B/C 三组的依据**变了**。
+      打板: A = 昨竞价额>3000万 且 量比>30; B = 昨竞价额>3000万 且 量比>10; C = 只满足其一
+      本模式: 昨竞价额那道闸已被用户「取消」, 再拿它分组会让所有票挤进 C 组 ⇒
+              **改成纯按竞价量比分档**: A = 量比>30 / B = 量比>10 / C = 其余。
+      为什么这么换: 量比是本模式唯一还在的「资金关注度」代理指标
+      (竞价额占比是 必留 的硬门槛, 但它是比值不是绝对量, 分不出强弱)。
+      结论文字(主推/推荐/备选/备选*/谨慎/观察/参考)与排序规则一字未改 ——
+      用户 m33714 第 3 条明确「暂时不动竞价门槛, 高胜率的模式本来就不应该降低标准频繁出手」。
+
     涨停判据一字不改 —— 仍然只用 auct_pct 反推开盘价, 绝不碰会被
     _patch_scan_slot() 覆盖成收盘价的 price (v2.430 栽过一次的坑)。
     """
@@ -293,27 +320,19 @@ def judge_verdicts2(rows, log=None):
     grp = {'A': [], 'B': [], 'C': [], '': []}
 
     for r in sample:
-        ay = r.get('auct_amt_yday')
         vr = r.get('vol_ratio')
-        try:
-            ay = None if ay is None else float(ay)
-        except Exception:
-            ay = None
         try:
             vr = None if vr is None else float(vr)
         except Exception:
             vr = None
-        ay_ok = (ay is not None and ay > AY_STRONG)
         vr30 = (vr is not None and vr > VR_STRONG)
         vr10 = (vr is not None and vr > VR_MID)
-        if ay_ok and vr30:
+        if vr30:
             k = 'A'
-        elif ay_ok and vr10:
+        elif vr10:
             k = 'B'
-        elif ay_ok != vr30:
-            k = 'C'
         else:
-            k = ''
+            k = 'C'
         r['_vgrp'] = k
         grp[k].append(r)
 
@@ -391,13 +410,12 @@ def judge_verdicts2(rows, log=None):
         r['type_tx'] = type_text(r)
         stats[tx] = stats.get(tx, 0) + 1
 
-    log('[结论] 竞价选股 → 主推%d / 推荐%d / 备选%d / 备选*%d / 谨慎%d / 观察%d / 参考%d'
+    log('[结论] 竞价转强 → 主推%d / 推荐%d / 备选%d / 备选*%d / 谨慎%d / 观察%d / 参考%d'
         % (stats['主推'], stats['推荐'], stats['备选'], stats['备选*'],
            stats['谨慎'], stats['观察'], stats['参考']))
-    log('[结论] 分组: A(昨竞价额>%g万且量比>%g) %d 只 / B(且量比>%g) %d 只 / '
-        'C(仅满足其一) %d 只 / 都不满足 %d 只'
-        % (AY_STRONG / 1e4, VR_STRONG, len(grp['A']),
-           VR_MID, len(grp['B']), len(grp['C']), len(grp[''])))
+    log('[结论] 分组(纯按竞价量比): A(量比>%g) %d 只 / B(量比>%g) %d 只 / '
+        'C(其余) %d 只 —— v2.464 起不再用「昨竞价额」分组 (该闸已取消)'
+        % (VR_STRONG, len(grp['A']), VR_MID, len(grp['B']), len(grp['C'])))
     return stats
 
 
@@ -424,14 +442,13 @@ def scan2(progress_callback=None, log=None, with_ann=False, limit=0):
     live = in_auction_window()
     mode = 'live' if live else 'replay'
     log('=' * 66)
-    log('[启动] 竞价选股 · 日期 %s · 数据模式=%s (%s)' % (
+    log('[启动] 竞价转强 · 日期 %s · 数据模式=%s (%s)' % (
         date_str,
         '实盘竞价' if live else '历史回放/非竞价时点',
         _now().strftime('%H:%M:%S')))
-    log('[口径] 市值 %g~%g亿 / 现价<%g元 / 昨成交额>=%g亿 / 昨竞价额>%g万 / '
-        '20日涨停必留 / 昨阳线已废止(v2.456)'
-        % (MKT_CAP_MIN, MKT_CAP_MAX, PRICE_MAX, YDAY_AMT_MIN / 1e8,
-           AUCT_AMT_YDAY_MIN / 1e4))
+    log('[口径] 只收弱转强 / 流通市值 %g~%g亿(不设下限) / 现价<%g元 / '
+        '昨成交额>=%g万 / 昨竞价额闸已取消(v2.464) / 20日涨停必留 / 昨阳线已废止(v2.456)'
+        % (MKT_CAP_MIN, MKT_CAP_MAX, PRICE_MAX, YDAY_AMT_MIN / 1e4))
 
     # ---- 第一步: 全主板快照 ---------------------------------------
     _p(0, 6, '拉取主板快照...')
@@ -566,9 +583,12 @@ def scan2(progress_callback=None, log=None, with_ann=False, limit=0):
             log('[锁定] ⚠️ 一只都没取到 09:30 竞价数据 (该日可能不在腾讯最近5个交易日内), '
                 '量比/占比仍是全天口径, 只作观察')
 
-    # ---- 第二步半二: 昨日竞价额 (本模式新增的入场闸要用) -----------
-    #   打板是在 screen() 之后的「竞昨比」段才填 auct_amt_yday(只给进列表的票算);
-    #   本模式要拿它当**入场条件**, 必须在 hard_gate 之前拿到, 所以对全部候选提前取。
+    # ---- 第二步半二: 昨日竞价额 (v2.464 起**只作展示**, 不再是入场闸) ----
+    #   历史: 本模式原本拿它当入场条件(>1000万), 必须在 hard_gate 之前拿到;
+    #   v2.464 用户 m33714 第 3 条「取消」之后, 这道闸没了。
+    #   ⚠️ 仍然**提前取**: 前端「昨竞额(万)」列与「竞昨比 xN」都要它,
+    #      放在 hard_gate 之前取, 过筛的票一定有值(放在 screen 之后就要再补一遍)。
+    #      代价与改造前完全相同(16 线程, 几十只 ≈ 0.5 秒), 没有变慢。
     t_ay = time.time()
     n_ay = 0
     if cands:
@@ -669,7 +689,7 @@ def scan2(progress_callback=None, log=None, with_ann=False, limit=0):
     # ---- 第四步: 逐只判定 -----------------------------------------
     t_eval = time.time()
     rows = []
-    hdrop = {'pct': 0, 'ratio': 0, 'vr': 0, 'amt': 0, 'ay': 0, 'ay_miss': 0, 'zt20': 0}
+    hdrop = {'pct': 0, 'ratio': 0, 'vr': 0, 'amt': 0, 'zt20': 0, 'w2s': 0}
     n_hard = 0
     for n, q, kl_rows, cap_yday in cands:
         amt, p5 = amt_map.get(n, (None, None))
@@ -677,7 +697,7 @@ def scan2(progress_callback=None, log=None, with_ann=False, limit=0):
                          data_date=date_str)
         if not r:
             continue
-        # ★ 昨竞价额必须在 hard_gate 之前挂到行上 (打板是 screen 之后才填的)
+        # 昨竞价额: v2.464 起只作展示(前端「昨竞额(万)」「竞昨比 xN」), 不再当入场闸
         _ay = q.get('amt_yday')
         _amt_now = r.get('auct_amt') or 0.0
         if _ay and _amt_now > 0:
@@ -697,13 +717,10 @@ def scan2(progress_callback=None, log=None, with_ann=False, limit=0):
                 hdrop['vr'] += 1
             if (r.get('prev_amt') or 0) < HARD_PREV_AMT_MIN:
                 hdrop['amt'] += 1
-            _v = r.get('auct_amt_yday')
-            if _v is None:
-                hdrop['ay_miss'] += 1
-            elif float(_v) <= AUCT_AMT_YDAY_MIN:
-                hdrop['ay'] += 1
             if not r.get('limitup_20'):
                 hdrop['zt20'] += 1
+            if W2S_ONLY and type_text(r) != '弱转强':
+                hdrop['w2s'] += 1
             continue
         v, why = classify2(r)
         r['verdict'] = v
@@ -712,14 +729,14 @@ def scan2(progress_callback=None, log=None, with_ann=False, limit=0):
     stages['evaluate'] = round(time.time() - t_eval, 2)
     if n_hard:
         log('[硬门槛] 淘汰 %d 只不进入列表 (竞价<%.1f%% %d / 占比<%.1f%% %d / '
-            '量比<%.1f %d / 昨额<%g亿 %d / 昨竞价额≤%g万 %d / 昨竞价额取不到 %d / '
-            '20日无涨停 %d; 可重复计数)'
+            '量比<%.1f %d / 昨额<%g万 %d / 20日无涨停 %d / 非弱转强 %d; 可重复计数)'
             % (n_hard, HARD_PCT_MIN, hdrop['pct'], HARD_RATIO_MIN, hdrop['ratio'],
-               HARD_VOLRATIO_MIN, hdrop['vr'], HARD_PREV_AMT_MIN / 1e8, hdrop['amt'],
-               AUCT_AMT_YDAY_MIN / 1e4, hdrop['ay'], hdrop['ay_miss'], hdrop['zt20']))
-        if hdrop['ay_miss'] and hdrop['ay_miss'] == n_hard:
-            log('[硬门槛] ⚠️ 全部候选都取不到「昨竞价额」—— 腾讯 day/query 只回最近5个'
-                '交易日, 该日可能已超出窗口。列表为空是数据原因, 不是没有符合条件的票。')
+               HARD_VOLRATIO_MIN, hdrop['vr'], HARD_PREV_AMT_MIN / 1e4, hdrop['amt'],
+               hdrop['zt20'], hdrop['w2s']))
+        if hdrop['w2s'] and hdrop['w2s'] == n_hard:
+            log('[硬门槛] 说明: 全部候选都不是弱转强 —— 本模式(v2.464「竞价转强」)只收'
+                '「昨日放量阴线 + 5日量比>=%g + 5日内有涨停」的票, 别的类型一律不要。'
+                % W2S_VR_LO)
     log('[判定] 有效样本 %d 只 (exec %d / watch %d / no %d)'
         % (len(rows),
            sum(1 for r in rows if r['verdict'] == 'exec'),
@@ -845,15 +862,15 @@ judge_verdicts = judge_verdicts2
 
 if __name__ == '__main__':
     import argparse
-    ap = argparse.ArgumentParser(description='竞价选股 自测')
+    ap = argparse.ArgumentParser(description='竞价转强 自测')
     ap.add_argument('--top', type=int, default=12, help='打印前 N 只')
     a = ap.parse_args()
 
     print('=' * 74)
-    print('竞价选股 自测   %s' % _now().strftime('%Y-%m-%d %H:%M:%S'))
-    print('口径: 市值 %g~%g亿 / 现价<%g / 昨成交额>=%g亿 / 昨竞价额>%g万'
-          % (MKT_CAP_MIN, MKT_CAP_MAX, PRICE_MAX, YDAY_AMT_MIN / 1e8,
-             AUCT_AMT_YDAY_MIN / 1e4))
+    print('竞价转强 自测   %s' % _now().strftime('%Y-%m-%d %H:%M:%S'))
+    print('口径: 只收弱转强 / 流通市值 %g~%g亿 / 现价<%g / 昨成交额>=%g万'
+          ' / 昨竞价额闸已取消'
+          % (MKT_CAP_MIN, MKT_CAP_MAX, PRICE_MAX, YDAY_AMT_MIN / 1e4))
     print('=' * 74)
 
     r = scan2()
@@ -866,10 +883,11 @@ if __name__ == '__main__':
     print('\n--- 前 %d 只 ---' % a.top)
     for x in (r.get('sample') or [])[:a.top]:
         print('  %-6s %-6s %-4s 竞价%+7.2f%% 量比%7.2f 占比%6.2f%% 市值%6.1f亿 '
-              '昨竞额%8s万  %s'
+              '昨VR5 %5s  昨竞额%8s万  %s'
               % (x['code'], (x['name'] or '')[:6], x['verdict'],
                  x['auct_pct'], x['vol_ratio'], x['auct_ratio'],
                  x['mkt_cap'],
+                 ('%.2f' % x['prev_vr5']) if x.get('prev_vr5') else '--',
                  ('%.0f' % (x['auct_amt_yday'] / 1e4)) if x.get('auct_amt_yday') else '--',
-                 (x.get('reason') or '')[:34]))
+                 (x.get('reason') or '')[:30]))
     print('\n日志:', r['log_path'])
