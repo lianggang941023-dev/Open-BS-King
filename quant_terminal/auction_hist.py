@@ -57,6 +57,9 @@ CAPS = ('a3', 'a5', 'a7', 'zt')
 CAP_TXT = {'a3': '≤3%', 'a5': '≤5%', 'a7': '≤7%', 'zt': '<涨停价(全部)'}
 _CAP_LIM = {'a3': 3.0, 'a5': 5.0, 'a7': 7.0}
 
+# 逐笔最多给多少笔（用户 m32896：「逐笔历史至多只展示最近 100 笔」）
+ROWS_MAX = 100
+
 # 缓存：档位切换、反复开关窗口都命中它。TTL 是为了「第二天早上 K 线补录后自动失效」
 #   —— 存档指纹只能发现新存档，发现不了"旧存档的次日 K 线刚到手"。
 _TTL = 180.0
@@ -255,10 +258,14 @@ def build_records(force=False):
                     r1o = (nb['open'] - op) / op * 100.0
                 if nb['close'] > 0:
                     r1c = (nb['close'] - op) / op * 100.0
+            # v2.463 (用户 m32896): 逐笔要显示「昨VR5」—— 追判时已经算出来了
+            #   （fake['prev_vr5']，就是昨量 ÷ 前5日均量），之前没往记录里存，现在补上。
+            _v5 = fake.get('prev_vr5')
             recs.append({
                 'date': td, 'code': code, 'name': r.get('name') or '',
                 'apct': round(apct, 2),
                 'vr': r.get('vol_ratio'), 'ar': r.get('auct_ratio'),
+                'vr5': (round(_v5, 2) if _v5 is not None else None),
                 'typ': typ, 'verdict': r.get('verdict_tx') or '',
                 'r1o': (round(r1o, 2) if r1o is not None else None),
                 'r1c': (round(r1c, 2) if r1c is not None else None),
@@ -329,8 +336,11 @@ def _cap_ok(rec, cap):
     return rec['apct'] <= lim
 
 
-def stats(cap='zt', want_rows=True):
+def stats(cap='zt', want_rows=True, typ=None):
     """战绩统计。cap ∈ CAPS，默认 zt（全部）。
+
+    v2.463 (用户 m32896): 逐笔不再写死「弱转强」——
+      typ  要哪一类逐笔（'弱转强'/'反包'/'首板'/'一进二'…），默认弱转强；找不到就退回弱转强。
 
     返回:
       meta        存档概况（天数/范围/剔除原因/追判一致率）
@@ -338,7 +348,10 @@ def stats(cap='zt', want_rows=True):
       cap_list    [{key,label,n}] —— 每个档位的**可算收益笔数**，给按钮上显示
       total       合计行
       types       [{type,n,o:{avg,win,best,worst},c:{...}}] 按 _type_key 排
-      rows        弱转强逐笔（want_rows=False 时不给，省流量）
+      rows        所选类型的逐笔（want_rows=False 时不给，省流量）
+                  按日期**从近到远**排，最多 ROWS_MAX 笔
+      rows_typ    本次逐笔是哪个类型
+      rows_total  该类型在本次档位下的总笔数（可能 > len(rows)，超了才截断）
       pending     缺次日行情、没进笔数的条数
     """
     recs, meta = build_records()
@@ -382,9 +395,19 @@ def stats(cap='zt', want_rows=True):
         'pending': pending,
     }
     if want_rows:
-        w = [r for r in picked if r['typ'] == '弱转强']
-        w.sort(key=lambda x: (x['date'], x['code']))
-        out['rows'] = w
+        # 点哪个类型就出哪个类型的逐笔（用户 m32896：「点击反包、首板这些行也要能切换」）
+        want = str(typ or '').strip() or '弱转强'
+        rows = [r for r in picked if r['typ'] == want]
+        if not rows and want != '弱转强':
+            # 该类型在当前档位下一笔都没有 —— 回落到弱转强，别给个空窗还不说原因
+            want = '弱转强'
+            rows = [r for r in picked if r['typ'] == '弱转强']
+        # 2026-12-11 用户 m32896：「从上到下要按从近到远的历史排序」
+        #   同日多笔按代码升序，保证同一天内部稳定（不然每次刷新顺序会飘）
+        rows.sort(key=lambda x: (x['date'], x['code']), reverse=True)
+        out['rows_typ'] = want
+        out['rows_total'] = len(rows)
+        out['rows'] = rows[:ROWS_MAX]
     return out
 
 

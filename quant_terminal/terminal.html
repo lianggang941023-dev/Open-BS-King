@@ -10243,6 +10243,11 @@ var MW = {};   // 新面板公共状态
     + '.ah-star{color:var(--gold)!important;font-weight:700}'
     + '.ah-up{background:rgba(240,192,64,.10)}'
     + '.ah-up:hover{background:rgba(240,192,64,.18)!important}'
+    // v2.463 (用户 m32896): 类型行可点击 → 切到该类型的逐笔；当前选中行描边高亮
+    + '.ah-trow{cursor:pointer}'
+    + '.ah-cur{background:rgba(240,192,64,.20);box-shadow:inset 0 0 0 1px var(--gold)}'
+    + '.ah-cur:hover{background:rgba(240,192,64,.26)!important}'
+    + '.ah-roww{cursor:pointer}'
     + '.ah-tot{border-top:1px solid var(--bd2);border-bottom:none;font-weight:600}'
     + '.ah-tot:hover{background:transparent!important}'
     + '.ah-note{font-size:clamp(11px,.8em,14px);color:var(--tx3);padding:.5em 0 .1em;line-height:1.5;'
@@ -10254,7 +10259,15 @@ var MW = {};   // 新面板公共状态
     + '#auc-his-win .mw-k{font-size:11px}'
     + '#auc-his-win .mw-tabs{font-size:12px}'
     + '#auc-his-win .mw-tabs button{font-size:12px;padding:3px 10px;border-radius:4px}'
-    + '#auc-his-win .mw-bd{padding:7px 9px}'
+    // v2.463 (用户 m32896): 拆成「固定区 + 滚动区」——
+    //   固定区(.ah-fix)=类型表+合计，滚动区(.ah-scroll)=逐笔（最多 100 笔）。
+    //   这样字号只需按固定区算，四个档位算出来一样大（原来逐笔行数一变字号就跳），
+    //   而且逐笔多了不会把整页字压到 9px，滚动看即可。
+    + '#auc-his-win .mw-bd{overflow:hidden;display:flex;flex-direction:column;padding:7px 9px}'
+    + '.ah-fix{flex:0 0 auto}'
+    + '.ah-scroll{flex:1 1 auto;min-height:5em;overflow:auto}'
+    + '.ah-sbh{position:sticky;top:0;z-index:2;background:var(--bg2)!important}'
+    + '.ah-sbh:hover{background:var(--bg2)!important}'
     // 名称列允许省略号（股票简称长度不定），其它列必须完整显示 —— aucHisFit 靠这个判定
     + '.ah-nm{flex:1 1 auto;min-width:4em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}'
     + '.mw-note{font-size:8px;color:var(--tx3);padding:2px 4px}'
@@ -10375,8 +10388,34 @@ function _mwEsc(t){
 //     ② 开盘即涨停（一字/竞价顶板）买不进 ⇒ 全部剔除
 //     ③ 类型是**逐笔重新追判**出来的（11 月存档没有 type_tx 字段）
 // ═══════════════════════════════════════════════════════════════════════════
-var AUC_HIS = { cap: 'zt', cache: {}, at: {}, nrows: 0 };
+var AUC_HIS = { cap: 'zt', typ: '弱转强', cache: {}, at: {}, nrows: 0 };
 var AUC_HIS_LBL = { a3: '≤3%', a5: '≤5%', a7: '≤7%', zt: '＜涨停' };
+var AUC_HIS_ROWS_MAX = 100;      // 与后端 auction_hist.ROWS_MAX 一致
+
+// v2.463 (用户 m32896)：类型名的染色 —— 与股票列表「类型」列**同一套规则**
+//   （terminal.html 里 _ttCol / _ttRb 那段，别各写一套慢慢分家）：
+//     弱转强      彩虹（列表里分金/彩虹两档，这里用户明确「统一用彩虹色」）
+//     反包        绿
+//     首板        常规字色
+//     一进二      淡绿   二进三 淡黄   三进四 橙   四进五及以上 红（红是上限）
+function aucHisTypeCls(t){ return (t === '弱转强') ? 'rb-txt on' : ''; }
+function aucHisTypeCol(t){
+  if (t === '弱转强') return 'var(--gold)';
+  if (t === '反包')  return 'var(--green)';
+  if (t === '一进二') return 'var(--lgreen)';
+  if (t === '二进三') return 'var(--lyellow)';
+  if (t === '三进四') return 'var(--orange)';
+  if (t === '四进五' || t === '五进六' || t === '六进七') return 'var(--red)';
+  if (t && /进/.test(t)) {
+    var _n = {'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9}[String(t).charAt(0)];
+    if (_n >= 4) return 'var(--red)';
+  }
+  return 'var(--tx1)';            // 首板
+}
+function aucHisTypeHtml(t){
+  return '<i class="' + aucHisTypeCls(t) + '" style="color:' + aucHisTypeCol(t)
+       + '">' + _mwEsc(t) + '</i>';
+}
 
 function aucHisPct(v){
   if (v == null || isNaN(v)) return '--';
@@ -10400,27 +10439,52 @@ function aucHisCtx(ev){
 }
 function aucHisOpen(){
   try { if (typeof closeSiblings === 'function') closeSiblings('auc'); } catch (e) {}
-  mwWin('auc-his-win', '竞价打板 · 历史战绩', { w: 600, h: 520 });
+  mwWin('auc-his-win', '竞价打板 · 历史战绩', { w: 760, h: 620 });
   mwBlockOpen('auc-his-win');       // 关同地皮的其它窗 + 摆位 + 登记 ESC
-  aucHisLoad(AUC_HIS.cap);
+  aucHisLoad(AUC_HIS.cap, AUC_HIS.typ);
 }
 function aucHisClose(){ mwClose('auc-his-win'); }
 
-function aucHisLoad(cap){
+// 点类型行 → 切到该类型的逐笔（用户 m32896：「点反包、首板这些行也要能切换」）
+function aucHisPick(t){
+  t = String(t || '').trim();
+  if (!t) return;
+  AUC_HIS.typ = t;
+  aucHisLoad(AUC_HIS.cap, t);
+}
+// 点逐笔行 → 右侧 K 线图切到这只票（用户 m32896）
+//   走 pickStock(code)：它等价于在代码框里手输代码回车。
+//   ⚠️ 不能用 openStockKline(code)：它内部 (code||'').slice(2) 会把数字截掉。
+function aucHisJump(code){
+  code = String(code || '').trim();
+  if (!/^\d{6}$/.test(code)) return;
+  try {
+    if (typeof pickStock === 'function') { pickStock(code); return; }
+  } catch (e) {}
+  var el = $('k-code');
+  if (el) { el.value = code; if (typeof loadKline === 'function') loadKline(); }
+}
+
+function aucHisLoad(cap, typ){
   var bd = mwBody('auc-his-win'); if (!bd) return;
   if (!AUC_HIS_LBL[cap]) cap = 'zt';
   AUC_HIS.cap = cap;
-  var c = AUC_HIS.cache[cap];
-  if (c && (Date.now() - (AUC_HIS.at[cap] || 0)) < 60000) { aucHisPaint(c); return; }
+  if (typ) AUC_HIS.typ = String(typ).trim();
+  var key = cap + '|' + AUC_HIS.typ;
+  var c = AUC_HIS.cache[key];
+  if (c && (Date.now() - (AUC_HIS.at[key] || 0)) < 60000) { aucHisPaint(c); return; }
   bd.innerHTML = '<div class="mw-note">读取存档中…（首次约 1 秒，之后走后端缓存）</div>';
   mwMet('auc-his-win', '读取中…');
-  api('/api/auction/history?cap=' + cap + '&rows=1').then(function (d) {
+  api('/api/auction/history?cap=' + encodeURIComponent(cap)
+      + '&typ=' + encodeURIComponent(AUC_HIS.typ) + '&rows=1').then(function (d) {
     if (!d || !d.ok || d._err) {
       bd.innerHTML = '<div class="mw-note">统计失败：' + _mwEsc((d && (d.error || d._err)) || '接口无返回') + '</div>';
       mwMet('auc-his-win', '失败');
       return;
     }
-    AUC_HIS.cache[cap] = d; AUC_HIS.at[cap] = Date.now();
+    // 后端可能把未知类型回落成「弱转强」⇒ 以返回的 rows_typ 为准，否则下次点同一行还得再请求一遍
+    if (d.rows_typ) AUC_HIS.typ = d.rows_typ;
+    AUC_HIS.cache[key] = d; AUC_HIS.at[key] = Date.now();
     aucHisPaint(d);
   });
 }
@@ -10429,6 +10493,8 @@ function aucHisPaint(d){
   var bd = mwBody('auc-his-win'); if (!bd) return;
   bd.innerHTML = '';
   var m = d.meta || {};
+  // 后端可能把没有逐笔的类型回落成「弱转强」⇒ 高亮/下次请求都以返回的 rows_typ 为准
+  if (d.rows_typ) AUC_HIS.typ = String(d.rows_typ);
   // v2.462: 开源版首装时 data_archive/scan 是空的（该目录在 .gitignore 里）——
   //   不能只显示「0 天 · 0 笔」，那样看起来像功能坏了。给出怎么让它有数据。
   if (!(m.days || 0) || !(m.n_used || 0)) {
@@ -10452,15 +10518,21 @@ function aucHisPaint(d){
   (d.cap_list || []).forEach(function (c) {
     tabs.push({ key: c.key, label: (AUC_HIS_LBL[c.key] || c.label) + ' · ' + c.n });
   });
-  mwTabs('auc-his-win', tabs, d.cap, function (k) { aucHisLoad(k); });
+  mwTabs('auc-his-win', tabs, d.cap, function (k) { aucHisLoad(k, AUC_HIS.typ); });
 
   // em 宽度：字号一变全部等比放大（见 .ah-c/.ah-r 注释）
   // v2.462: 类型列 flex 吃掉剩余宽度（原来定宽 6.4em ⇒ 窗口 762 宽只用到 564，右边一大条空白）
-  var W = { t: 'flex:1 1 auto;min-width:5em', n: '3em', a: '5.2em', w: '3.6em' };
+  // v2.463 (2026-12-11): 列宽按**实测字宽**收紧 —— 原来 3/5.2/3.6em 比内容宽一大截，
+  //   6 列加起来把行撑到比窗口还宽，字号被横向卡在 19px（用户抱怨字太小）。
+  //   实测(tabular-nums)：笔数≤2.6 / 开→次开≤4.6 / 胜率≤3.4 em 就够。
+  var W = { t: 'flex:1 1 auto;min-width:5em', n: '2.6em', a: '4.6em', w: '3.4em' };
+  var cur = String(AUC_HIS.typ || d.rows_typ || '弱转强');
   var h = '';
 
-  // ══ 一、按类型 ══
-  h += '<div class="ah-sec">按类型分组 · 竞价涨幅 ' + _mwEsc(AUC_HIS_LBL[d.cap] || d.cap) + '</div>';
+  // ══ 固定区：按类型分组（不随逐笔滚动） ══
+  h += '<div class="ah-fix">';
+  h += '<div class="ah-sec">按类型分组 · 竞价涨幅 ' + _mwEsc(AUC_HIS_LBL[d.cap] || d.cap)
+     + ' · 点类型看逐笔</div>';
   h += '<div class="mw-row ah-head">'
      + '<span class="ah-c" style="' + W.t + '">类型</span>'
      + '<span class="ah-r" style="width:' + W.n + '">笔数</span>'
@@ -10471,9 +10543,12 @@ function aucHisPaint(d){
 
   (d.types || []).forEach(function (t) {
     var st = (t.type === '弱转强');
+    var on = (t.type === cur);
     var o = t.o || {}, cc = t.c || {};
-    h += '<div class="mw-row' + (st ? ' ah-up' : '') + '">'
-       + '<span class="ah-c' + (st ? ' ah-star' : '') + '" style="' + W.t + '">' + _mwEsc(t.type) + '</span>'
+    h += '<div class="mw-row ah-trow' + (st ? ' ah-up' : '') + (on ? ' ah-cur' : '') + '"'
+       + ' data-t="' + _mwEsc(t.type) + '" title="看「' + _mwEsc(t.type) + '」的逐笔">'
+       + '<span class="ah-c' + (st ? ' ah-star' : '') + '" style="' + W.t + '">'
+       + aucHisTypeHtml(t.type) + '</span>'
        + '<span class="ah-r" style="width:' + W.n + ';color:var(--tx0)">' + t.n + '</span>'
        + '<span class="ah-r" style="width:' + W.a + ';color:' + _mwClr(o.avg) + '">' + aucHisPct(o.avg) + '</span>'
        + '<span class="ah-r" style="width:' + W.w + ';color:' + aucHisWc(o.win) + '">' + aucHisW(o.win) + '</span>'
@@ -10490,66 +10565,81 @@ function aucHisPaint(d){
      + '<span class="ah-r" style="width:' + W.a + ';color:' + _mwClr(tc.avg) + '">' + aucHisPct(tc.avg) + '</span>'
      + '<span class="ah-r" style="width:' + W.w + ';color:' + aucHisWc(tc.win) + '">' + aucHisW(tc.win) + '</span>'
      + '</div>';
+  h += '</div>';   // .ah-fix
 
-  // ══ 二、弱转强逐笔（用户 m31696 唯一要求「最突出」的那一类，给到笔级） ══
+  // ══ 滚动区：所选类型的逐笔（近→远，最多 100 笔，点了右边 K 线跟着换） ══
   var rows = d.rows || [];
-  h += '<div class="ah-sec">弱转强 · 逐笔 ' + rows.length + ' 笔</div>';
+  var rt = d.rows_typ || cur;
+  var tot = (d.rows_total == null ? rows.length : d.rows_total);
+  h += '<div class="ah-scroll" id="auc-his-scroll">';
+  h += '<div class="ah-sec">' + aucHisTypeHtml(rt) + ' · 逐笔 ' + rows.length + ' 笔'
+     + (tot > rows.length ? ('（共 ' + tot + ' 笔，只列最近 ' + rows.length + '）') : '')
+     + ' · 点行看 K 线</div>';
   if (!rows.length) {
-    h += '<div class="mw-note">当前档位下没有弱转强票</div>';
+    h += '<div class="mw-note">当前档位下没有 ' + _mwEsc(rt) + ' 票</div>';
   } else {
     // v2.462: 日期列 5.6em 实测装不下 10 个字符（需要 5.94em，会出省略号）⇒ 7.2em 留余量；
     //   名称列 flex 伸缩，其余按最长内容取定宽。
-    var W2 = { d: '7.2em', c: '4.2em', p: '4.6em', v: '5.8em' };
-    h += '<div class="mw-row ah-head">'
+    // v2.463: 新增「昨VR5」列（用户 m32896）
+    // v2.463: 按实测字宽收紧 —— 日期 10 字符 5.86em / 代码 3.52em / 「昨VR5」表头 2.76em
+    //   / 「+11.16%」4.10em。原来 7.2+4.2+4.8+6=22.2em 加名称列 min 4em 就超过 733px 的可用宽度，
+    //   字号一过 19px 就整行溢出（表头「次收%」被裁掉）。
+    //   现在 6.0+3.6+2.9+2.9+4.3+4.3=24.0em + 名称 min 4em = 28em ⇒ 733px 刚好撑到 25px，
+    //   4 字简称不省略号（再大就只能截名字了，用户要的是能看清名字）。
+    var W2 = { d: '6.0em', c: '3.6em', p: '2.9em', v: '4.3em' };
+    h += '<div class="mw-row ah-head ah-sbh">'
        + '<span class="ah-c" style="width:' + W2.d + '">日期</span>'
        + '<span class="ah-c" style="width:' + W2.c + '">代码</span>'
        + '<span class="ah-c ah-nm">简称</span>'
        + '<span class="ah-r" style="width:' + W2.p + '">竞价%</span>'
+       + '<span class="ah-r" style="width:' + W2.p + '">昨VR5</span>'
        + '<span class="ah-r" style="width:' + W2.v + '">次开%</span>'
        + '<span class="ah-r" style="width:' + W2.v + '">次收%</span></div>';
     rows.forEach(function (r) {
-      h += '<div class="mw-row" style="cursor:default">'
+      // 简称按「次开」盈亏染色：赚红 / 亏绿 / 平盘原色（用户 m32896）
+      var nc = (r.r1o == null || isNaN(r.r1o)) ? 'var(--tx2)'
+             : (Number(r.r1o) > 0 ? 'var(--up)' : (Number(r.r1o) < 0 ? 'var(--dn)' : 'var(--tx1)'));
+      // 昨VR5 分档上色：>=1.5 彩虹档(金) / 1.2~1.5 常规亮 / <1.2 压暗
+      var v5 = (r.vr5 == null || r.vr5 === '' ? null : Number(r.vr5));
+      var vc = (v5 == null) ? 'var(--tx3)'
+             : (v5 >= 1.5 ? 'var(--gold)' : (v5 >= 1.2 ? 'var(--tx0)' : 'var(--tx3)'));
+      h += '<div class="mw-row ah-roww" data-code="' + _mwEsc(r.code) + '"'
+         + ' title="点一下 → 右侧 K 线切到 ' + _mwEsc(r.name) + ' ' + _mwEsc(r.code) + '">'
          + '<span class="ah-c" style="width:' + W2.d + ';color:var(--tx3)">' + _mwEsc(r.date) + '</span>'
          + '<span class="ah-c" style="width:' + W2.c + ';color:var(--tx2)">' + _mwEsc(r.code) + '</span>'
-         + '<span class="ah-c ah-nm" style="color:var(--tx1)">' + _mwEsc(r.name) + '</span>'
+         + '<span class="ah-c ah-nm" style="color:' + nc + '">' + _mwEsc(r.name) + '</span>'
          + '<span class="ah-r" style="width:' + W2.p + ';color:var(--tx0)">' + Number(r.apct).toFixed(2) + '</span>'
+         + '<span class="ah-r" style="width:' + W2.p + ';color:' + vc + '">'
+         + (v5 == null ? '--' : v5.toFixed(2)) + '</span>'
          + '<span class="ah-r" style="width:' + W2.v + ';color:' + _mwClr(r.r1o) + '">' + aucHisPct(r.r1o) + '</span>'
          + '<span class="ah-r" style="width:' + W2.v + ';color:' + _mwClr(r.r1c) + '">' + aucHisPct(r.r1c) + '</span>'
          + '</div>';
     });
   }
-
-  // ══ 三、口径说明（写在窗口里，别只写代码注释 —— 过两个月自己也会忘） ══
-  var dr = m.drop || {};
-  var dropped = [];
-  ['无K线', 'K线无决策日', '历史不足21根', '昨收不符'].forEach(function (k) {
-    if (dr[k]) dropped.push(k + ' ' + dr[k] + ' 笔');
-  });
-  var chk = d.chk || {};
-  h += '<div class="ah-note">'
-     + '口径：当日<b>开盘价买入</b> → 次日开盘 / 次日收盘卖出（单笔等权、不复利）。<br>'
-     + '已剔除开盘即涨停（<b>一字板</b>）' + (dr['一字板(买不进)'] || 0) + ' 笔 —— 买不进，不进统计。'
-     + (dropped.length ? ('另剔除 ' + dropped.join('、') + '。') : '') + '<br>'
-     + '类型按存档逐笔<b>重新追判</b>（11 月存档没有类型字段）；与存档自带类型一致 '
-     + (chk.agree || 0) + '/' + (chk.compared || 0) + (chk.pct != null ? ('（' + chk.pct + '%）') : '')
-     + ((chk.compared && chk.agree !== chk.compared)
-        ? ('。差 ' + (chk.compared - chk.agree) + ' 笔全是<b>规则版本差</b>，不是算错：'
-           + '反包 12-09 才有；弱转强 12-01 才加「5日内有涨停」和 1.2~1.5 段。')
-        : '。')
-     + '<br>'
-     + (d.pending ? ('最近 ' + d.pending + ' 笔缺次日行情（最后一个交易日），未计入笔数。<br>') : '')
-     + '<span class="ah-warn">⚠ 「主推 / 备选」这套打分对「次日开盘卖」几乎无效：全部档位下主推 15 笔平均 -0.88%、胜率 33%。'
-     + '所以本窗只按类型统计，不按标签统计。</span>'
-     + '</div>';
+  h += '</div>';   // .ah-scroll
 
   bd.innerHTML = h;
+  // 委托点击（只绑一次）：类型行 → 切逐笔；逐笔行 → 右侧 K 线换股
+  bd.onclick = function (ev) {
+    var tel = ev.target;
+    while (tel && tel !== bd) {
+      if (tel.getAttribute && tel.getAttribute('data-t')) { aucHisPick(tel.getAttribute('data-t')); return; }
+      if (tel.getAttribute && tel.getAttribute('data-code')) { aucHisJump(tel.getAttribute('data-code')); return; }
+      tel = tel.parentNode;
+    }
+  };
   AUC_HIS.nrows = 3 + (d.types || []).length + rows.length;
   aucHisFit(bd);
 }
 
-// 一屏铺满 (v2.462 重写)：不再按行数估字号（估出来只有 17px，右侧还空一大片），
+// 一屏铺满 (v2.462 重写 / v2.463 改判据)：不再按行数估字号（估出来只有 17px，右侧还空一大片），
 //   改成**二分实测**：在 9~34px 里找「纵向不溢出 且 定宽列不被省略号截断」的最大字号。
 //   列宽全是 em ⇒ 字号一变整体等比放大，所以只需要判两个条件。
+//
+//   v2.463 (用户 m32896) 关键变化：正文拆成「固定区(.ah-fix) + 滚动区(.ah-scroll)」之后，
+//   纵向判据只量**固定区**（类型表 6 行，各档位一样多），再给滚动区留 5em 下限。
+//   ⇒ 四个档位算出来的字号完全一样（原来逐笔行数一变字号就跳，用户截图里三个档位字大小不一），
+//     而且逐笔再多也只是滚动，不会把整页字号压到 9px。
 function _ahTooWide(bd){
   var sp = bd.querySelectorAll('.ah-c,.ah-r');
   for (var i = 0; i < sp.length; i++) {
@@ -10557,18 +10647,35 @@ function _ahTooWide(bd){
     if (sp[i].classList.contains('ah-nm')) continue;
     if (sp[i].scrollWidth > sp[i].clientWidth + 1) return true;
   }
+  // v2.463 (2026-12-11): 上面只查「单元格内的字被截断」，查不出「整行比窗口宽」——
+  //   6 列定宽 + 名称列 min-width 之和一旦超过可用宽度，行会横向溢出（实测 33px 时 867 > 743，
+  //   表头右侧的「胜率」整列被裁到看不见，而每个单元格自身并没有截断，判据一路放行）。
+  //   ⇒ 补一条：任何一行(含表头)横向溢出就判太宽。
+  var rw = bd.querySelectorAll('.mw-row');
+  for (var j = 0; j < rw.length; j++) {
+    // 逐笔区是独立滚动容器，它的宽度再由 .ah-scroll 自己算，这里一并在下面判
+    if (rw[j].scrollWidth > rw[j].clientWidth + 1) return true;
+  }
+  var sc = bd.querySelector('.ah-scroll');
+  if (sc && sc.scrollWidth > sc.clientWidth + 1) return true;
   return false;
 }
 function aucHisFit(bd){
   if (!bd || !bd.children.length) return;
   if (bd.clientHeight < 150) return;   // 窗口还没摆好(隐藏/零高)就不动
+  var fix = bd.querySelector('.ah-fix');
+  var avail = bd.clientHeight - 14;    // 上下 padding 各 7px
   var lo = 9, hi = 34, best = 9, i, mid, ok;
   bd.style.fontSize = lo + 'px';
   for (i = 0; i < 9; i++) {            // 9 次二分足以收敛到 1px
     mid = Math.floor((lo + hi) / 2);
     if (mid <= lo) break;
     bd.style.fontSize = mid + 'px';
-    ok = (bd.scrollHeight <= bd.clientHeight + 1) && !_ahTooWide(bd);
+    ok = !_ahTooWide(bd);
+    if (ok && fix) {
+      // 固定区放得下 + 滚动区至少还有 5em（与 .ah-scroll 的 min-height 对齐）
+      ok = (fix.offsetHeight + 5 * mid) <= avail;
+    }
     if (ok) { best = mid; lo = mid; } else { hi = mid; }
     if (hi - lo <= 1) break;
   }

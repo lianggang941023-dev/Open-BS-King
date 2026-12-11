@@ -7667,7 +7667,9 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
 
                 参数:
                   cap   档位上限 —— a3=≤3% / a5=≤5% / a7=≤7% / zt=<涨停价(全部)，默认 zt
-                  rows  1=带「弱转强」逐笔明细（默认 1），0=只给聚合表
+                  typ   逐笔要哪一类（弱转强/反包/首板/一进二…），默认弱转强
+                        v2.463 用户 m32896：「点击反包、首板这些行，也要能切换逐笔」
+                  rows  1=带逐笔明细（默认 1），0=只给聚合表
 
                 ⚠️ 纯离线：只读 data_archive/scan/ 与本地 K 线，不联网、不占竞价扫描的状态。
                    首次调用约 0.4 秒（读 583 只票的 CSV 尾部 90 行），之后 180 秒内走内存缓存。
@@ -7677,9 +7679,10 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 except Exception:
                     import auction_hist as _AH
                 _cap = (qs.get('cap', 'zt') or 'zt').strip()
+                _typ = (qs.get('typ', '') or '').strip()
                 _rows = (qs.get('rows', '1') or '1').strip() != '0'
                 try:
-                    self._json(_AH.stats(cap=_cap, want_rows=_rows))
+                    self._json(_AH.stats(cap=_cap, want_rows=_rows, typ=_typ))
                 except Exception as _e:
                     import traceback
                     traceback.print_exc()
