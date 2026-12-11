@@ -2372,7 +2372,7 @@ th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offse
         <!-- ⚠️ 只做按钮占位, **模式代码一行未写** —— 后端 /api/scan/start 不认这个 mode,
              真开放前必须先在 auction_scan 里加一套独立参数 + server.py 加独立分支,
              且绝不能复用 auction 的 SCAN_STATE / save_scan(归档一天只留一份, 会覆盖打板数据)。 -->
-        <button class="btn go dim" id="btn-scan-auction2" onclick="viewCached('auction2')" ondblclick="startScan('auction2')" oncontextmenu="return auc2HisCtx(event)" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--gold);color:var(--gold)" title="竞价转强 (v2.464) · 只收「弱转强」一档, 不区分类型 · 流通市值 0~500 亿(不设下限) · 昨成交额 &gt;=5000 万 · 现价 &lt;=100 元 · 保留 20 日涨停 · 剔除一字板 · 其余条件同「竞价打板」(昨阳线已于 v2.456 与打板同步废止) · 昨VR5 分三档染色: &gt;1.5 彩虹 / 1.3~1.5 金色 / 1.2~1.3 淡黄 · 单击=看上次结果 / **双击=现在开始选股**(须在 09:25~09:29 之间跑) · 右键=打开本模式战绩统计 · 存档在 data_archive/scan_auction2/(与打板 scan/ 同级, 互不覆盖)">竞价转强</button>
+        <button class="btn go dim" id="btn-scan-auction2" onclick="viewCached('auction2')" ondblclick="startScan('auction2')" oncontextmenu="return auc2HisCtx(event)" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--gold);color:var(--gold)" title="竞价转强 (v2.465) · 只收「弱转强」一档, 不区分类型 · 流通市值 0~500 亿(不设下限) · 昨成交额 &gt;=5000 万 · 现价 &lt;=100 元 · 保留 20 日涨停 · 剔除一字板 · 其余条件同「竞价打板」(昨阳线已于 v2.456 与打板同步废止) · 昨VR5 分三档染色: &gt;1.5 彩虹 / 1.3~1.5 金色 / 1.2~1.3 淡黄 · 单击=看上次结果 / **双击=现在开始选股**(须在 09:25~09:29 之间跑) · 右键=打开本模式战绩统计(v2.465 起会**自动并进打板存档里符合转强条件的弱转强**, 补样本量) · 存档在 data_archive/scan_auction2/(与打板 scan/ 同级, 互不覆盖)">竞价转强</button>
         <!-- <<< AUC2 END -->
         <!-- v2.448 (2026-12-05 用户 m22333): 「概念突破」按钮已合并进这一颗 —— 窗口内点「行业 / 概念」切换 -->
         <button class="btn go dim" onclick="bkOpenWin('industry')" ondblclick="bkOpenWin('industry',true)" id="btn-bk-ind" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--up);color:var(--up)" title="板块突破 · 行业板块与概念板块的左峰突破判定, 等权合成指数 · 单击=开窗读上次落盘(秒回) / 再次单击=关闭 / 双击=启动刷新重扫 · **窗口内点「行业 / 概念」切换**">板块突破</button>
@@ -10742,6 +10742,9 @@ function aucHisRefit(){
 // ═══════════════════════════════════════════════════════════════════════════
 // v2.464 (2026-12-12 用户 m33714): 竞价转强 · 历史战绩窗
 //   入口：右键「竞价转强」按钮（toggle，与打板那颗同一手感）；ESC 也收。
+// v2.465 (2026-12-12 用户 m35057): 数据源加一路 —— 「竞价打板」存档里符合转强条件的
+//   弱转强会被后端按同一套规则重判后并进来（补样本量，本模式自己只有 1 笔）；
+//   窗口顶部与固定区各标一句「含打板补录 N 笔」，不藏着。
 //   数据：/api/auction2/history?cap=xx  ← 后端 quant_terminal/auction_hist2.py
 //
 //   与打板那颗（#auc-his-win）**同构但不同表**：
@@ -10830,22 +10833,28 @@ function auc2HisPaint(d){
   var bd = mwBody('auc2-his-win'); if (!bd) return;
   bd.innerHTML = '';
   var m = d.meta || {};
-  // 开源版首装时 data_archive/scan_auction2 是空的（在 .gitignore 里）⇒ 给出怎么让它有数据
-  if (!(m.days || 0) || !(m.n_used || 0)) {
+  var nAll = (m.n_all == null ? (m.n_used || 0) : m.n_all);
+  // 两个来源（本模式 scan_auction2/ + 打板补录 scan/）都没有可用票 ⇒ 才报空
+  if (!nAll) {
     mwMet('auc2-his-win', '暂无存档');
     bd.innerHTML = '<div class="ah-sec">竞价转强 · 历史战绩</div>'
-      + '<div class="ah-note">本机还没有「竞价转强」存档，所以统计不出东西。<br>'
-      + '数据来源是每天 <b>9:25 集合竞价定格后</b>双击「竞价转强」按钮落盘的那份归档，'
-      + '存在 <b>data_archive/scan_auction2/auction2_*.json</b>'
-      + '（与打板的 <b>scan/</b> 是两个独立目录，互不覆盖）。<br>'
-      + '这个目录在开源版的 <b>.gitignore</b> 里（属于本机运行数据，不随代码分发），'
+      + '<div class="ah-note">本机还没有可统计的票，所以统计不出东西。<br>'
+      + '数据有两个来源：<br>'
+      + '① <b>data_archive/scan_auction2/auction2_*.json</b> —— 每天 <b>9:25 集合竞价定格后</b>'
+      + '双击「竞价转强」按钮落盘（与打板的 <b>scan/</b> 是两个独立目录，互不覆盖）；<br>'
+      + '② <b>data_archive/scan/auction_*.json</b> —— 「竞价打板」的历史存档，'
+      + '这里会把其中<b>符合转强条件</b>的弱转强票按同一套规则重判后并进来（补样本量，见窗口顶部）。<br>'
+      + '这两个目录都在开源版的 <b>.gitignore</b> 里（本机运行数据，不随代码分发），'
       + '所以要等你自己跑过几个交易日、攒下几份归档之后，这里才会有数字。<br>'
       + '另外它只统计「跑过的那些天」：某天没开机 / 没扫描，那天就不在样本里。'
       + '</div>';
     return;
   }
-  mwMet('auc2-his-win', (m.days || 0) + ' 天 · ' + (m.n_used || 0) + ' 笔 · '
-        + (m.from || '') + ' ~ ' + (m.to || ''));
+  // meta 行：本模式笔数 +（有补录时）补录笔数
+  var metTxt = (m.days || 0) + ' 天 · ' + nAll + ' 笔';
+  if (m.pad_on && m.pad_used) metTxt += '（本模式 ' + (m.n_used || 0) + ' + 打板补录 ' + m.pad_used + '）';
+  metTxt += ' · ' + (m.from || '') + ' ~ ' + (m.to || '');
+  mwMet('auc2-his-win', metTxt);
 
   // ── 档位按钮（笔数直接写在标签上） ──
   var tabs = [];
@@ -10861,7 +10870,12 @@ function auc2HisPaint(d){
   // ══ 固定区：按昨VR5 三档分组（不随逐笔滚动） ══
   h += '<div class="ah-fix">';
   h += '<div class="ah-sec">按昨VR5 分组 · 竞价涨幅 ' + _mwEsc(AUC2_HIS_LBL[d.cap] || d.cap)
-     + ' · 点档位看逐笔 · 仓位按昨VR5 配</div>';
+     + ' · 点档位看逐笔</div>';
+  // v2.465 (用户 m35057): 有补录时在固定区挑明一句 —— 免得看着「笔数变多」不知道从哪来的
+  if (m.pad_on && m.pad_used) {
+    h += '<div class="mw-note" style="color:var(--gold)">含「竞价打板」补录 '
+       + m.pad_used + ' 笔（按转强规则重判后的弱转强，口径完全一致）</div>';
+  }
   h += '<div class="mw-row ah-head">'
      + '<span class="ah-c" style="' + W.t + '">昨VR5</span>'
      + '<span class="ah-r" style="width:' + W.n + '">笔数</span>'

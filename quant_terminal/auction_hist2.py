@@ -80,6 +80,18 @@ VR_HI = 1.5
 # 逐笔最多给多少笔（与打板那颗一致：用户 m32896「逐笔历史至多只展示最近 100 笔」）
 ROWS_MAX = 100
 
+# ── 打板存档补录（v2.465 2026-12-12 用户 m35057） ────────────────────────
+# 用户原话：「能不能把『竞价打板』里的弱转强的数据拷过来…这边的条件起码是完全包含
+# 『竞价打板』那边的弱转强的…但不希望这边的记录太少，当前只有一条东华软件。」
+#
+# 为什么要补：scan_auction2/ 是 v2.450 才建的独立目录，只有 12-04 之后的数据，
+# 而打板 scan/ 从 11-13 就在跑 ⇒ 转强这边几乎白纸一张。
+# 怎么补：**不是**直接照抄打板的 type_tx（那是打板旧规则判的），而是把打板存档里的
+# **每一行**（724 行）都拿 v2.464 的转强规则重判一遍 —— 弱转强 + 一字板剔除 +
+# 昨VR5 ≥1.2 + 追判一致 才算数。这样两边口径永远一致，将来规则再改也自动跟。
+# 两边同一天同一只票都有时**以 scan_auction2 为准**（它才是本模式真出的票）。
+PAD_SUPPLEMENT = True
+
 # 缓存：档位切换、反复开关窗口都命中它。TTL 是为了「第二天早上 K 线补录后自动失效」
 #   —— 存档指纹只能发现新存档，发现不了"旧存档的次日 K 线刚到手"。
 _TTL = 180.0
@@ -151,6 +163,42 @@ def _load_archives(paths):
 
 
 # ============================================================
+# 打板存档（补录用）—— 与 scan_dir() 并列的第二来源
+# ============================================================
+def pad_dir():
+    """『竞价打板』的存档目录 data_archive/scan/（只读，绝不写）"""
+    if _arc is not None:
+        try:
+            return _arc.SCAN_DIR
+        except Exception:
+            pass
+    base = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(os.path.dirname(base), 'data_archive', 'scan')
+
+
+def _pad_files():
+    """打板目录下全部 `auction_<日期>_...json`（排除 auction_latest.json）"""
+    if not PAD_SUPPLEMENT:
+        return []
+    d = pad_dir()
+    if not os.path.isdir(d):
+        return []
+    out = []
+    try:
+        for nm in os.listdir(d):
+            if not nm.startswith('auction_'):
+                continue
+            if nm == 'auction_latest.json':
+                continue
+            if not nm.endswith('.json'):
+                continue
+            out.append(os.path.join(d, nm))
+    except Exception:
+        return []
+    return sorted(out)
+
+
+# ============================================================
 # 单笔：从 K 线追判类型 + 算收益
 # ============================================================
 def _kl(code):
@@ -207,18 +255,89 @@ def vr_tier(v):
     return None
 
 
+def _judge_one(code, td, r):
+    """单笔 → 记录 dict；被剔除时返回 (None, drop_key)
+
+    ★ 这是 build_records 的**唯一**逐笔逻辑 —— 转强存档与打板补录都走它，
+      保证两个来源口径完全一致（用户 m35057 的核心诉求：宁可多几只也要同口径）。
+    """
+    kp = _kl(code)
+    if not kp:
+        return None, '无K线'
+    dates = [x['date'] for x in kp]
+    if td not in dates:
+        return None, 'K线无决策日'
+    i = dates.index(td)
+    if i < 21:                       # 与 evaluate_one 同门槛（要 21 根历史才判）
+        return None, '历史不足21根'
+    hist = kp[:i]                    # 决策日之前 —— 严格不含当日，无未来函数
+    bar = kp[i]
+    yday = hist[-1]
+    prev = yday['close']
+    if prev <= 0 or bar['open'] <= 0:
+        return None, '昨收不符'
+    # 交叉校验：本地昨收 必须 ≈ 存档快照里的昨收（防除权/数据不同步）
+    qprev = r.get('prev')
+    try:
+        qprev = float(qprev) if qprev else 0.0
+    except Exception:
+        qprev = 0.0
+    if qprev > 0 and abs(prev - qprev) / qprev > 0.02:
+        return None, '昨收不符'
+    op = bar['open']
+    # 一字板（开盘即涨停）⇒ 买不进，不进统计。涨停价用生产的 zt_price()
+    zt = _A.zt_price(code, prev)
+    if zt and abs(op - zt) < 0.005:
+        return None, '一字板(买不进)'
+    typ, fake, vr5 = _judge(code, hist)
+    if typ != '弱转强':
+        # 旧存档里混进来的「一进二 / 反包 / 首板」—— v2.464 起本模式不收，直接跳过
+        return None, '非弱转强(旧存档残留)'
+    tier = vr_tier(vr5)
+    if tier is None:
+        return None, '昨VR5 未达 1.2'
+    apct = (op - prev) / prev * 100.0
+    # 收益：当日开盘买 → 次日开盘 / 次日收盘
+    r1o = r1c = None
+    if i + 1 < len(kp):
+        nb = kp[i + 1]
+        if nb['open'] > 0:
+            r1o = (nb['open'] - op) / op * 100.0
+        if nb['close'] > 0:
+            r1c = (nb['close'] - op) / op * 100.0
+    rec = {
+        'date': td, 'code': code, 'name': r.get('name') or '',
+        'apct': round(apct, 2),
+        'vr': r.get('vol_ratio'), 'ar': r.get('auct_ratio'),
+        'vr5': (round(vr5, 2) if vr5 is not None else None),
+        'tier': tier,
+        'verdict': r.get('verdict_tx') or '',
+        'r1o': (round(r1o, 2) if r1o is not None else None),
+        'r1c': (round(r1c, 2) if r1c is not None else None),
+    }
+    # 存档里的竞价涨幅（只用于交叉校验，不参与统计）
+    try:
+        _as = float(r.get('auct_pct')) if r.get('auct_pct') is not None else None
+    except Exception:
+        _as = None
+    diff = (abs(round(apct, 2) - _as) if _as is not None else None)
+    return rec, diff
+
+
 def build_records(force=False):
     """全部历史逐笔记录（缓存 180 秒 / 存档变动即失效）
 
-    每条: {date, code, name, apct, vr, ar, vr5, tier, verdict, r1o, r1c}
+    每条: {date, code, name, apct, vr, ar, vr5, tier, verdict, r1o, r1c, src}
       apct  竞价涨幅（用 K 线真实开盘价重算，存档那份做交叉校验用）
       vr5   昨VR5（**显示用**四舍五入 2 位）
       tier  'h15'/'m13'/'l12' —— 用未四舍五入的原始值判档
       r1o/r1c 两种卖法的收益(%)；None = 缺次日行情
+      src   'w2s' = 竞价转强自己出的票 / 'pad' = 从打板存档补录的
     返回 (recs, meta)
     """
     paths = _files()
-    key = _fingerprint(paths)
+    ppaths = _pad_files()
+    key = _fingerprint(paths) + ' || ' + _fingerprint(ppaths) + ' || ' + ('1' if PAD_SUPPLEMENT else '0')
     now = datetime.datetime.now().timestamp()
     if (not force) and _CACHE['key'] == key and _CACHE['recs'] \
             and (now - _CACHE['at']) < _TTL:
@@ -231,90 +350,70 @@ def build_records(force=False):
     n_raw = 0
     apct_diff = []
 
+    # ① 本模式自己出的票（scan_auction2/）
     for td, rows in days:
         for r in rows:
             n_raw += 1
-            code = str(r.get('code') or '')
-            kp = _kl(code)
-            if not kp:
-                drop['无K线'] += 1
+            rec, dd = _judge_one(str(r.get('code') or ''), td, r)
+            if rec is None:
+                drop[dd] = drop.get(dd, 0) + 1
                 continue
-            dates = [x['date'] for x in kp]
-            if td not in dates:
-                drop['K线无决策日'] += 1
-                continue
-            i = dates.index(td)
-            if i < 21:                       # 与 evaluate_one 同门槛（要 21 根历史才判）
-                drop['历史不足21根'] += 1
-                continue
-            hist = kp[:i]                    # 决策日之前 —— 严格不含当日，无未来函数
-            bar = kp[i]
-            yday = hist[-1]
-            prev = yday['close']
-            if prev <= 0 or bar['open'] <= 0:
-                drop['昨收不符'] += 1
-                continue
-            # 交叉校验：本地昨收 必须 ≈ 存档快照里的昨收（防除权/数据不同步）
-            qprev = r.get('prev')
-            try:
-                qprev = float(qprev) if qprev else 0.0
-            except Exception:
-                qprev = 0.0
-            if qprev > 0 and abs(prev - qprev) / qprev > 0.02:
-                drop['昨收不符'] += 1
-                continue
-            op = bar['open']
-            # 一字板（开盘即涨停）⇒ 买不进，不进统计。涨停价用生产的 zt_price()
-            zt = _A.zt_price(code, prev)
-            if zt and abs(op - zt) < 0.005:
-                drop['一字板(买不进)'] += 1
-                continue
-            typ, fake, vr5 = _judge(code, hist)
-            if typ != '弱转强':
-                # 旧存档里混进来的「一进二 / 反包 / 首板」—— v2.464 起本模式不收，直接跳过
-                drop['非弱转强(旧存档残留)'] += 1
-                continue
-            tier = vr_tier(vr5)
-            if tier is None:
-                drop['昨VR5 未达 1.2'] += 1
-                continue
-            apct = (op - prev) / prev * 100.0
-            # 存档里的竞价涨幅（只用于交叉校验，不参与统计）
-            try:
-                _as = float(r.get('auct_pct')) if r.get('auct_pct') is not None else None
-            except Exception:
-                _as = None
-            if _as is not None:
-                apct_diff.append(abs(round(apct, 2) - _as))
-            # 收益：当日开盘买 → 次日开盘 / 次日收盘
-            r1o = r1c = None
-            if i + 1 < len(kp):
-                nb = kp[i + 1]
-                if nb['open'] > 0:
-                    r1o = (nb['open'] - op) / op * 100.0
-                if nb['close'] > 0:
-                    r1c = (nb['close'] - op) / op * 100.0
-            recs.append({
-                'date': td, 'code': code, 'name': r.get('name') or '',
-                'apct': round(apct, 2),
-                'vr': r.get('vol_ratio'), 'ar': r.get('auct_ratio'),
-                'vr5': (round(vr5, 2) if vr5 is not None else None),
-                'tier': tier,
-                'verdict': r.get('verdict_tx') or '',
-                'r1o': (round(r1o, 2) if r1o is not None else None),
-                'r1c': (round(r1c, 2) if r1c is not None else None),
-            })
+            if dd is not None:
+                apct_diff.append(dd)
+            rec['src'] = 'w2s'
+            recs.append(rec)
+
+    # ② 打板存档补录（scan/，只读）—— 同一 (日期,代码) 以 ① 为准
+    seen = set((r['date'], r['code']) for r in recs)
+    n_pad_raw = 0
+    n_pad_used = 0
+    pad_drop = {'无K线': 0, 'K线无决策日': 0, '历史不足21根': 0, '昨收不符': 0,
+                '一字板(买不进)': 0, '非弱转强(旧存档残留)': 0, '昨VR5 未达 1.2': 0}
+    if ppaths:
+        pdays = _load_archives(ppaths)
+        for td, rows in pdays:
+            for r in rows:
+                n_pad_raw += 1
+                code = str(r.get('code') or '')
+                if (td, code) in seen:
+                    continue          # 本模式自己出过，不重复计
+                rec, dd = _judge_one(code, td, r)
+                if rec is None:
+                    pad_drop[dd] = pad_drop.get(dd, 0) + 1
+                    continue
+                rec['src'] = 'pad'
+                seen.add((td, code))
+                recs.append(rec)
+                n_pad_used += 1
+
+    # 日期范围按**全部记录**算（含补录），否则窗口头会写成 12-04~12-11 却显示 16 笔
+    all_dates = sorted(set(r['date'] for r in recs))
+    if all_dates:
+        d_from, d_to = all_dates[0], all_dates[-1]
+        n_days = len(all_dates)
+    else:
+        d_from = d_to = ''
+        n_days = 0
 
     meta = {
-        'days': len(days),
-        'from': days[0][0] if days else '',
-        'to': days[-1][0] if days else '',
+        'days': len(days),                # 本模式自己的存档天数（保留原义）
+        'days_all': n_days,               # 含补录后的总交易日数
+        'from': d_from,
+        'to': d_to,
         'n_raw': n_raw,
-        'n_used': len(recs),
+        'n_used': len([r for r in recs if r.get('src') == 'w2s']),
         'drop': drop,
         'apct_max_diff': (round(max(apct_diff), 3) if apct_diff else None),
         'built_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
         'scan_dir': scan_dir(),
+        # ── 补录相关（用户 m35057：把打板那边的弱转强拷过来）──
+        'pad_on': bool(PAD_SUPPLEMENT),
+        'pad_dir': pad_dir(),
+        'pad_days': (len(pdays) if ppaths else 0),
+        'pad_raw': n_pad_raw,
+        'pad_used': n_pad_used,
+        'pad_drop': pad_drop,
+        'n_all': len(recs),
     }
     _CACHE.update({'key': key, 'at': now, 'recs': recs, 'meta': meta})
     return recs, meta
@@ -423,10 +522,18 @@ def selftest():
     recs, meta = build_records(force=True)
     st = stats('zt')
     out = []
-    out.append('存档 %d 份 / %d 个交易日 %s ~ %s'
-               % (len(_files()), meta['days'], meta['from'], meta['to']))
-    out.append('原始 %d 笔 → 可统计 %d 笔；剔除 %s'
+    out.append('【本模式存档】%d 份 / %d 个交易日'
+               % (len(_files()), meta['days']))
+    out.append('  原始 %d 笔 → 可统计 %d 笔；剔除 %s'
                % (meta['n_raw'], meta['n_used'], meta['drop']))
+    if meta.get('pad_on'):
+        out.append('【打板补录】%d 份 / %d 个交易日（%s）'
+                   % (len(_pad_files()), meta.get('pad_days', 0), meta.get('pad_dir', '')))
+        out.append('  原始 %d 笔 → 补录 %d 笔；剔除 %s'
+                   % (meta.get('pad_raw', 0), meta.get('pad_used', 0), meta.get('pad_drop', {})))
+        out.append('  合计 %d 笔（本模式 %d + 补录 %d）· %s ~ %s'
+                   % (meta.get('n_all', 0), meta['n_used'], meta.get('pad_used', 0),
+                      meta['from'], meta['to']))
     out.append('竞价涨幅 重算 vs 存档 最大差 %s（应 ≤0.01）' % meta['apct_max_diff'])
     out.append('档位笔数 %s' % {c['key']: c['n'] for c in st['cap_list']})
     out.append('缺次日行情 %d 笔（最后一两个交易日，未计入笔数）' % st['pending'])
