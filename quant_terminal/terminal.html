@@ -6173,8 +6173,20 @@ async function simSell(code){
   //   simulator.sell(available=...) 与 /api/sim/sell (不信前端传的股数)。
   var out=(pos.available!==undefined&&pos.available!==null)?pos.available:pos.shares;
   if(out<=0){term('✗ T+1: '+pos.name+' 今日买入的 '+pos.shares+' 股当天不可卖出, 需等下一交易日','err');return}
-  var tail=(out<pos.shares)?('\n持仓 '+pos.shares+' 股, 其中今日买入 '+(pos.shares-out)+' 股不可卖 (T+1)'):'';
-  if(!confirm('模拟卖出 '+pos.name+' '+out+'股@'+fmt(px,2)+'\n⚠ 一笔全清可用部分, 卖完不再持有'+tail+'\n金额≈¥'+fmt(out*px,0)))return;
+  // v2.469 (2026-12-12 用户 m35937): 份数会跟着股数回收, 卖出前把「卖完还剩几份」说清楚,
+  //   免得用户以为卖完之后这只票就锁死在满仓不能再买。剩余股数按 1 份≈总资产5% 估算。
+  var _leftSh=pos.shares-out;
+  var _tail, _leftTxt='';
+  if(_leftSh>0){
+    var _per=(s.nav||0)/SIM_MAX_BUY_TIMES;
+    var _leftBt=Math.max(1,Math.min(SIM_MAX_BUY_TIMES,Math.round(_leftSh*px/Math.max(_per,1e-9))));
+    _tail='\n持仓 '+pos.shares+' 股, 其中今日买入 '+_leftSh+' 股不可卖 (T+1)';
+    _leftTxt='\n卖后仍持 '+_leftSh+' 股 ≈ '+_leftBt+'份 (明天可继续加仓)';
+  }else{
+    _tail='';
+    _leftTxt='\n卖后清仓, 该票份数归零 (再买按第1份起算)';
+  }
+  if(!confirm('模拟卖出 '+pos.name+' '+out+'股@'+fmt(px,2)+'\n⚠ 一笔全清可用部分'+_tail+_leftTxt+'\n金额≈¥'+fmt(out*px,0)))return;
   var r=await post('/api/sim/sell',{code:code,shares:out,reason:'手动清仓'});
   if(r.ok&&typeof snd==='function')snd('sell');   // v2.94: 成交音
   term(r.ok?'✓ '+r.msg:'✗ '+r.msg,r.ok?'ok':'err');

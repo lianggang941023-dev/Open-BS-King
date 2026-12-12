@@ -309,11 +309,27 @@ class SimAccount:
                              'shares': shares, 'fee': round(fee, 2),
                              'pnl': round(pnl, 2), 'reason': reason,
                              'cash_after': round(self.cash, 2)})
+        # v2.469 (2026-12-12 用户 m35937): 卖出时**回收份数** —— 份数必须跟着股数走。
+        #   不加这段会出静默错误: 昨仓 3 份 + 今加 2 份 = 5 份, 卖掉可用(昨仓那 3 份)后手里只剩
+        #   2 份(39800 股), 但 buy_times 仍是 5 ⇒ 明天想再加仓被「已买满 5 份」拦住, 用户明明只
+        #   持 2 份。按「剩余市值 ÷ 每份金额」回算份数, 四舍五入; 只剩一点也至少算 1 份。
+        #   🔴 必须在 self.cash += 之后算 —— 之前算等于把刚卖回的钱排除在总资产外, 份数会虚高。
+        #   ⚠️ 不能用 avg_cost 反推份数 —— 加仓价与首仓价不同, 反推会漂; 只用股数×现价。
+        #   ⚠️ 只在 full_in_out(终端实盘模拟盘) 生效, 回测/历史回放(full_in_out=False)不看这个字段。
         if pos['shares'] <= 0:
             self.positions.remove(pos)
+        elif self.full_in_out:
+            # 总资产用「各持仓 last_price」估值 (卖出价覆盖当前这只), 只传这一只的话
+            # 其他持仓会按 avg_cost 估, 有浮盈时总资产被低估 ⇒ 份数被高估。
+            _px = {p['code']: (price if p is pos else (p.get('last_price') or p['avg_cost']))
+                   for p in self.positions}
+            _nav = self.nav(_px)
+            _per = _nav / float(MAX_BUY_TIMES)           # 1 份 ≈ 总资产/5
+            _left = int(round(pos['shares'] * price / max(_per, 1e-9)))
+            pos['buy_times'] = max(1, min(MAX_BUY_TIMES, _left))
         self.save()
         return {'ok': True, 'msg': f'卖出 {pos["name"]} {shares}股@{price:.2f} 盈亏{pnl:+.0f}',
-                'pnl': round(pnl, 2)}
+                'pnl': round(pnl, 2), 'buy_times': pos.get('buy_times', 0)}
 
     # ---------- 纪律检查 ----------
     def check_discipline(self, pos: Dict, price: float, kline: List[Dict]) -> List[Dict]:
