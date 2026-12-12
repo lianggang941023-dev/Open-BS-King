@@ -10864,18 +10864,17 @@ function auc2HisPaint(d){
   mwTabs('auc2-his-win', tabs, d.cap, function (k) { AUC2_HIS.tier = ''; auc2HisLoad(k); });
 
   // em 宽度：字号一变全部等比放大（同打板那颗）
-  var W = { t: 'flex:1 1 auto;min-width:5em', n: '2.6em', a: '4.6em', w: '3.4em' };
+  // v2.466 (2026-12-12 用户 m35341): 胜率列 3.4em → 3.6em。
+  //   真因：「100.0%」是 6 个字符，实测要 3.60em，3.4em 装不下 ⇒ 单元格被自己的
+  //   scrollWidth 判为「截断」，_ahTooWide 一路返回 true，字号二分只能收敛到 9px
+  //   （截图里比打板窗小一大截就是这个）。打板窗胜率从没到过 100% 才没暴露。
+  var W = { t: 'flex:1 1 auto;min-width:5em', n: '2.6em', a: '4.6em', w: '3.6em' };
   var h = '';
 
   // ══ 固定区：按昨VR5 三档分组（不随逐笔滚动） ══
   h += '<div class="ah-fix">';
   h += '<div class="ah-sec">按昨VR5 分组 · 竞价涨幅 ' + _mwEsc(AUC2_HIS_LBL[d.cap] || d.cap)
      + ' · 点档位看逐笔</div>';
-  // v2.465 (用户 m35057): 有补录时在固定区挑明一句 —— 免得看着「笔数变多」不知道从哪来的
-  if (m.pad_on && m.pad_used) {
-    h += '<div class="mw-note" style="color:var(--gold)">含「竞价打板」补录 '
-       + m.pad_used + ' 笔（按转强规则重判后的弱转强，口径完全一致）</div>';
-  }
   h += '<div class="mw-row ah-head">'
      + '<span class="ah-c" style="' + W.t + '">昨VR5</span>'
      + '<span class="ah-r" style="width:' + W.n + '">笔数</span>'
