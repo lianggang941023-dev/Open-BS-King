@@ -41,6 +41,10 @@ STAMP_RATE = 0.0005         # 印花税 卖出万5 (2023.8起减半)
 
 MAX_UNITS = 4               # 海龟: 单股最多4单位
 MAX_POSITIONS = 5           # 铁律: 持股≤5只
+# v2.468 (2026-12-12 用户 m35537): 终端「份」口径 —— 1份 = 总资产20%, 单只最多 5 份 (= 满仓单吊)。
+#   ⚠️ 与上面的 MAX_UNITS(海龟4单位) 是**两套东西**, 只用在 full_in_out(终端实盘模拟盘) 路径;
+#      回测/历史回放 (full_in_out=False) 一律不看 buy_times, 否则会静默改掉历史回测结论。
+MAX_BUY_TIMES = 5           # 终端: 同一只票最多买 5 次 (2只各2份 / 1只满仓5份 都落在规则内)
 
 
 def _now_str() -> str:
@@ -191,18 +195,39 @@ class SimAccount:
             adjusted = True
 
         pos = self._find_pos(code)
+        # v2.468 (2026-12-12 用户 m35537): 终端单只最多买 MAX_BUY_TIMES(5) 次。
+        #   闸放在这里而不是前端 —— 双击连点、并发请求都一样挡住。
+        #   ⚠️ 只在 full_in_out(终端实盘模拟盘) 生效; 回测/历史回放不看这个字段。
+        if pos and self.full_in_out and int(pos.get('buy_times') or 1) >= MAX_BUY_TIMES:
+            return {'ok': False,
+                    'msg': f'{pos["name"]} 已买满 {MAX_BUY_TIMES} 份 (=满仓), 不能再加仓'}
         if pos:
-            # 加仓: 加权平均成本, 单位+1, 止损上移
+            # 加仓: 加权平均成本, 单位+1, 三条纪律线只上移
+            # v2.468 (2026-12-12 用户 m35537): 终端开放「同一只票多次买入加仓」后, 这段路径会被
+            #   **高频**走到 (满仓单吊 = 点 5 次「买」)。原来三个 `if x > 0: pos[x] = x` 是直接覆写,
+            #   在加仓价低于首仓价时会**把止损/吊灯线往下拉** —— 等于越买风险越大, 违反项目铁律
+            #   (:312 起「只上移不下移」)。这里统一改成 max(旧值, 新值)。
+            #   take_profit_at 原来加仓时**完全不动**, 但加仓价高于原止盈位时会变成「刚买完就触发止盈
+            #   全清」, 所以也纳入只上移。四条线语义: 越加仓, 保护越紧、目标越远, 绝不反向。
             old_amt = pos['avg_cost'] * pos['shares']
             new_amt = old_amt + amount + fee
             pos['shares'] += shares
             pos['avg_cost'] = new_amt / pos['shares']
+            # units 只是海龟口径的记录字段, 终端 (full_in_out) 下不参与任何决策, 保持原行为
             pos['units'] = min(MAX_UNITS, pos.get('units', 1) + 1)
-            if stop_loss > 0: pos['stop_loss'] = stop_loss
+            # v2.468 (2026-12-12 用户 m35537): 「份数」—— 终端按份加仓, 单只上限 5 份。
+            #   只记录不改决策, 前端拿它算「还差几份满仓」和「第 N 次买入」文案。
+            pos['buy_times'] = int(pos.get('buy_times') or 1) + 1
+            if stop_loss > 0:
+                pos['stop_loss'] = round(max(pos.get('stop_loss') or 0, stop_loss), 2)
             # 加仓后下一档加仓位 = 本次加仓价 + 步长×N (只上移, 防止同区间连续触发)
             n_val = pos.get('n_atr20', price * 0.03)
-            pos['addon_price'] = round(price + self.addon_step * n_val, 2)
-            if chandelier_stop > 0: pos['chandelier_stop'] = chandelier_stop
+            pos['addon_price'] = round(max(pos.get('addon_price') or 0,
+                                           price + self.addon_step * n_val), 2)
+            if chandelier_stop > 0:
+                pos['chandelier_stop'] = round(max(pos.get('chandelier_stop') or 0, chandelier_stop), 2)
+            if take_profit_at > 0:
+                pos['take_profit_at'] = round(max(pos.get('take_profit_at') or 0, take_profit_at), 2)
             pos['last_price'] = price
             action = '加仓'
         else:
@@ -220,6 +245,7 @@ class SimAccount:
                    # (2026-08-16 修复: 原用_now_str()真实运行日→回放中entry_idx恒-1, 时间止损永不触发; 改用_ts回放日期)
                    'entry_price': round(price, 2), 'entry_date': _ts(self)[:10],
                    'units': 1, 'stop_loss': round(stop_loss, 2),
+                   'buy_times': 1,          # v2.468: 终端「份数」= 1 (首次建仓)
                    'addon_price': round(addon_price, 2),
                    'take_profit_at': round(take_profit_at, 2),
                    'chandelier_stop': round(chandelier_stop, 2),

@@ -5974,7 +5974,13 @@ async function loadSimState(){
     var st='';
     if(px<=p.stop_loss)st='<span class="badge high">止损</span>';
     else if(px>=p.take_profit_at)st='<span class="badge" style="background:var(--green)">止盈</span>';
-    // v2.103: 「加仓」徽章已删 — 终端取消加仓, 不再有加仓触发
+    // v2.468 (2026-12-12 用户 m35537): 份数徽章 —— 加了仓才显示 (1份=20%总资产, 最多5份)。
+    //   金色 = 加过仓的票, 一眼看出「这只是重仓单吊的」; 1份不显示, 免得每行都挂个牌子。
+    var _bt=parseInt(p.buy_times||1,10)||1;
+    if(_bt>1){
+      st+='<span class="badge" title="已买 '+_bt+' 次, 每次 1 份 = 20% 总资产 (满仓=5份)"'
+        +' style="background:rgba(240,192,64,0.16);color:var(--gold)">'+_bt+'份</span>';
+    }
     // v2.458: T+1 可用股数 (服务端权威 /api/sim/state 的 available 字段)
     var avail=(p.available!==undefined&&p.available!==null)?p.available:p.shares;
     var av1=(avail<=0)?'var(--tx3)':pc1;   // 可用 0 → 灰掉, 一眼看出「今天卖不掉」
@@ -6079,8 +6085,11 @@ function simTradable(quiet){
   return ok;
 }
 
-// v2.103 (2026-09-19): 全进全出 — 买 = 一次买满单只上限 (总资产20%), 已持仓不加仓
-//   仓位铁律: 总持仓≤5只, 单只=20%总资产
+// v2.468 (2026-12-12 用户 m35537): 按「份」买 — 1份 = 总资产20%, 单只最多 5 份。
+//   想满仓单吊一只 → 点 5 次「买」;  想两只票各 2/5 → 每只点 2 次。
+//   卖出不变: 仍然「可用部分一笔全清」(simSell), 不做分批卖。
+//   仓位铁律仍在: 总持仓 ≤5 只 (份数由现金和 MAX_BUY_TIMES 兜住)。
+var SIM_MAX_BUY_TIMES=5;   // 与后端 simulator.MAX_BUY_TIMES 对齐
 async function simAdd(code, name){
   if(!simTradable())return;
   var s=await api('/api/sim/state');
@@ -6105,17 +6114,34 @@ async function simAdd(code, name){
       else name=code;
     }
   }
-  // v2.103: 全进全出 — 已持仓不加仓, 要调整先清仓
-  if(pos){term('✗ 已持仓 '+name+', 本模拟盘不加仓 (要调整请先清仓再买)','err');return}
-  if((s.positions||[]).length>=5){term('✗ 持仓已达5只铁律上限','err');return}
-  // 一次买满 = 总资产20%; 再按可用现金兜一道
-  //   (持满4只时现金恰好≈20%, 不兜的话第5只必然超现金 → 被后端静默降档, 确认框股数对不上)
+  // v2.468: 加仓路径 —— 原来是「已持仓不加仓, 要调整先清仓」硬拦, 现在放开到 5 份
+  var done=pos?(parseInt(pos.buy_times||1,10)||1):0;      // 已买次数 (0 = 还没买过)
+  if(pos&&done>=SIM_MAX_BUY_TIMES){
+    term('✗ '+name+' 已买满 '+SIM_MAX_BUY_TIMES+' 份 (=满仓), 不能再加仓','err');return;
+  }
+  // 新开仓才受「≤5只」限制; 加仓不受 (本来就是同一只)
+  if(!pos&&(s.positions||[]).length>=5){term('✗ 持仓已达5只铁律上限','err');return}
+  // 单次买 1 份 = 总资产20%; 再按可用现金兜一道
+  //   (现金不足 20% 时只买得起这些, 不兜的话会被后端静默降档, 确认框股数对不上)
   var budget=Math.min(s.nav*0.20, (s.cash||0)*0.9995);
   var shares=Math.floor(budget/px/100)*100;
-  if(shares<100){term('✗ 单只20%上限内不足一手','err');return}
+  if(shares<100){term('✗ 单份20%上限内不足一手 (可用现金¥'+fmt(s.cash,0)+')','err');return}
   var amt=shares*px, pct=amt/s.nav*100;
-  var msg='模拟买入 '+name+' '+shares+'股@'+fmt(px,2)+'\n金额≈¥'+fmt(amt,0)+' ('+fmt(pct,1)+'%总资产)'
-    +'\n一次买满 (单只=20%总资产), 同时设置止损/止盈/吊灯线';
+  var nth=done+1;                                         // 这一次是第几次买
+  var msg;
+  if(pos){
+    msg='模拟加仓 '+name+' '+shares+'股@'+fmt(px,2)
+      +'\n金额≈¥'+fmt(amt,0)+' ('+fmt(pct,1)+'%总资产) · 第'+nth+'/'+SIM_MAX_BUY_TIMES+'份'
+      +'\n加仓后共 '+nth+' 份 (≈'+fmt(nth*20,0)+'%总资产), 持仓'
+      +(pos.shares+shares)+'股, 成本重算';
+  }else{
+    msg='模拟买入 '+name+' '+shares+'股@'+fmt(px,2)
+      +'\n金额≈¥'+fmt(amt,0)+' ('+fmt(pct,1)+'%总资产) · 第1/'+SIM_MAX_BUY_TIMES+'份'
+      +'\n买 1 份 (单份=20%总资产), 同时设置止损/止盈/吊灯线'
+      +'\n要加仓就再点一次「买」(最多'+SIM_MAX_BUY_TIMES+'次)';
+  }
+  var tail=budget<s.nav*0.20-1?'\n\n⚠ 可用现金不足1份, 已按现金能买的股数下调':'';
+  msg+=tail;
   // v2.300 (2026-11-13 用户 m15464): 9:25~9:30 集合竞价 —— 成交价以后端拿到的**开盘价**为准,
   //   这里显示的 px 是撮合参考价, 可能差一点, 先说清楚免得用户以为算错了。
   if(window._tradingStatus==='AUCTION') msg+='\n\n⚑ 集合竞价阶段: 以 9:25 撮合出的【开盘价】成交, 股数按上面价格估算';
@@ -6126,7 +6152,7 @@ async function simAdd(code, name){
   loadSimState();
 }
 
-// 结果表「买」入口: 统一走 simAdd (一次买满20%)
+// 结果表「买」入口: 统一走 simAdd (每次买 1 份 = 20%总资产, 同一只票可加仓到 5 份)
 async function simBuy(code){
   var name='';
   for(var i=0;i<scanResults.length;i++){if(scanResults[i].code===code){name=scanResults[i].name;break}}
@@ -13053,7 +13079,7 @@ async function klineSimBuy(){
   var c=($('k-code').value||'').trim();
   if(!c){term('请先输入股票代码','err');return}
   var nm=(kd&&kd.name)?kd.name:c;
-  // v2.103 (2026-09-19): 统一走 simAdd — 一次买满20%总资产, 确认框显示股数/金额/占比
+  // v2.468 (2026-12-12 用户 m35537): 统一走 simAdd — 每次买 1 份 (20%总资产), 同一只票可加仓到 5 份
   simAdd(c,nm);
 }
 
@@ -17153,7 +17179,7 @@ function winShrink(el,cb){
      出声的地方 (就这八类, 别再加):
        ① sndScan(n) 扫描完成   → 上行两音 (n=0 时另给一个单音, 跟"有结果"分得开)
        ② snd('err') 报错       → 低音下滑 (挂在 term(m,'err') 上, 唯一漏斗)
-       ③ snd('buy'/'sell') 模拟成交 → 上行/下行收银机音 (买=simAdd, 卖=simSell+其余纪律动作; v2.103 已无addon加仓)
+       ③ snd('buy'/'sell') 模拟成交 → 上行/下行收银机音 (买=simAdd, 卖=simSell+其余纪律动作; v2.468 起无自动 addon 加仓, 加仓靠手点「买」)
        ④ snd('kl')  K线绘制    → 1 秒上扫音 (挂在 klRevGo, 只在逐根动画真跑时响)
        ⑤ snd('bloom') 开屏 920ms 大阳线金色爆发  ┐ v2.94d 开屏动画配音
        ⑥ snd('slash') 开屏 1600ms BS King 书写   │ (拔刀: 1.4s 拔出来 + 0.9s 刀鸣, 共 2.7s)
