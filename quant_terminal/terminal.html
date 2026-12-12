@@ -10758,7 +10758,8 @@ function aucHisRefit(){
 // ═══════════════════════════════════════════════════════════════════════════
 var AUC2_HIS = { cap: 'zt', tier: '', cache: {}, at: {}, nrows: 0 };
 var AUC2_HIS_LBL = { a3: '≤3%', a5: '≤5%', a7: '≤7%', zt: '＜涨停' };
-var AUC2_HIS_TIER_LBL = { h15: '>1.5 彩虹', m13: '1.3~1.5 金', l12: '1.2~1.3 淡黄' };
+// v2.467 (用户 m35475): 档位文字去掉「彩虹/金/淡黄」颜色词 —— 颜色已经染上了，再写一遍是重复。
+var AUC2_HIS_TIER_LBL = { h15: '>1.5', m13: '1.3~1.5', l12: '1.2~1.3' };
 var AUC2_HIS_ROWS_MAX = 100;      // 与后端 auction_hist2.ROWS_MAX 一致
 
 // 档位标签染色：h15 走彩虹 class（色由 CSS 给，color 只是兜底）
