@@ -258,7 +258,7 @@ body{background:var(--bg0);color:var(--tx1);font-family:var(--mono);font-size:va
 .hcal .c.gain .d,.hcal .c.loss .d{color:var(--tx0)}   /* 有盈亏的格子日期号提亮 (同花顺白字) */
 .hcal .c.gain{background:rgba(240,64,80,.22)}
 .hcal .c.loss{background:rgba(0,224,112,.18)}
-.btn.sm.hcal-v.on{border-color:var(--gold);color:var(--gold)}
+.btn.sm.hcal-v.on{border-color:var(--gold);color:var(--gold);background:rgba(240,192,64,.14)}
 /* v2.75 (2026-09-12): 月视图 — 一年 12 个月, 每月一格 (盈亏 + 收益率) */
 .hmon{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
 .hmon .m{padding:3px 5px;border-radius:3px;background:var(--bg1);display:flex;flex-direction:column;justify-content:center;gap:1px;min-height:46px}
@@ -432,11 +432,11 @@ a.news-k:hover{color:var(--gold);border-bottom-color:var(--gold)}
          color:var(--tx1);font-size:calc(22px*var(--nfs,1));line-height:calc(30px*var(--nfs,1));
          white-space:pre-wrap;word-break:break-all;
          max-height:552px;overflow-y:auto}
-#nd-stat{padding:3px 6px;color:var(--cyan);flex-shrink:0;border-bottom:1px solid var(--bd2);font-size:calc(16px*var(--nfs,1))}
+#nd-stat{padding:3px 6px;color:var(--tx2);flex-shrink:0;border-bottom:1px solid var(--bd2);font-size:calc(16px*var(--nfs,1))}
 #nd-ai{flex:1;min-height:0;overflow-y:auto;padding:4px 6px 10px;color:var(--tx1);
        line-height:calc(30px*var(--nfs,1));white-space:pre-wrap;word-break:break-all}
 #nd-ai .nd-k{color:var(--gold);font-weight:700}
-#nd-ai.nd-noise{color:var(--tx3)}
+#nd-ai.nd-noise{color:var(--tx2)}
 #nd-ai.nd-weak{color:var(--tx1)}
 #nd-ai.nd-strong{color:var(--tx0)}
 .nd-act{color:var(--cyan);cursor:pointer;padding:0 4px}
@@ -500,7 +500,7 @@ a.news-k:hover{color:var(--gold);border-bottom-color:var(--gold)}
 /* ═══ v2.347 (2026-11-19 用户 m27833) ═══ */
 /* 行右键菜单的二级子菜单（加入多股同列 → 2×1/2×2/3×3） */
 #row-sub{position:fixed;display:none;z-index:10102;background:var(--win-glass);border:1px solid var(--bd2);
-  border-radius:3px;box-shadow:0 6px 20px rgba(0,0,0,.55);padding:3px 0;min-width:104px;font-size:11px}
+  border-radius:4px;box-shadow:0 6px 20px rgba(0,0,0,.55);padding:3px 0;min-width:104px;font-size:11px}
 #row-sub .rm-item{padding:5px 12px;cursor:pointer;color:var(--tx0);white-space:nowrap}
 #row-sub .rm-item:hover{background:rgba(240,192,64,.14)}
 /* 长按拖动换位：可拖的格子给个抓手光标 + 拖起来的那个跟着鼠标 */
@@ -542,10 +542,22 @@ a.news-k:hover{color:var(--gold);border-bottom-color:var(--gold)}
 .mtx-cand{padding:3px 5px;font-size:10px;color:var(--tx1);cursor:pointer;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mtx-cand:hover{background:rgba(240,192,64,.12);color:var(--gold)}
 .mtx-cand em{color:var(--tx3);font-style:normal;font-size:8px;margin-left:5px}
+/* 不改变按钮外框。警示操作与普通查询以描边和分隔线区分，不借用行情红绿。 */
+#sim-panel .caution-action,#ds-win .caution-action{
+  color:var(--orange);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--orange) 55%,transparent)
+}
+#sim-panel .history-action{position:relative}
+#sim-panel .history-action::before{
+  content:"";position:absolute;left:-3px;top:0;bottom:0;width:1px;background:var(--tx2);pointer-events:none
+}
+#rps-days,#alert-rep{accent-color:var(--gold)}
+.win-close:not(:hover){color:var(--tx1)}
+.win-close:hover,.win-close:focus-visible{color:var(--up)!important;box-shadow:inset 0 0 0 1px currentColor}
 #mtx-menu{position:fixed;display:none;z-index:10060;min-width:112px;background:var(--win);border:1px solid var(--bd2);
   border-radius:4px;box-shadow:0 8px 30px rgba(0,0,0,.7);padding:3px 0;font-size:10px}
 #mtx-menu .mtx-mi{padding:4px 10px;color:var(--tx1);cursor:pointer;white-space:nowrap}
 #mtx-menu .mtx-mi:hover{background:rgba(240,192,64,.14);color:var(--gold)}
+#mtx-menu .mtx-mi.mtx-danger{border-top:1px solid var(--bd2);color:var(--tx2)}
 #mtx-menu .mtx-mi.mtx-danger:hover{background:rgba(240,64,80,.14);color:var(--up)}
 #mtx-layouts button,#mtx-modes button{background:transparent;border:0;color:var(--tx2);font-size:9px;
   padding:2px 8px;cursor:pointer;font-family:inherit;line-height:1.4}
@@ -851,9 +863,12 @@ html[data-theme="light"] #result-table tr.sel td{background-color:rgba(0,122,174
   text-align:center;font-size:10px;color:var(--cyan);letter-spacing:0;text-transform:none}
 #pnl-right .chart-period{border:none;background:transparent;font:inherit;letter-spacing:inherit}
 #pnl-right .chart-period:disabled{opacity:.45;cursor:default!important}
-#pnl-right .chart-period:focus-visible{outline:1px solid var(--cyan)}
+#pnl-right .chart-period[aria-pressed="true"]{box-shadow:inset 0 -1px var(--gold)}
+#stk-win .stk-choice{font-size:11px;padding:2px 9px;border-radius:3px;cursor:pointer;border:none;background:transparent;color:var(--tx2)}
+#stk-win .stk-choice[aria-pressed="true"]{background:rgba(0,200,224,.18);color:var(--cyan);font-weight:600;box-shadow:inset 0 0 0 1px rgba(0,200,224,.42)}
+#pnl-right .chart-period:focus-visible,#stk-win .stk-choice:focus-visible,#alert-px:focus-visible{outline:1px solid var(--cyan)}
 /* 字号向内扩，尺寸取自当前字体和屏幕缩放下原按钮的外框。 */
-#pnl-left button.compact-label,#pnl-right .ma-tg button.compact-label{
+#pnl-left button.compact-label,#pnl-right .ma-tg button.compact-label,#ds-win .ds-test.compact-label{
   font-size:9px!important;padding:0 2px!important;line-height:1;min-width:0;white-space:nowrap
 }
 /* v2.94y (2026-09-15) / v2.94z (2026-09-16) K线区不显示鼠标指针 —— 虚线十字已经给了定位, 指针纯属遮挡。
@@ -989,7 +1004,7 @@ html[data-theme="light"] #result-table tr.sel td{background-color:rgba(0,122,174
 #lines-sel:focus{outline:none;border-color:var(--cyan)}
 /* 浮层挂 body 上 (position:fixed) —— 挂在工具栏里的话, 祖先但凡有个 transform / filter
    就会把 fixed 变成"相对它定位", 那种 bug 找起来要命。 */
-#lsel-pop{position:fixed;display:none;z-index:99999;padding:1px 0;background:var(--bg2);
+#lsel-pop{border-radius:4px;position:fixed;display:none;z-index:99999;padding:1px 0;background:var(--bg2);
       border:1px solid var(--bd2);box-shadow:0 4px 14px var(--sh-sm);font-size:8px}
 #lsel-pop>div{padding:2px 8px;color:var(--tx1);cursor:pointer;white-space:nowrap}
 #lsel-pop>div:hover{background:var(--bg3)}
@@ -2428,10 +2443,10 @@ th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offse
       <div class="mk-row"><span class="lbl">现金</span><span class="val" id="sim-cash">--</span></div>
       <div id="sim-positions" style="margin-top:2px"></div>
       <div style="display:flex;gap:3px;margin-top:3px">
-        <button class="btn sm" onclick="simReset()" style="font-size:10px;flex:1">↺ 重置</button>
-        <button class="btn sm" onclick="simSellAll()" style="font-size:10px;flex:1" title="一键清仓: 按现价(服务端拉取)卖出全部持仓, 卖出前需确认">⚡ 一键清仓</button>
+        <button class="btn sm caution-action" onclick="simReset()" style="font-size:10px;flex:1">↺ 重置</button>
+        <button class="btn sm caution-action" onclick="simSellAll()" style="font-size:10px;flex:1" title="一键清仓: 按现价(服务端拉取)卖出全部持仓, 卖出前需确认">⚡ 一键清仓</button>
         <!-- v2.65 (2026-09-09): 历史收益按钮 (检查纪律与刷新之间), 弹窗贴模拟交易浮窗右缘 -->
-        <button class="btn sm" onclick="toggleHistWin()" style="font-size:10px;flex:1" title="历史收益: 日历收益图(日/月视图) + 全部历史收益曲线 vs 四大指数 (落盘缓存) | 再点一次收回">📈 历史收益</button>
+        <button class="btn sm history-action" onclick="toggleHistWin()" style="font-size:10px;flex:1" title="历史收益: 日历收益图(日/月视图) + 全部历史收益曲线 vs 四大指数 (落盘缓存) | 再点一次收回">📈 历史收益</button>
         <button class="btn sm" id="btn-sim-refresh" onclick="simRefresh()" style="font-size:10px;flex:1" title="刷新持仓现价, 更新收益">⟳ 刷新</button>
       </div>
       <div id="sim-triggers" style="margin-top:3px"></div>
@@ -2666,7 +2681,7 @@ v2.114: 数据 = 服务端 /api/news, **自动轮询** —— 开终端/刷新�
     <button class="btn sm" id="btn-news-fetch" onclick="newsFetch(true)" style="font-size:9px;padding:1px 8px;color:var(--cyan);border-color:var(--cyan)" title="重新拉取: 财联社 5×50 + 同花顺 3×100 → 合并去重 (约 3~4 秒)">⟳ 获取新闻</button>
     <span id="news-meta" style="font-size:9px;color:var(--tx3)">--</span>
     <span style="flex:1"></span>
-    <span onclick="newsCloseWin()" style="cursor:pointer;font-size:11px;color:var(--tx2);padding:0 4px" title="关闭 (ESC)">✕</span>
+    <span class="win-close" aria-label="关闭窗口" onclick="newsCloseWin()" style="cursor:pointer;font-size:11px;color:var(--tx2);padding:0 4px" title="关闭 (ESC)">✕</span>
   </div>
   <!-- v2.122: 分类按钮。源段互斥 / 标签段可叠加 —— 两段是**两种切法**, 别混成一行。 -->
   <div id="news-chips">
@@ -2722,7 +2737,7 @@ news/bk/ma/pma 那四个 (见 aiCloseSiblings)。
       style="display:flex;flex-direction:column;justify-content:center;gap:0;line-height:1;padding:1px 5px"
       title="切换窗口位置 — 右(K线列) / 左(行业趋势右侧); 会记住, 下次开还是这个位置"><span id="ai-pos-l" style="font-size:8px;line-height:8px">←</span><span id="ai-pos-r" style="font-size:8px;line-height:8px">→</span></button>
     <span style="flex:1"></span>
-    <span onclick="aiCloseWin()" style="cursor:pointer;font-size:11px;color:var(--tx2);padding:0 4px" title="关闭 (ESC)">✕</span>
+    <span class="win-close" aria-label="关闭窗口" onclick="aiCloseWin()" style="cursor:pointer;font-size:11px;color:var(--tx2);padding:0 4px" title="关闭 (ESC)">✕</span>
   </div>
   <div id="ai-msgs" style="flex:1;min-height:0;overflow-y:auto;padding:6px 8px;font-size:10px"></div>
   <div style="flex-shrink:0;border-top:1px solid var(--bd);padding:4px 6px;background:var(--bg2)">
@@ -2802,7 +2817,7 @@ html[data-theme="light"] .ma-row.qf-hit,html[data-theme="light"] .pma-row.qf-hit
     <span id="bk-tab-con" class="ma-tab" onclick="bkSwitch('concept')" title="概念突破 · 等权合成概念指数做左峰突破判定">概念</span>
     <button class="btn sm" onclick="bkRunScan()" id="btn-bk-run" style="font-size:9px;padding:1px 8px;color:var(--up);border-color:var(--up)" title="启动刷新: 按本地同花顺官方指数日线重算三档左峰突破并落盘 (首次约10-40秒; 之后读盘秒回, 数据非高频, 无需反复点)">▶ 启动刷新</button>
     <span id="bk-msg" style="flex:1;font-size:9px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
-    <button class="btn sm" onclick="bkCloseWin()" style="font-size:10px;padding:0 5px" title="关闭">✕</button>
+    <button class="win-close btn sm" aria-label="关闭窗口" onclick="bkCloseWin()" style="font-size:10px;padding:0 5px" title="关闭">✕</button>
   </div>
   <div id="bk-cols" style="flex:1;display:flex;min-height:0"></div>
 </div>
@@ -2816,7 +2831,7 @@ html[data-theme="light"] .ma-row.qf-hit,html[data-theme="light"] .pma-row.qf-hit
     <span style="font-size:11px;color:var(--gold)">⧉ 模拟交易</span>
     <span style="display:flex;gap:4px;align-items:center">
       <span id="sim-win-nav" style="font-size:10px;color:var(--tx3)"></span>
-      <button class="btn sm" onclick="closeSimWin()" style="font-size:10px;padding:0 5px" title="收回左栏">✕</button>
+      <button class="win-close btn sm" aria-label="关闭窗口" onclick="closeSimWin()" style="font-size:10px;padding:0 5px" title="收回左栏">✕</button>
     </span>
   </div>
   <div id="sim-win-body" style="overflow:auto;max-height:calc(100vh - 42px)">
@@ -2845,7 +2860,7 @@ html[data-theme="light"] .ma-row.qf-hit,html[data-theme="light"] .pma-row.qf-hit
     <span style="font-size:11px;color:var(--gold)">📈 模拟盘历史收益 <span id="hist-sub" style="font-size:9px;color:var(--tx3)"></span></span>
     <span style="display:flex;gap:4px;align-items:center">
       <button class="btn sm" onclick="openHistWin()" style="font-size:10px;padding:0 5px" title="重新结算/刷新">⟳</button>
-      <button class="btn sm" onclick="closeHistWin()" style="font-size:10px;padding:0 5px" title="关闭">✕</button>
+      <button class="win-close btn sm" aria-label="关闭窗口" onclick="closeHistWin()" style="font-size:10px;padding:0 5px" title="关闭">✕</button>
     </span>
   </div>
   <div id="hist-body" style="flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden">
@@ -2877,7 +2892,7 @@ html[data-theme="light"] .ma-row.qf-hit,html[data-theme="light"] .pma-row.qf-hit
   <div id="ds-win-bar" style="display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:var(--bg2);border-bottom:1px solid var(--bd);cursor:move;user-select:none">
     <span style="font-size:11px;color:var(--gold)">📡 设置 <span id="ds-win-sub" style="font-size:9px;color:var(--tx3)"></span></span>
     <span style="display:flex;gap:4px;align-items:center">
-      <button class="btn sm" onclick="closeDSWin()" style="font-size:10px;padding:0 5px" title="关闭">✕</button>
+      <button class="win-close btn sm" aria-label="关闭窗口" onclick="closeDSWin()" style="font-size:10px;padding:0 5px" title="关闭">✕</button>
     </span>
   </div>
   <div id="ds-win-body" style="overflow:auto;max-height:calc(100vh - 42px)">
@@ -2889,7 +2904,7 @@ html[data-theme="light"] .ma-row.qf-hit,html[data-theme="light"] .pma-row.qf-hit
 <div id="dnt-win" onclick="if(event.target===this)dntClose()" style="display:none;position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.72);z-index:10080;align-items:center;justify-content:center">
   <div style="background:#fff;padding:14px 14px 10px;border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,.5);text-align:center">
     <img id="dnt-img" alt="微信赞赏码" draggable="false" style="display:block;width:360px;height:auto;image-rendering:pixelated">
-    <div style="font-size:10px;color:#555;padding-top:8px">微信扫一扫 · 金额随意 · 纯自愿</div>
+    <div style="font-size:10px;color:#555;padding-top:8px">微信扫一扫 · 金额随意 · 纯自愿 · 按 Esc 关闭</div>
     <div style="font-size:9px;color:#999;padding-top:2px">打赏不解锁任何功能，不影响任何使用</div>
   </div>
 </div>
@@ -2962,9 +2977,11 @@ document.querySelectorAll('.ma-tg button[data-p]').forEach(function(b){
   b.classList.toggle('on',!!visMA[+b.dataset.p]);
 });
 // 统一读完尺寸再写样式，不逐个按钮触发布局。保留原有 flex 分配及长按事件。
-(function(){
-  var buttons=document.querySelectorAll('#pnl-left .btn.go, #btn-pool-auto, #pnl-right .ma-tg button');
-  var boxes=Array.from(buttons,function(b){return b.getBoundingClientRect()});
+function fitCompactLabels(buttons){
+  var boxes=Array.from(buttons,function(b){
+    // 设置窗在缩放动画中插入按钮，不能把变换后的尺寸写回布局。
+    return b.classList.contains('ds-test') ? {width:b.offsetWidth,height:b.offsetHeight} : b.getBoundingClientRect();
+  });
   buttons.forEach(function(b,i){
     var box=boxes[i];
     if(!box.width||!box.height)return;
@@ -2972,7 +2989,8 @@ document.querySelectorAll('.ma-tg button[data-p]').forEach(function(b){
     b.style.height=box.height+'px';
     b.classList.add('compact-label');
   });
-})();
+}
+fitCompactLabels(document.querySelectorAll('#pnl-left .btn.go, #btn-pool-auto, #pnl-right .ma-tg button'));
 let sortCol = 'cons_score', sortDir = -1;
 
 // ---- UTILS ----
@@ -4170,7 +4188,9 @@ window.addEventListener('scroll',function(e){       // v2.131d: 只收「指针�
   if(t.nodeType===1&&t.contains&&t.contains(_bsOwner)){_bsWanted=false;bsTipOff();return;}                     // 指针底下这块滚了 → 收
 },true);
 window.addEventListener('blur',function(){_bsWanted=false;bsTipOff();});
-window.addEventListener('mousedown',function(){_bsWanted=false;bsTipOff();},true);   // 一按就收 (原生 title 也是这脾气)
+function dismissButtonTip(){ _bsWanted=false; bsTipOff(); }
+window.addEventListener('contextmenu',dismissButtonTip,true);
+window.addEventListener('mousedown',dismissButtonTip,true);   // 一按就收 (原生 title 也是这脾气)
 setInterval(function(){                              // v2.131d: 看门狗 —— 指针还在提示格上, 谁把它弄没了都自己长回来
   if(!_bsWanted||_bsX<0)return;
   bsTipShowAt();
@@ -5736,6 +5756,9 @@ async function showMaMembers(kind, encName){
   setListLit('');
   // v2.61: 进入下钻视图 → 中央标题即"当前股池:xx多头成分股" (失败时点其他模式/自选自然复位)
   setStPool(name+'站上5日线成分股');
+  // 成分股计算期间旧的竞价参考与新表无关，不清除缓存。
+  var refs=$('aur-ref-box');
+  if(refs)refs.style.display='none';
   // v2.61a: 下钻计数区不重复占比/线数(左侧面板/全量窗口可见; 均线档徽章 tier-badge 常驻) — 只留只数
   $('tbl-count').innerHTML='⏳ 正在计算站上5日线的成分股…';
   $('tbl-body').innerHTML='<tr><td style="color:var(--tx3);text-align:center;padding:20px">⏳ 正在计算「'+name+'」多头排列成分股…</td></tr>';
@@ -7049,7 +7072,7 @@ function newsRenderList(){
     var im=x.imp,impTip=(im&&im.i)?('AI: 有影响 · '+(im.d===1?'利好':im.d===-1?'利空':'中性')
         +' · '+({3:'强',2:'中',1:'弱'}[im.s]||'?')+'·'+({3:'大盘级',2:'板块级',1:'个股级'}[im.l]||'?')
         +(im.w?' · '+im.w:'')):(im?'AI: 无影响'+(im.w?' · '+im.w:''):'');
-    return '<div class="nw-row" data-id="'+escAttr(x.id)+'" style="cursor:pointer" title="点击看这条新闻对 A 股的影响'
+    return '<div class="nw-row" data-id="'+escAttr(x.id)+'" style="cursor:pointer" title="查看 AI 分析（无缓存时会自动分析）'
         +(impTip?'&#10;'+escAttr(impTip):'')+'">'
       + '<span class="nw-t">'+newsHM(x.t)+'</span>'
       + '<span class="nw-s" style="color:'+sc+';border-color:'+sc+'">'+(isC?'财联社':'同花顺')+'</span>'
@@ -7944,6 +7967,12 @@ function aiTogglePos(){
   aiPlace();aiPaintPosBtn();
 }
 function aiPaintPosBtn(){
+  var btn=$('btn-ai-pos');
+  if(btn){
+    var hint=AIW.pos==='left'?'移到右侧 K 线区':'移到左侧选股区';
+    btn.setAttribute('aria-label',hint);
+    btn.setAttribute('data-bs-tip',hint+' · 自动记住位置');
+  }
   var l=$('ai-pos-l'),r=$('ai-pos-r');
   if(l)l.style.color=(AIW.pos==='left')?'var(--cyan)':'var(--tx3)';
   if(r)r.style.color=(AIW.pos==='right')?'var(--cyan)':'var(--tx3)';
@@ -8272,7 +8301,7 @@ function dsRow(label,tip,ctrlHtml,key,keyUrl){
     +'<span style="flex:1;min-width:280px">'+ctrlHtml+'</span>'
     +'<span id="ds-st-'+key+'" style="min-width:150px;font-size:9px;color:var(--tx3)">'+dsStatHtml(key)+'</span>'
     +keyBtn
-    +'<button class="btn sm" onclick="dsTest(\''+key+'\')" style="font-size:8px;padding:0 6px">测试</button>'
+    +'<button class="btn sm ds-test" onclick="dsTest(\''+key+'\')" style="font-size:8px;padding:0 6px">测试</button>'
     +'</div>';
 }
 function dsSec(title){
@@ -8289,7 +8318,7 @@ function dsLocList(key,label,tip,vals){
   h+='</div><button class="btn sm" onclick="dsLocAdd(\''+key+'\')" style="font-size:8px;padding:0 6px;margin-top:2px">＋ 添加文件</button>'
     +'</span>'
     +'<span style="min-width:150px;font-size:9px;color:var(--tx3)">'+dsStatHtml('local.'+key)+'</span>'
-    +'<button class="btn sm" onclick="dsTest(\'local.'+key+'\')" style="font-size:8px;padding:0 6px">测试</button>'
+    +'<button class="btn sm ds-test" onclick="dsTest(\'local.'+key+'\')" style="font-size:8px;padding:0 6px">测试</button>'
     +'</div>';
   return h;
 }
@@ -8461,7 +8490,7 @@ async function renderDSWin(){
   h+='<div style="display:flex;gap:6px;padding:6px 0 2px">'
     +'<button class="btn sm" onclick="dsTestAll()" style="font-size:9px">测试全部</button>'
     +'<button class="btn go" onclick="dsSave()" style="font-size:9px">保存 (即时生效)</button>'
-    +'<button class="btn sm" onclick="dsReset()" style="font-size:9px" title="恢复到当前代码默认值">恢复默认</button>'
+    +'<button class="btn sm caution-action" onclick="dsReset()" style="font-size:9px" title="恢复到当前代码默认值">恢复默认</button>'
     +'<button class="btn sm" onclick="dsRestore()" style="font-size:9px" title="恢复上一次保存前的配置">恢复上次备份</button>'
     +'<button class="btn sm" onclick="closeDSWin()" style="font-size:9px">关闭</button>'
     +'</div>';
@@ -8484,7 +8513,7 @@ async function renderDSWin(){
     +'<button class="btn sm" onclick="dsKlineRepair()" style="font-size:9px" data-bs-tip="本地数据缺了(落后几天/几周)时用: 查个股日K + 板块指数 + 行业/概念映射表三块的缺口, 从同花顺历史接口补齐, 个股按除权因子修正历史价\n\n只在非交易时段可用; 跑完刷新页面即可, 不用重启\n通常 5~25 分钟(取决于落后多少)">数据修复</button>'
     +'<button class="btn sm" onclick="dsDataSync()" style="font-size:9px" title="只同步行情数据 (kline_data / dragon_data), 不动代码与配置 —— 同步完刷新页面即可, 不用重启">数据同步</button>'
     +'<button class="btn sm" onclick="dsVerCheck(1)" style="font-size:9px" title="去 GitHub 查有没有新版本 (优先走 HTTP, 不需要本机装 git)">检查更新</button>'
-    +'<button class="btn sm" onclick="dsVerPull()" style="font-size:9px" title="有 git 且是 git 副本 → git pull 整仓更新 (代码+数据); 否则 → 下载 GitHub zip 覆盖代码与数据 (data_sources.json 等配置一律不动)">更新版本</button>'
+    +'<button class="btn sm caution-action" onclick="dsVerPull()" style="font-size:9px" title="有 git 且是 git 副本 → git pull 整仓更新 (代码+数据); 否则 → 下载 GitHub zip 覆盖代码与数据 (data_sources.json 等配置一律不动)">更新版本</button>'
     +'</div>'
     +'<div id="ds-ver-msg" style="font-size:9px;color:var(--tx3);padding:3px 0 0;line-height:14px">正在读取版本…</div>'
     +'</div>';
@@ -8520,6 +8549,7 @@ async function renderDSWin(){
     +'<span style="color:var(--tx3);font-size:9px">音效 / 深浅色</span>'
     +'</div></div>';
   $('ds-win-content').innerHTML=h;
+  fitCompactLabels($('ds-win-content').querySelectorAll('.ds-test'));
   dsVerInit();   // v2.340: 渲染完再填版本号(此时 DOM 已在)
   // v2.346: 上面刚重建的 DOM 里那两个按钮是"裸的" —— 补上当前状态
   try{ if(typeof window.sndSync==='function') window.sndSync(); }catch(e){}
@@ -9812,7 +9842,11 @@ function resetTableHead(headMode){
   var priceTh = isAucMode(headMode)
     ? '<th class="th-flip" data-col="auct_amt_yday" data-col2="auct_amt" onclick="return _lpAmtClick(event)" onmousedown="_lpAmtDown(event)" onmouseup="_lpAmtUp()" onmouseleave="_lpAmtUp()" style="width:54px" title="昨竞额(万) / 今竞额(万) = 9:25 集合竞价那一笔的成交额 (万元) — 只算开盘那一下, 不是昨日全天成交额(全天那个在「昨总额(亿)」档)。回测 12 天 274 只: &lt;100万 24.2% 胜率 / 100~400万 36.9% / 400~1500万 42.3% / 1500~3000万 43.8% / &gt;=3000万 61.9%。与量比几乎不相关(0.05)。单击 = 按当前档排序(高→低/低→高); **长按 1 秒** = 切换「昨竞额 ⇄ 今竞额」"><span class="hdr-swap"><i>昨竞额(万)</i><i>今竞额(万)</i></span></th>'
     : '<th data-col="price" onclick="sortTable(\'price\')" style="width:52px">现价</th>';
-  $('tbl-head').innerHTML=firstTh+'<th class="th-flip" data-col="code" data-col2="mcap_f" onclick="return _lpCdClick(event)" onmousedown="_lpCdDown(event)" onmouseup="_lpCdUp()" onmouseleave="_lpCdUp()" style="width:50px" title="代码 / 流通值 — 单击 = 按当前档排序; **长按 1 秒** = 切换「代码 ⇄ 流通值」。流通值的单位是亿元, 已四舍五入到整数、不显示单位 (只看盘子大小)"><span class="hdr-swap"><i>代码</i><i>流通值</i></span></th><th data-col="name" onclick="sortTable(\'name\')" style="width:56px">简称</th><th data-col="change_pct" onclick="sortTable(\'change_pct\')" style="width:48px">涨幅</th>'+priceTh+midTh+'<th class="th-flip" data-col="sector" data-col2="sector_par" onclick="return _lpSecClick(event)" oncontextmenu="return _lpSecCtx(event)" onmousedown="_lpSecDown(event)" onmouseup="_lpSecUp()" onmouseleave="_lpSecUp()" style="width:52px" title="行业(细) / 行业(上) —— 细 = 该股所属的细分行业 (与「行业趋势」面板同口径, 悬停看上级与占比); 上 = 它的上级二级行业 (90 类), 用上级行业趋势评级染色。**右键单击** = 按当前档排序; **左键长按 1 秒** = 切换「行业(细) &#8646; 行业(上)」；左键单击不排序(避免与切档冲突)"><span class="hdr-swap"><i>行业(细)</i><i>行业(上)</i></span></th><th data-col="zt_cnt" onclick="sortTable(\'zt_cnt\')" style="width:44px" title="该股所属行业的当日涨停家数 — 悬停看涨停梯队">梯队</th><th data-col="concept" onclick="return aucConClick(event)" style="width:80px" title="单击 = 筛选概念：只保留「趋势中性及以上（强多头/偏多/中性）」或「有别的票一字板（紫色呼吸）」的概念；再点一次恢复全部。筛选中时表头显示「· 筛」。悬停浮窗始终显示全部概念">概念</th>'+recTh;
+  // 只有两类竞价行同时渲染代码和流通值。固定代码列不能继承竞价档位或排序键。
+  var codeTh = isAucMode(headMode)
+    ? '<th class="th-flip" data-col="code" data-col2="mcap_f" onclick="return _lpCdClick(event)" onmousedown="_lpCdDown(event)" onmouseup="_lpCdUp()" onmouseleave="_lpCdUp()" style="width:50px" title="代码 / 流通值 — 单击 = 按当前档排序; **长按 1 秒** = 切换「代码 ⇄ 流通值」。流通值的单位是亿元, 已四舍五入到整数、不显示单位 (只看盘子大小)"><span class="hdr-swap"><i>代码</i><i>流通值</i></span></th>'
+    : '<th data-col="code" onclick="sortTable(\'code\')" style="width:50px" title="按股票代码排序">代码</th>';
+  $('tbl-head').innerHTML=firstTh+codeTh+'<th data-col="name" onclick="sortTable(\'name\')" style="width:56px">简称</th><th data-col="change_pct" onclick="sortTable(\'change_pct\')" style="width:48px">涨幅</th>'+priceTh+midTh+'<th class="th-flip" data-col="sector" data-col2="sector_par" onclick="return _lpSecClick(event)" oncontextmenu="return _lpSecCtx(event)" onmousedown="_lpSecDown(event)" onmouseup="_lpSecUp()" onmouseleave="_lpSecUp()" style="width:52px" title="行业(细) / 行业(上) —— 细 = 该股所属的细分行业 (与「行业趋势」面板同口径, 悬停看上级与占比); 上 = 它的上级二级行业 (90 类), 用上级行业趋势评级染色。**右键单击** = 按当前档排序; **左键长按 1 秒** = 切换「行业(细) &#8646; 行业(上)」；左键单击不排序(避免与切档冲突)"><span class="hdr-swap"><i>行业(细)</i><i>行业(上)</i></span></th><th data-col="zt_cnt" onclick="sortTable(\'zt_cnt\')" style="width:44px" title="该股所属行业的当日涨停家数 — 悬停看涨停梯队">梯队</th><th data-col="concept" onclick="return aucConClick(event)" style="width:80px" title="单击 = 筛选概念：只保留「趋势中性及以上（强多头/偏多/中性）」或「有别的票一字板（紫色呼吸）」的概念；再点一次恢复全部。筛选中时表头显示「· 筛」。悬停浮窗始终显示全部概念">概念</th>'+recTh;
   // 幂等标记: '1'=峰期头(涨停突破) / 's'=类型头(涨停回调) / 'g'=粘合头(均线粘合) / '0'=评分头(趋势三模式)
   /* ★ v2.443 (2026-12-05 用户 m21533): 竞价打板 13 列宽度重排。
      问题: 几个双档列(竞价涨幅/代码/昨竞额/竞总比/封板率/换手)按各自内容吃宽度,
@@ -10342,7 +10376,9 @@ var MW = {};   // 新面板公共状态
     + '.mw-hd{flex:0 0 auto;height:22px;display:flex;align-items:center;gap:6px;padding:0 6px;'
     + 'background:var(--bg2);border-bottom:1px solid var(--bd);font-size:9px;cursor:default}'
     + '.mw-hd .t{color:var(--gold);font-weight:600}'
-    + '.mw-hd .x{margin-left:auto;cursor:pointer;color:var(--tx3);padding:0 3px}'
+    + '#hot-win .mw-hd .t{font-size:12px}'
+    + '#hot-win .mw-hd .mw-k{color:var(--tx2);font-size:9px}'
+    + '.mw-hd .x{margin-left:auto;cursor:pointer;color:var(--tx1);padding:0 3px}'
     + '.mw-hd .x:hover{color:var(--up)}'
     + '.mw-tabs{display:flex;gap:2px;padding:2px 4px;border-bottom:1px solid var(--bd);flex:0 0 auto}'
     + '.mw-tabs button{font-size:8px;padding:1px 6px;background:transparent;border:1px solid var(--bd);'
@@ -10395,6 +10431,9 @@ var MW = {};   // 新面板公共状态
     //   而且逐笔多了不会把整页字压到 9px，滚动看即可。
     + '#auc-his-win .mw-bd,#auc2-his-win .mw-bd{overflow:hidden;display:flex;flex-direction:column;padding:7px 9px}'
     + '.ah-fix{flex:0 0 auto}'
+    + '.ah-fix .mw-row,.ah-scroll .mw-row{column-gap:clamp(6px,.32em,9px);font-variant-numeric:tabular-nums}'
+    + '.ah-fix .ah-r:nth-child(5){position:relative}'
+    + '.ah-fix .ah-r:nth-child(5)::before{content:"";position:absolute;left:-4px;top:15%;bottom:15%;border-left:1px solid var(--bd2)}'
     + '.ah-scroll{flex:1 1 auto;min-height:5em;overflow:auto}'
     + '.ah-sbh{position:sticky;top:0;z-index:2;background:var(--bg2)!important}'
     + '.ah-sbh:hover{background:var(--bg2)!important}'
@@ -10422,7 +10461,7 @@ function mwWin(id, title, opt){
   el.style.top = (opt.y != null ? opt.y : 60) + 'px';
   el.innerHTML = '<div class="mw-hd"><span class="t">' + title +
     '</span><span class="mw-k" id="' + id + '-met"></span>' +
-    '<span class="x" onclick="mwClose(\'' + id + '\')">✕</span></div>' +
+    '<span class="win-close x" aria-label="关闭窗口" onclick="mwClose(\'' + id + '\')">✕</span></div>' +
     '<div class="mw-tabs" id="' + id + '-tabs"></div>' +
     '<div class="mw-bd" id="' + id + '-bd"></div>';
   document.body.appendChild(el);
@@ -10620,6 +10659,16 @@ function aucHisLoad(cap, typ){
   });
 }
 
+// 两个战绩窗共用同一列宽。em 留出中文表头所需空间，ch 兼容等宽数字的不同字体。
+// 分组和简称保留弹性，最少 5 / 4 个汉字。行内间隔由 .mw-row 提供，计入 _ahTooWide。
+function auctionSummaryWidths(){
+  return { t:'flex:1 1 auto;min-width:5em', n:'max(2.6em,4ch)',
+           a:'max(4.6em,7ch)', w:'max(3.7em,6ch)' };  // +11.21% 和 100.0%
+}
+function auctionTradeWidths(){
+  return { d:'max(6em,10ch)', c:'max(3.6em,6ch)', p:'max(2.9em,5ch)', v:'max(4.3em,7ch)' };
+}
+
 function aucHisPaint(d){
   var bd = mwBody('auc-his-win'); if (!bd) return;
   bd.innerHTML = '';
@@ -10651,12 +10700,7 @@ function aucHisPaint(d){
   });
   mwTabs('auc-his-win', tabs, d.cap, function (k) { aucHisLoad(k, AUC_HIS.typ); });
 
-  // em 宽度：字号一变全部等比放大（见 .ah-c/.ah-r 注释）
-  // v2.462: 类型列 flex 吃掉剩余宽度（原来定宽 6.4em ⇒ 窗口 762 宽只用到 564，右边一大条空白）
-  // v2.463 (2026-12-11): 列宽按**实测字宽**收紧 —— 原来 3/5.2/3.6em 比内容宽一大截，
-  //   6 列加起来把行撑到比窗口还宽，字号被横向卡在 19px（用户抱怨字太小）。
-  //   实测(tabular-nums)：笔数≤2.6 / 开→次开≤4.6 / 胜率≤3.4 em 就够。
-  var W = { t: 'flex:1 1 auto;min-width:5em', n: '2.6em', a: '4.6em', w: '3.4em' };
+  var W = auctionSummaryWidths();
   var cur = String(AUC_HIS.typ || d.rows_typ || '弱转强');
   var h = '';
 
@@ -10709,15 +10753,7 @@ function aucHisPaint(d){
   if (!rows.length) {
     h += '<div class="mw-note">当前档位下没有 ' + _mwEsc(rt) + ' 票</div>';
   } else {
-    // v2.462: 日期列 5.6em 实测装不下 10 个字符（需要 5.94em，会出省略号）⇒ 7.2em 留余量；
-    //   名称列 flex 伸缩，其余按最长内容取定宽。
-    // v2.463: 新增「昨VR5」列（用户 m32896）
-    // v2.463: 按实测字宽收紧 —— 日期 10 字符 5.86em / 代码 3.52em / 「昨VR5」表头 2.76em
-    //   / 「+11.16%」4.10em。原来 7.2+4.2+4.8+6=22.2em 加名称列 min 4em 就超过 733px 的可用宽度，
-    //   字号一过 19px 就整行溢出（表头「次收%」被裁掉）。
-    //   现在 6.0+3.6+2.9+2.9+4.3+4.3=24.0em + 名称 min 4em = 28em ⇒ 733px 刚好撑到 25px，
-    //   4 字简称不省略号（再大就只能截名字了，用户要的是能看清名字）。
-    var W2 = { d: '6.0em', c: '3.6em', p: '2.9em', v: '4.3em' };
+    var W2 = auctionTradeWidths();
     h += '<div class="mw-row ah-head ah-sbh">'
        + '<span class="ah-c" style="width:' + W2.d + '">日期</span>'
        + '<span class="ah-c" style="width:' + W2.c + '">代码</span>'
@@ -10943,12 +10979,7 @@ function auc2HisPaint(d){
   });
   mwTabs('auc2-his-win', tabs, d.cap, function (k) { AUC2_HIS.tier = ''; auc2HisLoad(k); });
 
-  // em 宽度：字号一变全部等比放大（同打板那颗）
-  // v2.466 (2026-12-12 用户 m35341): 胜率列 3.4em → 3.6em。
-  //   真因：「100.0%」是 6 个字符，实测要 3.60em，3.4em 装不下 ⇒ 单元格被自己的
-  //   scrollWidth 判为「截断」，_ahTooWide 一路返回 true，字号二分只能收敛到 9px
-  //   （截图里比打板窗小一大截就是这个）。打板窗胜率从没到过 100% 才没暴露。
-  var W = { t: 'flex:1 1 auto;min-width:5em', n: '2.6em', a: '4.6em', w: '3.6em' };
+  var W = auctionSummaryWidths();
   var h = '';
 
   // ══ 固定区：按昨VR5 三档分组（不随逐笔滚动） ══
@@ -11005,8 +11036,7 @@ function auc2HisPaint(d){
     h += '<div class="mw-note">' + (AUC2_HIS.tier ? '该档位下还没有可统计的票'
          : '还没有可统计的票（弱转强 + 已出次日行情）') + '</div>';
   } else {
-    // 列宽与打板那颗一致（实测：日期 6.0em / 代码 3.6em / 竞价% 与昨VR5 2.9em / 收益 4.3em）
-    var W2 = { d: '6.0em', c: '3.6em', p: '2.9em', v: '4.3em' };
+    var W2 = auctionTradeWidths();
     h += '<div class="mw-row ah-head ah-sbh">'
        + '<span class="ah-c" style="width:' + W2.d + '">日期</span>'
        + '<span class="ah-c" style="width:' + W2.c + '">代码</span>'
@@ -11053,24 +11083,8 @@ function auc2HisPaint(d){
 // 字号自适应：与 aucHisFit 完全同一套（二分实测 9~34px），只是量的是本窗的 bd。
 //   ⚠️ 必须复用 _ahTooWide —— 它查的是样式类（.ah-c/.ah-r/.mw-row/.ah-scroll），与窗口 id 无关。
 function auc2HisFit(bd){
-  if (!bd || !bd.children.length) return;
-  if (bd.clientHeight < 150) return;   // 窗口还没摆好(隐藏/零高)就不动
-  var fix = bd.querySelector('.ah-fix');
-  var avail = bd.clientHeight - 14;    // 上下 padding 各 7px
-  var lo = 9, hi = 34, best = 9, i, mid, ok;
-  bd.style.fontSize = lo + 'px';
-  for (i = 0; i < 9; i++) {            // 9 次二分足以收敛到 1px
-    mid = Math.floor((lo + hi) / 2);
-    if (mid <= lo) break;
-    bd.style.fontSize = mid + 'px';
-    ok = !_ahTooWide(bd);
-    if (ok && fix) {
-      ok = (fix.offsetHeight + 5 * mid) <= avail;
-    }
-    if (ok) { best = mid; lo = mid; } else { hi = mid; }
-    if (hi - lo <= 1) break;
-  }
-  bd.style.fontSize = best + 'px';
+  // 两个窗口的固定区与逐笔区共用同一套间距和测量规则。
+  aucHisFit(bd);
 }
 function auc2HisRefit(){
   var bd = mwBody('auc2-his-win');
@@ -11182,7 +11196,7 @@ function hotPanelLoad(){
 function hotFullOpen(){
   // v2.306 (2026-11-14 用户 m17208): 11 个窗口互斥 —— 后开的关掉先开的
   try{ if(typeof closeSiblings==='function') closeSiblings('hot'); }catch(e){}
-  mwWin('hot-win', '同花顺热榜 · 全量 100 名', {w: 420, h: 500});
+  mwWin('hot-win', '同花顺热榜', {w: 420, h: 500});
   mwBlockOpen('hot-win');
   hotFullLoad('day');
   hdHi('sect-hd', true, '--up');      // v2.293: 标题高亮
@@ -11236,6 +11250,7 @@ function hotFillCaps(box){
 function hotFullLoad(period){
   var bd = mwBody('hot-win');
   bd.innerHTML = '<div class="mw-note">加载中...</div>';
+  mwMet('hot-win', '');
   mwTabs('hot-win', [{key:'day',label:'今日榜'},{key:'hour',label:'小时榜'}], period, hotFullLoad);
   api('/api/hot_list?period=' + period + '&limit=100').then(function(d){
     if(!d || !d.ok){ bd.innerHTML = '<div class="mw-note">热榜不可用: ' + _mwEsc(d && d.error) + '</div>'; return; }
@@ -16878,6 +16893,7 @@ function winSetOrigin(el,rect){            // transform-origin = 锚点中心, �
 }
 function winPop(el,anchor){
   if(!el)return;
+  if(typeof dismissButtonTip==='function')dismissButtonTip();
   if(el._wShrinkT){clearTimeout(el._wShrinkT);el._wShrinkT=null;}   // 收回动画未跑完就重开 → 取消
   if(el._wPopT){clearTimeout(el._wPopT);el._wPopT=null;}
   el.classList.remove('win-pop','win-shrink');
@@ -17544,7 +17560,7 @@ function winShrink(el,cb){
     <span id="pma-msg" style="display:none;flex:1;font-size:9px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">加载中...</span>
     <input id="qf-ma" placeholder="搜索定位" style="width:96px;height:16px;box-sizing:border-box;font-size:10px;font-family:inherit;background:var(--bg1);border:1px solid var(--bd);color:var(--tx0);border-radius:3px;padding:0 4px;outline:none;flex-shrink:0" oninput="qfInput('ma')" onkeydown="qfKey(event,'ma')" onfocus="qfInput('ma')" onblur="qfBlur('ma')">
     <input id="qf-pma" placeholder="搜索定位" style="display:none;width:96px;height:16px;box-sizing:border-box;font-size:10px;font-family:inherit;background:var(--bg1);border:1px solid var(--bd);color:var(--tx0);border-radius:3px;padding:0 4px;outline:none;flex-shrink:0" oninput="qfInput('pma')" onkeydown="qfKey(event,'pma')" onfocus="qfInput('pma')" onblur="qfBlur('pma')">
-    <button class="btn sm" onclick="closeMaModal()" style="font-size:10px;padding:0 5px" title="关闭">✕</button>
+    <button class="win-close btn sm" aria-label="关闭窗口" onclick="closeMaModal()" style="font-size:10px;padding:0 5px" title="关闭">✕</button>
   </div>
   <div id="ma-modal-body" style="flex:1;overflow-y:auto;min-height:0;padding:2px 4px"></div>
   <div id="pma-modal-body" style="display:none;flex:1;overflow-y:auto;min-height:0;padding:2px 4px"></div>
@@ -18594,6 +18610,8 @@ function boardRenderAll(){
 }
 
 /* ── ② HeroPanel：5 格 ────────────────────────────────────────────────────── */
+function boardKindLabel(){ return boardSt.kind==='concept' ? '概念' : '行业'; }
+
 function boardHeroHtml(rows){
   var byHeat=rows.slice().sort(function(a,b){return (b.heat||0)-(a.heat||0);});
   var byDown=rows.slice().sort(function(a,b){return (a.avg_pct==null?1e9:a.avg_pct)-(b.avg_pct==null?1e9:b.avg_pct);});
@@ -18616,11 +18634,11 @@ function boardHeroHtml(rows){
       + '</div>';
   }
   return '<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:6px 8px 0 8px">'
-    + card('最强行业', bEsc(lead?lead.name:'—'),
+    + card('最强'+boardKindLabel(), bEsc(lead?lead.name:'—'),
            lead ? '<span style="color:'+bPctCol(lead.avg_pct)+'">'+bPct(lead.avg_pct)+'</span>' : '等待行情', 'up')
     + card('最大风险', bEsc(fall?fall.name:'—'),
            fall ? '<span style="color:'+bPctCol(fall.avg_pct)+'">'+bPct(fall.avg_pct)+'</span>' : '等待行情', 'down')
-    + card('涨跌行业',
+    + card('涨跌'+boardKindLabel(),
            '<span style="color:'+B_COL.up+'">'+up+'</span><span style="color:'+B_COL.dim+';margin:0 2px">/</span><span style="color:'+B_COL.dn+'">'+dn+'</span>',
            '<span style="color:'+B_COL.up+'">上涨</span><span style="color:'+B_COL.dim+';margin:0 2px">/</span><span style="color:'+B_COL.dn+'">下跌</span>'
              + (flat?'<span style="color:'+B_COL.dim+'"> · 平 '+flat+'</span>':''), 'blue')
@@ -18778,7 +18796,7 @@ function boardRailHtml(rows){
       // 标题 + 搜索 + 5 个排序 tab
       + '<div style="padding:5px 6px 4px 6px;border-bottom:1px solid '+B_COL.bd+';flex-shrink:0">'
       +   '<div style="display:flex;align-items:center;justify-content:space-between">'
-      +     '<span style="font-size:11px;font-weight:600;color:'+B_COL.tx+'">行业矩阵</span>'
+      +     '<span style="font-size:11px;font-weight:600;color:'+B_COL.tx+'">'+boardKindLabel()+'矩阵</span>'
       +     '<span style="font-size:9px;color:'+B_COL.mut+'">'+shown.length+' / '+rows.length+'</span>'
       +   '</div>'
       +   '<input id="board-q" placeholder="搜索板块" value="'+bEsc(boardSt.q)+'" oninput="boardQuickSearch(this.value)" '
@@ -18909,7 +18927,7 @@ function boardFocusBodyHtml(row, d){
   // ① 本行业三龙头
   h += '<div style="border:1px solid '+B_COL.bd+';background:'+B_COL.bg+';border-radius:6px;padding:5px 6px">'
      +   '<div style="display:flex;align-items:center;gap:4px;font-size:10px;font-weight:600;color:'+B_COL.gold+';margin-bottom:4px">'
-     +     '<span>👑</span><span>本行业三龙头</span></div>'
+     +     '<span>👑</span><span>本'+boardKindLabel()+'三龙头</span></div>'
      +   '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px">';
   if(!top3.length){
     h += '<div style="grid-column:1/-1;padding:10px;text-align:center;font-size:10px;color:'+B_COL.dim+'">暂无龙头候选</div>';
@@ -19182,19 +19200,13 @@ function stkPaintHead(){
   var pv=$('stk-prev'); if(pv) pv.disabled = stkSt.list.length<=1;
   var nx=$('stk-next'); if(nx) nx.disabled = stkSt.list.length<=1;
   var b1=$('stk-tab-daily'), b2=$('stk-tab-minute');
-  var on='background:rgba(0,200,224,0.18);color:var(--cyan);font-weight:600';
-  var off='color:var(--tx2)';
-  if(b1) b1.style.cssText='font-size:11px;padding:2px 9px;border-radius:3px;cursor:pointer;border:none;'+
-        ((stkSt.view==='daily')?on:off);
-  if(b2) b2.style.cssText='font-size:11px;padding:2px 9px;border-radius:3px;cursor:pointer;border:none;'+
-        ((stkSt.view==='minute')?on:off);
+  if(b1) b1.setAttribute('aria-pressed', String(stkSt.view==='daily'));
+  if(b2) b2.setAttribute('aria-pressed', String(stkSt.view==='minute'));
   /* v2.403: 日K 与分时已经左右并列, 视图切换按钮隐藏(连外框一起) */
   try{ if(b1&&b1.parentNode) b1.parentNode.style.display='none'; }catch(e){}
   var r1=$('stk-r-6'), r2=$('stk-r-12');
-  if(r1) r1.style.cssText='font-size:11px;padding:2px 9px;border-radius:3px;cursor:pointer;border:none;'+
-        ((stkSt.months<=6)?on:off);
-  if(r2) r2.style.cssText='font-size:11px;padding:2px 9px;border-radius:3px;cursor:pointer;border:none;'+
-        ((stkSt.months>=12)?on:off);
+  if(r1) r1.setAttribute('aria-pressed', String(stkSt.months<=6));
+  if(r2) r2.setAttribute('aria-pressed', String(stkSt.months>=12));
   var rw=$('stk-range-wrap'); if(rw) rw.style.display=(stkSt.view==='daily')?'inline-flex':'none';
   var bg=$('stk-big'); if(bg) bg.textContent = stkSt.big ? '⤡' : '⤢';
   var bg2=$('stk-big'); if(bg2) bg2.title = stkSt.big ? '还原' : '放大到全屏';
@@ -21310,6 +21322,8 @@ function mktMonRender(){
   var _nw=$('mkt-mon-nw'), _nr=$('mkt-mon-nr'), _dot=$('mkt-mon-dot');
   if(_nw) _nw.textContent = (d.watches||[]).length;
   if(_nr) _nr.textContent = (d.results||[]).length;
+  var clear = $('mkt-mon-clear');
+  if(clear) clear.disabled = !(d.results && d.results.length);
   if(_dot) _dot.textContent = (d.unseen||0)>0 ? ' \u2022' : '';
   var h = '';
   if(tab === 'watch'){
@@ -21429,7 +21443,7 @@ function mktMonForm(){
     + '<span id="mkt-mon-dot" style="color:var(--up);font-weight:700">'+((d.unseen||0)>0?' \u2022':'')+'</span></button>'
     + '<button class="btn sm" onclick="mktMonTab(\'watch\')" style="font-size:9px;padding:1px 8px;'+(tab==='watch'?'background:rgba(240,192,64,0.14);color:var(--gold)':'')+'">正在监控 <span id="mkt-mon-nw">'+((d.watches||[]).length)+'</span></button>'
     + '<span style="flex:1"></span>'
-    + '<button class="btn sm" onclick="mktMonClear()" style="font-size:8px;padding:1px 6px'+(tab==='result'?'':';display:none')+'">清空结果</button>'
+    + '<button id="mkt-mon-clear" class="btn sm" onclick="mktMonClear()" style="font-size:8px;padding:1px 6px'+(tab==='result'?'':';display:none')+'">清空结果</button>'
     + '</div>';
   if(tab === 'watch'){
     h += '<div style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap">'
@@ -22004,7 +22018,7 @@ window.ldrPick = ldrPick; window.ldrPickTag = ldrPickTag;
    尺寸: 430 x 520 (与旧 lhb-win 一致); 位置: 股票列表中栏贴左上 (同旧窗口)
    三级视图: list(榜单) → inst(某股的买卖席位) → dept(某营业部的近期操作)
    ════════════════════════════════════════════════════════════════════════════ */
-var LH2 = {open:false, tab:'all', date:'', cur:'', view:'list', boundResize:false,
+var LH2 = {open:false, tab:'all', date:'', cur:'', curName:'', view:'list', viewSeq:0, boundResize:false,
            pane:'list', aiBusy:false, aiText:'', aiMeta:null, aiWho:'', hist:[], histId:''};
 
 function lh2Geo(){
@@ -22045,6 +22059,7 @@ function lh2Layout(){
 function lh2Close(){
   var w = $('lhb2-win');
   LH2.open = false;
+  LH2.viewSeq++; // 关闭后不回填旧榜单或席位
   if (w) {
     try { winShrink(w, function(){ w.style.display = 'none'; }); }
     catch(e) { w.style.display = 'none'; }
@@ -22121,7 +22136,7 @@ function lh2Pane(p){
 
 function lh2TabsPaint(){
   var a = $('lh2-tabs'); if (!a) return;
-  var items = [['list','龙虎榜'],['ai','AI复盘'],['hist','历史复盘']];
+  var items = [['list','榜单'],['ai','AI复盘'],['hist','历史复盘']];
   a.innerHTML = items.map(function(x){
     var on = (x[0] === LH2.pane);
     return '<span onclick="lh2Pane(\'' + x[0] + '\')" style="cursor:pointer;padding:1px 9px;border-radius:3px;font-size:18px;'
@@ -22164,6 +22179,10 @@ function lh2Money(v){
    改成 10 列网格表：排名 / 股票(名+码+板块徽章) / 涨跌 / 净买额+比例条 / 占比 / 机构净买 / 买入 / 卖出 / 榜期 / 概念标签。
    比例条宽度 = |净买| / 本页最大 |净买|，向左（净卖）用绿、向右（净买）用红。 */
 var LH2_MAXNET = 1;
+function lh2StockAttrs(code, name){
+  return 'data-code="' + ldrEsc(code) + '" data-name="' + ldrEsc(name)
+       + '" onclick="lh2Pick(this.dataset.code, this.dataset.name)"';
+}
 function lh2Row(code, name, chg, net, extra, r, rank){
   r = r || {};
   var nv = Number(net) || 0;
@@ -22184,7 +22203,7 @@ function lh2Row(code, name, chg, net, extra, r, rank){
   if (!cptH && r.limit_reason) cptH = '<span style="background:rgba(0,200,224,.10);color:var(--cyan);border-color:rgba(0,200,224,.25)">'
                                     + ldrEsc(String(r.limit_reason).slice(0, 12)) + '</span>';
   var on = (LH2.cur === code) ? ' on' : '';
-  return '<div class="lhb2-r' + on + '" onclick="lh2Pick(\'' + code + '\')" title="' + ldrEsc(name) + '">'
+  return '<div class="lhb2-r' + on + '" ' + lh2StockAttrs(code, name) + ' title="' + ldrEsc(name) + '">'
        + '<span class="lhb2-rk' + (rank && rank <= 3 ? ' top3' : '') + '">' + (rank || '') + '</span>'
        + '<span class="lhb2-stk">'
        // v2.304 (2026-11-14 用户 m16852): 「创/科/北」挪到代码后面, 再加一个「债」(转债正股)
@@ -22214,7 +22233,7 @@ function lh2Row(code, name, chg, net, extra, r, rank){
 /* v2.303: 四段药丸改成四张卡（左色条 + 排名 + 名称 + 金额），并排一行不折行。 */
 function lh2Pills(rows){
   var el = $('lh2-pills'); if (!el) return;
-  rows = rows || [];
+  if (!rows || !rows.length) { el.innerHTML = ''; return; }
   function byNet(list, key, desc){
     var r = list.filter(function(x){ return desc ? (Number(x[key]) || 0) < 0 : (Number(x[key]) || 0) > 0; });
     r.sort(function(a, b){
@@ -22235,7 +22254,7 @@ function lh2Pills(rows){
     if (!g[1].length) { h += '<div style="color:var(--tx3);font-size:16px">—</div>'; }
     g[1].forEach(function(it, i){
       var v = Number(it[g[2]]) || 0;
-      h += '<div class="lhb2-pl" onclick="lh2Pick(\'' + it.ticker + '\')" title="' + ldrEsc(it.name) + ' ' + lh2Money(v) + '">'
+      h += '<div class="lhb2-pl" ' + lh2StockAttrs(it.ticker, it.name) + ' title="' + ldrEsc(it.name) + ' ' + lh2Money(v) + '">'
          + '<u>' + (i + 1) + '</u><s>' + ldrEsc(it.name) + '</s>'
          + '<em style="color:' + ldrPctClr(v) + '">' + lh2Money(v) + '</em></div>';
     });
@@ -22247,6 +22266,8 @@ function lh2Pills(rows){
 
 async function lh2Load(tab){
   var bd = $('lh2-body'); if (!bd) return;
+  // 榜单、席位和营业部共用一个容器，落盘预览和网络回填都要认当前视图。
+  var seq = ++LH2.viewSeq;
   LH2.view = 'list';
   bd.innerHTML = '<div style="color:var(--tx3);font-size:18px;padding:6px">加载中…</div>';
   lh2TabsPaint2();
@@ -22254,6 +22275,7 @@ async function lh2Load(tab){
   var _snName = (tab === 'hm') ? 'lhb_hm' : (tab === 'org' ? 'lhb_org' : 'lhb_all');
   try {
     var _sn = await api('/api/snapshot?name=' + _snName);
+    if (seq !== LH2.viewSeq) return;
     if (_sn && _sn.ok && _sn.payload && _sn.payload.ok) {
       lh2Paint(_sn.payload, tab);
       lh2Met(((_sn.payload.date || '') + ' · ' + (_sn.payload.count || 0) + ' 只上榜 · '
@@ -22261,9 +22283,11 @@ async function lh2Load(tab){
               + ' · 存档 ' + (_sn.saved_at || '')));
     }
   } catch (e) {}
+  if (seq !== LH2.viewSeq) return;
   var q = (tab === 'hm') ? '/api/lhb?board=hot_money'
         : '/api/lhb?board=' + (tab === 'org' ? 'org' : 'all');
   api(q).then(function(d){
+    if (seq !== LH2.viewSeq) return;
     if (!d || d._err || !d.ok) {
       bd.innerHTML = '<div style="color:var(--red);font-size:18px;padding:6px">龙虎榜不可用: '
                    + ldrEsc((d && (d.error || d._err)) || '') + '</div>';
@@ -22276,7 +22300,7 @@ async function lh2Load(tab){
             d.stale ? 'stale' : '');
     lh2PaintBtn();
     lh2Paint(d, tab);
-  }).catch(function(){ bd.innerHTML = '<div style="color:var(--red);font-size:18px;padding:6px">加载失败</div>'; });
+  }).catch(function(){ if (seq === LH2.viewSeq) bd.innerHTML = '<div style="color:var(--red);font-size:18px;padding:6px">加载失败</div>'; });
 }
 
 /* v2.323 (用户 m22464): 把「画龙虎榜榜单」抽出来 —— 存档预览与真数据共用同一段渲染,
@@ -22284,8 +22308,15 @@ async function lh2Load(tab){
 function lh2Paint(d, tab){
   var bd = $('lh2-body'); if (!bd || !d) return;
   tab = tab || 'all';
-  lh2Pills(d.rows || []);
-  var hd = $('lh2-head'); if (hd) hd.style.display = (tab === 'hm') ? 'none' : 'grid';
+  var empty = tab === 'hm'
+    ? !(d.hot_money || []).some(function(g){ return g.rows && g.rows.length; })
+    : !(d.rows && d.rows.length);
+  var hd = $('lh2-head'); if (hd) hd.style.display = (tab === 'hm' || empty) ? 'none' : 'grid';
+  lh2Pills(empty ? [] : d.rows || []);
+  if (empty) {
+    bd.innerHTML = '<div class="lhb2-empty">当前筛选暂无上榜记录</div>';
+    return;
+  }
   {
     var all = d.rows || [];
     var mx = 0.001;
@@ -22299,38 +22330,42 @@ function lh2Paint(d, tab){
         (g.rows || []).forEach(function(x, i){ h += lh2Row(x.ticker, x.name, x.change, x.net_value, '', x, i + 1); });
       });
       h += '</div>';
-      bd.innerHTML = h || '<div style="color:var(--tx3);font-size:18px;padding:6px">游资榜为空</div>';
+      bd.innerHTML = h;
       return;
     }
     all.forEach(function(r, i){ h += lh2Row(r.ticker, r.name, r.change, r.net_value, '', r, i + 1); });
     h += '</div>';
-    bd.innerHTML = h || '<div style="color:var(--tx3);font-size:18px;padding:6px">今日无龙虎榜</div>';
+    bd.innerHTML = h;
   }
 }
 
 /* 点股票 → 切右侧 K 线 + 进它的买卖席位 */
-function lh2Pick(code){
+function lh2Pick(code, name){
   lh2Pane('list');
-  lh2Inst(code);
+  lh2Inst(code, name);
 }
 
-function lh2Inst(code){
-  LH2.cur = code; LH2.view = 'inst';
+function lh2Inst(code, name){
+  if (!code) return;
+  var seq = ++LH2.viewSeq;
+  var nm = String(name || '').trim();
+  if (nm === String(code)) nm = '';
+  LH2.cur = code; LH2.curName = nm; LH2.view = 'inst';
   try { selectStock(code); } catch(e) {}     /* 用户 m15119 第③项: 右侧 K 线跟着切 */
   var hd = $('lh2-head'); if (hd) hd.style.display = 'none';
   var bd = $('lh2-body'); if (!bd) return;
   bd.innerHTML = '<div style="color:var(--tx3);font-size:18px;padding:6px">席位加载中…</div>';
   api('/api/lhb_inst?code=' + encodeURIComponent(code)).then(function(d){
+    if (seq !== LH2.viewSeq) return;
     if (!d || d._err || !d.ok) {
       bd.innerHTML = '<div style="color:var(--red);font-size:18px;padding:6px">席位不可用</div>';
       return;
     }
-    var nm = '';
-    try { nm = (window.KD && KD.name) || ''; } catch(e) {}
+    var meta = [nm ? code : '', d.date].filter(Boolean).join(' · ');
     var h = '<div class="lhb2-bar">'
           + '<a href="javascript:lh2Load(LH2.tab)">← 返回榜单</a>'
           + '<span style="color:var(--tx0);font-weight:600">' + ldrEsc(nm || code) + '</span>'
-          + '<span style="color:var(--tx3);font-size:16px">' + code + ' · ' + ldrEsc(d.date || '') + '</span>'
+          + '<span style="color:var(--tx3);font-size:16px">' + ldrEsc(meta) + '</span>'
           + '<span style="margin-left:auto;color:var(--tx3);font-size:16px">点任一行 → 看该席位近期操作</span>'
           + '</div>';
     (d.groups || []).forEach(function(g){
@@ -22353,7 +22388,7 @@ function lh2Inst(code){
       }
     });
     bd.innerHTML = h;
-  }).catch(function(){ bd.innerHTML = '<div style="color:var(--red);font-size:18px;padding:6px">加载失败</div>'; });
+  }).catch(function(){ if (seq === LH2.viewSeq) bd.innerHTML = '<div style="color:var(--red);font-size:18px;padding:6px">加载失败</div>'; });
 }
 
 /* v2.303d: /api/lhb_inst 的 buys/sells 每项**只有 {name,id}**, 没有金额 ——
@@ -22378,10 +22413,12 @@ function lh2SeatRow(x, side){
 /* 营业部画像。★ 「← 返回席位」用 LH2.cur —— 与 v2.299 修掉的那个 BUG 同源,
    绝不能再依赖一个从未定义的全局。 */
 function lh2Dept(id, name){
+  var seq = ++LH2.viewSeq;
   LH2.view = 'dept';
   var bd = $('lh2-body'); if (!bd) return;
   bd.innerHTML = '<div style="color:var(--tx3);font-size:18px;padding:6px">营业部加载中…</div>';
   api('/api/lhb_dept?id=' + encodeURIComponent(id)).then(function(d){
+    if (seq !== LH2.viewSeq) return;
     if (!d || d._err || !d.ok) {
       bd.innerHTML = '<div style="color:var(--red);font-size:18px;padding:6px">营业部不可用</div>';
       return;
@@ -22390,7 +22427,7 @@ function lh2Dept(id, name){
     var win = 0, lose = 0;
     rows.forEach(function(x){ if ((Number(x.change) || 0) > 0) win++; else if ((Number(x.change) || 0) < 0) lose++; });
     var h = '<div class="lhb2-bar">'
-          + '<a href="javascript:lh2Inst(LH2.cur)">← 返回席位</a>'
+          + '<a href="javascript:lh2Inst(LH2.cur, LH2.curName)">← 返回席位</a>'
           + '<span style="color:var(--tx0);font-weight:600">' + ldrEsc(d.name || name) + '</span>'
           + '<span style="color:var(--tx3);font-size:16px;margin-left:auto">近期上榜 ' + rows.length
           + ' 次 · 次日涨 <b style="color:var(--up);font-weight:600">' + win + '</b>'
@@ -22413,7 +22450,7 @@ function lh2Dept(id, name){
       var rt = Number(x.rank_type);
       var rtTxt = rt === 1 ? '3日榜' : (rt === 0 ? '1日榜' : '--');
       h += '<div class="lhb2-sr" style="white-space:nowrap;grid-template-columns:118px minmax(150px,1.4fr) 96px 104px 84px"'
-         + ' onclick="lh2Pick(\'' + (x.code || x.ticker || '') + '\')">'
+         + ' ' + lh2StockAttrs(x.code || x.ticker || '', x.name) + '>'
          + '<span style="color:var(--tx3);font-size:16px">' + ldrEsc(x.date || '') + '</span>'
          + '<span style="text-align:left;color:var(--tx0);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + ldrEsc(x.name || '') + '</span>'
          + '<span style="color:' + ldrPctClr(x.change) + '">' + (Number(x.change) || 0).toFixed(2) + '%</span>'
@@ -22422,7 +22459,7 @@ function lh2Dept(id, name){
          + '</div>';
     });
     bd.innerHTML = h;
-  }).catch(function(){ bd.innerHTML = '<div style="color:var(--red);font-size:18px;padding:6px">加载失败</div>'; });
+  }).catch(function(){ if (seq === LH2.viewSeq) bd.innerHTML = '<div style="color:var(--red);font-size:18px;padding:6px">加载失败</div>'; });
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -22662,7 +22699,7 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
     <span style="flex:1"></span>
     <span id="yt-msg" style="font-size:9px;color:var(--tx3);white-space:nowrap;text-align:right;min-width:0"></span>
     <button class="btn sm" onclick="ytRefresh()" style="font-size:10px;padding:0 6px" title="强制重算 (行业口径冷启约 7 秒)">⟳</button>
-    <button class="btn sm" onclick="ytClose()" style="font-size:10px;padding:0 5px" title="关闭 (ESC 也可)">✕</button>
+    <button class="win-close btn sm" aria-label="关闭窗口" onclick="ytClose()" style="font-size:10px;padding:0 5px" title="关闭 (ESC 也可)">✕</button>
   </div>
   <div id="yt-body" style="flex:1;min-height:0;position:relative;background:var(--bg0)"></div>
   <div id="yt-legend" style="flex-shrink:0;display:flex;align-items:center;gap:10px;padding:2px 10px;border-top:1px solid var(--bd);background:var(--bg2);font-size:9px;color:var(--tx3)">
@@ -22705,7 +22742,7 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
          用同花顺 fuyao 接口重建 行业 / 细分上级 / 概念 三张映射表; 后台跑 30~40 秒。
          已屏蔽的概念由 engine 读取层过滤, 重建后不会回到界面。 -->
     <button class="btn sm" id="board-rb-btn" onclick="boardRebuild()" style="font-size:10px;padding:0 6px" title="成分股重建 —— 用同花顺 fuyao 接口重建 行业 / 细分上级 / 概念 三张映射表（约 30~40 秒，只改写有变化的行；已屏蔽的概念不会回流）">成分股重建</button>
-    <button class="btn sm" onclick="boardClose()" style="font-size:10px;padding:0 5px" title="关闭 (ESC 也可)">✕</button>
+    <button class="win-close btn sm" aria-label="关闭窗口" onclick="boardClose()" style="font-size:10px;padding:0 5px" title="关闭 (ESC 也可)">✕</button>
   </div>
   <!-- ── 整页内容 (由 boardRenderAll 生成, 对应 TSP Page.tsx 的 return) ── -->
   <div id="board-body" style="flex:1;overflow-y:auto;min-height:0;display:flex;flex-direction:column"></div>
@@ -22730,17 +22767,17 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
     </span>
     <span style="flex:1"></span>
     <span style="display:inline-flex;align-items:center;gap:1px;padding:1px;border-radius:4px;border:1px solid var(--bd);background:var(--bg1)">
-      <button id="stk-tab-daily" onclick="stkSetView('daily')" style="font-size:11px;padding:2px 9px;border-radius:3px;cursor:pointer;border:none;background:transparent">日K</button>
-      <button id="stk-tab-minute" onclick="stkSetView('minute')" style="font-size:11px;padding:2px 9px;border-radius:3px;cursor:pointer;border:none;background:transparent">分时</button>
+      <button id="stk-tab-daily" onclick="stkSetView('daily')" class="stk-choice" aria-pressed="true">日K</button>
+      <button id="stk-tab-minute" onclick="stkSetView('minute')" class="stk-choice" aria-pressed="false">分时</button>
     </span>
     <span id="stk-range-wrap" style="display:inline-flex;align-items:center;gap:1px;padding:1px;border-radius:4px;border:1px solid var(--bd);background:var(--bg1)">
-      <button id="stk-r-6" onclick="stkSetRange(6)" style="font-size:11px;padding:2px 9px;border-radius:3px;cursor:pointer;border:none;background:transparent">半年</button>
-      <button id="stk-r-12" onclick="stkSetRange(12)" style="font-size:11px;padding:2px 9px;border-radius:3px;cursor:pointer;border:none;background:transparent">1年</button>
+      <button id="stk-r-6" onclick="stkSetRange(6)" class="stk-choice" aria-pressed="true">半年</button>
+      <button id="stk-r-12" onclick="stkSetRange(12)" class="stk-choice" aria-pressed="false">1年</button>
     </span>
     <!-- v2.414 (用户 m12706): 窗口版日K 的成交密集区开关 (与主图同一个指标, 独立记忆) -->
     <button id="stk-density" class="btn sm" onclick="stkToggleDensity()" style="font-size:11px;padding:0 6px" title="成交密集区(筹码分布) — 橙色虚线=筹码最密的价位, 虚线越实=筹码越多">▦</button>
     <button id="stk-big" class="btn sm" onclick="stkToggleBig()" style="font-size:11px;padding:0 7px" title="放大到全屏">⤢</button>
-    <button class="btn sm" onclick="stkClose()" style="font-size:11px;padding:0 7px" title="关闭 (ESC 也可)">✕</button>
+    <button class="win-close btn sm" aria-label="关闭窗口" onclick="stkClose()" style="font-size:11px;padding:0 7px" title="关闭 (ESC 也可)">✕</button>
   </div>
   <!-- v2.403 (用户 m09109): 左上信息区 + 日K/分时左右并列 -->
   <div id="stk-info" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:4px 12px 5px;border-bottom:1px solid var(--bd);background:var(--bg1);flex:0 0 auto;overflow:hidden"></div>
@@ -22787,7 +22824,7 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
     <span style="flex:1"></span>
     <span id="mkt-msg" style="font-size:9px;color:var(--tx2)"></span>
     <button class="btn sm" onclick="mktRefresh()" style="font-size:9px;padding:1px 7px" title="强制刷新">⟳</button>
-    <button class="btn sm" onclick="mktClose()" style="font-size:9px;padding:1px 7px" title="关闭 (Esc)">✕</button>
+    <button class="win-close btn sm" aria-label="关闭窗口" onclick="mktClose()" style="font-size:9px;padding:1px 7px" title="关闭 (Esc)">✕</button>
   </div>
   <div id="mkt-body" style="flex:1;overflow-y:auto;overflow-x:hidden;padding:6px;display:grid;grid-template-columns:repeat(12,1fr);grid-template-rows:repeat(23,minmax(32px,1fr));gap:6px;align-content:stretch"></div>
   <!-- v2.311: 市场环境页(TSP 同名模块)。与 #mkt-body 互斥, 默认隐藏。 -->
@@ -22944,7 +22981,7 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
     <button class="btn sm" id="rps-order" onclick="rpsToggleOrder()" style="font-size:9px;padding:1px 6px" title="切换每列顺序: 涨幅降序(强在上) / 升序(弱在上)">降序</button>
     <span id="rps-msg" style="flex:1;font-size:9px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right"></span>
     <button class="btn sm" onclick="rpsLoad(true)" style="font-size:10px;padding:0 6px" title="强制重算 (清缓存)">⟳</button>
-    <button class="btn sm" onclick="rpsClose()" style="font-size:10px;padding:0 5px" title="关闭 (ESC 也可)">✕</button>
+    <button class="win-close btn sm" aria-label="关闭窗口" onclick="rpsClose()" style="font-size:10px;padding:0 5px" title="关闭 (ESC 也可)">✕</button>
   </div>
 
   <!-- ── AI 轮动分析 (对应 TSP 顶部那块) ── -->
@@ -23151,7 +23188,7 @@ html[data-style321="off"] {
     <span id="ldr-msg" style="font-size:9px;color:var(--tx3);margin-left:8px"></span>
     <div style="margin-left:auto;display:flex;align-items:center;gap:3px">
       <button class="btn sm" onclick="ldrLoad(true)" style="font-size:9px;padding:1px 6px" title="重新拉取连板梯队">⟳</button>
-      <span class="x" onclick="ldrClose()" style="cursor:pointer;color:var(--tx2);font-size:11px;padding:0 3px" title="关闭">✕</span>
+      <span class="win-close x" aria-label="关闭窗口" onclick="ldrClose()" style="cursor:pointer;color:var(--tx2);font-size:11px;padding:0 3px" title="关闭">✕</span>
     </div>
   </div>
   <div id="ldr-top" style="flex:0 0 auto;padding:2px 8px 0"></div>
@@ -23216,6 +23253,7 @@ html[data-style321="off"] {
 .lhb2-pl>s{text-decoration:none;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lhb2-pl>em{font-style:normal;flex:0 0 auto;font-variant-numeric:tabular-nums}
 /* 席位 / 营业部 头部条 */
+.lhb2-empty{padding:20px 10px;color:var(--tx2);font-size:18px;text-align:center}
 .lhb2-bar{display:flex;align-items:center;gap:6px;padding:7px 10px;background:var(--bg2);
   border-bottom:1px solid var(--bd);font-size:18px;flex:0 0 auto}
 .lhb2-bar>a{color:var(--cyan);cursor:pointer;text-decoration:none;font-size:16px}
@@ -23248,7 +23286,7 @@ html[data-theme="light"] .lhb2-cpt>span{background:rgba(15,23,42,.05);color:var(
     <span id="lh2-subtabs" style="display:inline-flex;gap:2px;margin-left:4px"></span>
     <div style="margin-left:auto;display:flex;align-items:center;gap:3px">
       <button class="btn sm" onclick="lh2Refresh()" style="font-size:18px;padding:1px 6px" title="刷新">⟳</button>
-      <span class="x" onclick="lh2Close()" style="cursor:pointer;color:var(--tx2);font-size:22px;padding:0 3px" title="关闭">✕</span>
+      <span class="win-close x" aria-label="关闭窗口" onclick="lh2Close()" style="cursor:pointer;color:var(--tx2);font-size:22px;padding:0 3px" title="关闭">✕</span>
     </div>
   </div>
 
@@ -23285,17 +23323,17 @@ html[data-theme="light"] .lhb2-cpt>span{background:rgba(15,23,42,.05);color:var(
 <!-- v2.360d (用户 m38439/m38512): 顶栏指数栏右键菜单 —— 只给「沪深300」「中证500」两格用,
      原位替换成候选指数(候选里含本格默认值, 所以能随时切回)。菜单挂在 body 下, position:fixed,
      z-index 要高过所有窗口(10050 = 居中 K 线窗那层)。 -->
-<div id="idx-menu" style="position:fixed;display:none;z-index:10120;background:var(--win-glass);border:1px solid var(--bd2);border-radius:3px;box-shadow:0 6px 20px rgba(0,0,0,.55);padding:3px 0;min-width:300px;font-size:11px">
+<div id="idx-menu" style="position:fixed;display:none;z-index:10120;background:var(--win-glass);border:1px solid var(--bd2);border-radius:4px;box-shadow:0 6px 20px rgba(0,0,0,.55);padding:3px 0;min-width:300px;font-size:11px">
   <!-- v2.362 (用户 m39159): 标题行已删（用户要求去掉那句说明）;
        每项内容由 idxMenuOpen() 现拼, 含 名称/现价/涨跌幅/趋势 四段 -->
 </div>
 <!-- v2.309 (2026-11-14 用户 m17854): 股票行右键菜单 —— 原「操作」列的「买」按钮改成这里。
      菜单贴在鼠标右键点的右下方; 点菜单外任何位置(左键/右键)都关掉。 -->
-<div id="row-menu" style="position:fixed;display:none;z-index:10100;background:var(--win-glass);border:1px solid var(--bd2);border-radius:3px;box-shadow:0 6px 20px rgba(0,0,0,.55);padding:3px 0;min-width:132px;font-size:11px">
-  <div id="row-menu-title" style="padding:3px 10px 4px;color:var(--tx3);font-size:9px;border-bottom:1px solid var(--bd);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+<div id="row-menu" style="position:fixed;display:none;z-index:10100;background:var(--win-glass);border:1px solid var(--bd2);border-radius:4px;box-shadow:0 6px 20px rgba(0,0,0,.55);padding:3px 0;min-width:132px;font-size:11px">
+  <div id="row-menu-title" style="padding:3px 10px 4px;color:var(--tx2);font-size:9px;border-bottom:1px solid var(--bd);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
   <div class="rm-item" data-act="buy" style="padding:5px 12px;cursor:pointer;color:var(--tx0);white-space:nowrap">模拟买入</div>
   <div class="rm-item" data-act="alert" style="padding:5px 12px;cursor:pointer;color:var(--tx0);white-space:nowrap">价格预警</div>
-  <div class="rm-item" data-act="mtx" style="padding:5px 12px;cursor:pointer;color:var(--tx0);white-space:nowrap">加入多股同列 ›</div>
+  <div class="rm-item" data-act="mtx" title="点击选择同列布局" style="padding:5px 12px;cursor:pointer;color:var(--tx0);white-space:nowrap">加入多股同列 ›</div>
 </div>
 <div id="row-sub">
   <div class="rm-item" data-sub="2x1">2×1</div>
@@ -23661,7 +23699,7 @@ function mktPaintTitle(){
       +  'border-bottom:2px solid ' + (on ? 'var(--gold)' : 'transparent') + ';'
       +  'color:' + (on ? 'var(--gold)' : 'var(--tx2)') + ';'
       +  'cursor:' + (on ? 'default' : 'pointer') + '" '
-      +  'title="' + (on ? '当前页' : '点击切到' + MKT_TAB_LBL[p]) + '">'
+      +  (on ? 'aria-current="page"' : 'title="点击切到' + MKT_TAB_LBL[p] + '"') + '>'
       +  MKT_TAB_LBL[p] + '</span>';
   }
   box.innerHTML = h;
@@ -27669,7 +27707,7 @@ window.regToggleSig = regToggleSig;
     <span style="flex:1"></span>
     <button class="btn sm" onclick="mtxReload()" style="font-size:9px" title="全部重画 (重取数据)">⟳</button>
     <button class="btn sm" id="mtx-max" onclick="mtxToggleMax()" style="font-size:9px" title="最大化">▢</button>
-    <button class="btn sm" onclick="mtxClose()" style="font-size:9px" title="关闭">✕</button>
+    <button class="win-close btn sm" aria-label="关闭窗口" onclick="mtxClose()" style="font-size:9px" title="关闭">✕</button>
   </div>
   <div id="mtx-grid" style="flex:1;display:grid;gap:3px;padding:3px;min-height:0"></div>
 </div>
@@ -28476,12 +28514,13 @@ function mtxMenuOpen(e, idx) {
   var m = $('mtx-menu'); if (!m) return;
   var s = mtxSlot(idx); if (!s) return;
   mtxSt.menuIdx = idx;
-  var canMain = (s.t === 'stock' || s.t === 'sector' || s.t === 'index');
+  var stock = s.t === 'stock';
+  var canMain = stock || s.t === 'sector' || s.t === 'index';
   m.innerHTML =
-      '<div class="mtx-mi" onmousedown="mtxAct(\'buy\')">模拟买入</div>'
-    + '<div class="mtx-mi mtx-danger" onmousedown="mtxAct(\'del\')">从这删除</div>'
-    + (canMain ? '<div class="mtx-mi" onmousedown="mtxAct(\'main\')">主图展示</div>' : '')
-    + ((s.t === 'stock') ? '<div class="mtx-mi" onmousedown="mtxAct(\'alert\')">价格预警</div>' : '');
+      (canMain ? '<div class="mtx-mi" onmousedown="mtxAct(\'main\')">主图展示</div>' : '')
+    + (stock ? '<div class="mtx-mi" onmousedown="mtxAct(\'alert\')">价格预警</div>'
+             + '<div class="mtx-mi" onmousedown="mtxAct(\'buy\')">模拟买入</div>' : '')
+    + '<div class="mtx-mi mtx-danger" onmousedown="mtxAct(\'del\')">移出本格</div>';
   m.style.display = 'block';
   var w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.min(e.clientX + 2, window.innerWidth - w - 4) + 'px';
@@ -28493,6 +28532,7 @@ function mtxAct(act) {
   mtxMenuClose();
   if (!s) return;
   if (act === 'del') { mtxSet(idx, null); mtxRender(); return; }
+  if ((act === 'buy' || act === 'alert') && s.t !== 'stock') return;
   if (act === 'buy') { if (typeof simBuy === 'function') simBuy(s.c); return; }
   if (act === 'alert') {
     if (typeof openAlertWin === 'function') openAlertWin(s.c, mtxLabelOf(s), window.innerWidth / 2 - 120, window.innerHeight / 3);

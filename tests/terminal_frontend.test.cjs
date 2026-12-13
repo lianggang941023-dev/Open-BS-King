@@ -27,7 +27,7 @@ function scene(){
   function node(){
     const attrs=new Map();
     return {style:{setProperty:noop},value:'',setAttribute:(k,v)=>attrs.set(k,v),
-      hasAttribute:k=>attrs.has(k),removeAttribute:k=>attrs.delete(k),querySelectorAll:()=>[]};
+      getAttribute:k=>attrs.get(k),hasAttribute:k=>attrs.has(k),removeAttribute:k=>attrs.delete(k),querySelectorAll:()=>[]};
   }
   const c={pending,timers,draws,posts,dialogs,$:id=>nodes[id]??=node(),
     api:url=>new Promise(done=>pending.push({url,done})),
@@ -166,14 +166,160 @@ test('only the most recent confirmed stock can enable the chart action',async()=
 test('compact controls preserve measured outer dimensions and skip hidden buttons',()=>{
   const boxes=[[59,15],[25,13],[29.625,13],[0,0]];
   const buttons=boxes.map(([width,height])=>({getBoundingClientRect:()=>({width,height}),
-    style:{},classList:{add(cls){this.cls=cls}}}));
-  const first=html.indexOf('(function(){',html.indexOf('统一读完尺寸'));
-  const end=html.indexOf('})();',first);
-  assert.ok(first>0&&end>first);
-  vm.runInNewContext(html.slice(first,end+5),{document:{querySelectorAll:()=>buttons}});
+    style:{},classList:{contains:()=>false,add(cls){this.cls=cls}}}));
+  const settings={offsetWidth:29,offsetHeight:11,style:{},classList:{contains:k=>k==='ds-test',add:noop},
+    getBoundingClientRect:()=>({width:21,height:8})};
+  const c={buttons,settings};
+  vm.runInNewContext(extract('fitCompactLabels')+'\nfitCompactLabels([...buttons,settings])',c);
+  assert.deepEqual(settings.style,{width:'29px',height:'11px'});
   for(const [i,b] of buttons.entries()){
     if(!boxes[i][0]){assert.deepEqual(b.style,{});continue}
     assert.equal(b.classList.cls,'compact-label');
     assert.deepEqual(b.style,{width:boxes[i][0]+'px',height:boxes[i][1]+'px'});
   }
+});
+
+// Exercise the real templates and event handlers on fixture data, with no service calls.
+function windows(names,overrides={}){
+  const c=Object.assign(scene(),overrides);
+  vm.runInNewContext(names.split(/\s+/).map(extract).join('\n'),c);
+  return c;
+}
+test('only auction tables offer a switchable code / float column, without losing the saved side',()=>{
+  const c=windows('resetTableHead isAucMode setDragonHead peakMark _lpCdClick',{
+    sortTable:k=>{c.key=k},_lpCdFired:false
+  });
+  for(const side of ['cap','code']){
+    c.AUC_CD_SIDE=side;
+    for(const mode of ['auction','100','55','20','ai','smart','glue','wave','rebound','dragon','auction2']){
+      if(mode==='dragon')c.setDragonHead();else c.resetTableHead(mode);
+      const th=c.$('tbl-head').innerHTML.match(/<th\b.*?<\/th>/g)[1];
+      if(['auction','auction2'].includes(mode)){
+        assert.match(th,/data-col2="mcap_f"/);
+        assert.match(th,/_lpCdDown/);
+        assert.match(th,/代码.*流通值/);
+      }else{
+        assert.match(th,/>代码<\/th>/);
+        assert.doesNotMatch(th,/mcap_f|hdr-swap|_lpCd/);
+      }
+      if(mode!=='dragon'){
+        c.key=null;
+        vm.runInNewContext('(function(event){'+th.match(/onclick="([^"]+)"/)[1]+'})({})',c);
+        assert.equal(c.key,side==='cap'&&mode.startsWith('auction')?'mcap_f':'code',mode);
+      }
+      if(mode==='glue')assert.match(c.$('tbl-head').innerHTML,/data-col="mcap_f".*流通市值/);
+      assert.equal(c.AUC_CD_SIDE,side);
+    }
+  }
+});
+test('board labels follow the current category, including the hero, matrix and leaders',()=>{
+  const c=windows('boardKindLabel boardHeroHtml boardRailHtml boardFocusBodyHtml bEsc bPctCol',{
+    boardSt:{q:''},B_COL:{}
+  });
+  for(const [kind,label] of [['industry','行业'],['concept','概念'],['industry','行业']]){
+    c.boardSt.kind=kind;
+    const hero=c.boardHeroHtml([]);
+    assert.ok(hero.includes('最强'+label)&&hero.includes('涨跌'+label));
+    assert.ok(c.boardRailHtml([]).includes(label+'矩阵'));
+    assert.ok(c.boardFocusBodyHtml({},{members:[]}).includes('本'+label+'三龙头'));
+  }
+});
+test('range controls retain a single pressed choice through navigation and resize',()=>{
+  const c=windows('stkPaintHead',{stkSt:{list:[],view:'daily'},stkTag:()=>null});
+  for(const m of [6,12,6]){
+    c.stkSt.months=m;c.stkPaintHead();
+    for(const n of [6,12])assert.equal(c.$('stk-r-'+n).getAttribute('aria-pressed'),String(n===m));
+  }
+});
+test('an index or sector cannot dispatch a stock action from the matrix menu',()=>{
+  const calls=[];
+  const c=windows('mtxMenuOpen mtxAct mtxMenuClose',{mtxSt:{},mtxSlot:()=>c.slot,
+    simBuy:k=>calls.push(k),openAlertWin:()=>calls.push('alert'),mtxLabelOf:()=>'',innerWidth:1400,innerHeight:900});
+  for(const t of ['index','sector','stock']){
+    c.slot={t,c:'fixture'};
+    for(const action of ['buy','alert']){
+      c.mtxMenuOpen({clientX:200,clientY:200},0);
+      const menu=c.$('mtx-menu').innerHTML;
+      assert.ok(menu.includes('主图展示')&&menu.includes('移出本格'));
+      assert.equal(menu.includes('模拟买入'),t==='stock');
+      assert.equal(menu.includes('价格预警'),t==='stock');
+      c.mtxAct(action);
+    }
+  }
+  assert.deepEqual(calls,['fixture','alert']);
+});
+function ranking(){
+  return windows('lh2StockAttrs ldrEsc lh2Inst lh2Pick lh2Dept lh2Load lh2Paint lh2Pills lh2Row lh2Money ldrPctClr',{
+    LH2:{cur:'',viewSeq:0,tab:'all'},lh2Pane:noop,lh2TabsPaint2:noop,
+    lh2Met:noop,lh2When:noop,lh2PaintBtn:noop,selectStock:noop,KD:{name:'旧图名称'}
+  });
+}
+test('ranking names travel with the clicked code and empty filters remove stale cards',()=>{
+  const c=ranking();
+  const row={name:'样本"甲"',ticker:'000530',net_value:12};
+  c.lh2Paint({rows:[row]},'all');
+  for(const id of ['lh2-pills','lh2-body']){
+    const markup=c.$(id).innerHTML;
+    assert.match(markup,/data-code="000530" data-name="样本&quot;甲&quot;"/);
+    assert.match(markup,/lh2Pick\(this.dataset.code, this.dataset.name\)/);
+  }
+  c.lh2Paint({hot_money:[],rows:[]},'hm');
+  assert.equal(c.$('lh2-pills').innerHTML,'');
+  assert.match(c.$('lh2-body').innerHTML,/暂无上榜记录/);
+});
+test('stale ranking, department and seat responses cannot overwrite a newer stock',async()=>{
+  const c=ranking(),bd=c.$('lh2-body');
+  const list=c.lh2Load('all');
+  c.pending.shift().done({});await list;
+  const refresh=c.pending.shift();
+  c.lh2Pick('000530','样本甲');const first=c.pending.shift();
+  c.lh2Pick('000531','样本乙');c.pending.shift().done({ok:true,date:'2026-12-11'});await tick();
+  const current=bd.innerHTML;
+  assert.match(current,/样本乙/);assert.equal(current.match(/000531/g).length,1);
+  first.done({ok:true,date:'yesterday'});refresh.done({ok:true,rows:[]});await tick();
+  assert.equal(bd.innerHTML,current);
+  c.lh2Dept('x','营业部');const old=c.pending.shift();
+  c.lh2Inst(c.LH2.cur,c.LH2.curName);c.pending.shift().done({ok:true,date:'2026-12-11'});
+  old.done({ok:false});await tick();assert.equal(bd.innerHTML,current);
+  c.lh2Pick('000532');c.pending.shift().done({ok:true});await tick();
+  assert.equal(bd.innerHTML.match(/000532/g).length,1);
+  assert.doesNotMatch(bd.innerHTML,/旧图名称|样本乙/);
+});
+test('both history views render full dates, names and 100% rows and refit when a row overflows',()=>{
+  const c=windows('auctionSummaryWidths auctionTradeWidths aucHisPaint auc2HisPaint aucHisFit auc2HisFit _ahTooWide _mwEsc _mwClr aucHisTypeHtml aucHisTypeCls aucHisTypeCol aucHisPct aucHisW aucHisWc auc2TierHtml auc2TierCls auc2TierCol auc2Vr5',{
+    AUC_HIS:{},AUC_HIS_LBL:{},AUC2_HIS:{},AUC2_HIS_LBL:{},AUC2_HIS_TIER_LBL:{},
+    AUC2_VR_HI:1.5,AUC2_VR_MID:1.3,mwMet:noop,mwTabs:noop,mwBody:id=>c.$(id)
+  });
+  const group={n:2,o:{avg:11.21,win:100},c:{avg:-11.13,win:0}};
+  const fixture={meta:{days:2,n_used:2},cap:'zt',types:[{...group,type:'首板'}],
+    tiers:[{...group,key:'h15',label:'>1.5'}],total:group,
+    rows:[{code:'000530',name:'四字简称',date:'2026-12-11',apct:4.25,vr5:2.5,r1o:11.21,r1c:-11.13}]};
+  for(const prefix of ['auc','auc2']){
+    const bd=c.$(prefix+'-his-win');
+    const row={clientWidth:730,get scrollWidth(){return 28*parseInt(bd.style.fontSize)+6*8}};
+    Object.assign(bd,{children:[{}],clientHeight:780,querySelector:()=>null,
+      querySelectorAll:sel=>sel==='.mw-row'?[row]:[]});
+    c[prefix+'HisPaint'](fixture);
+    for(const s of ['100.0%','+11.21%','-11.13%','2026-12-11','四字简称','000530'])assert.ok(bd.innerHTML.includes(s),s);
+    assert.equal(bd.style.fontSize,'24px');
+    row.clientWidth=610;c[prefix+'HisFit'](bd);
+    assert.equal(bd.style.fontSize,'20px');
+  }
+});
+test('market tabs mark just the current page, and empty monitoring results cannot be cleared',()=>{
+  const c=windows('mktPaintTitle mktMonRender',{MKT_TAB_DEF:['overview','regime'],
+    MKT_TAB_LBL:{overview:'市场总览',regime:'市场环境'},mktSt:{monTab:'result',mon:{results:[]}},
+    mEsc:String,mPctCol:noop,mNum:String,mPct:String});
+  for(const page of c.MKT_TAB_DEF){
+    c.mktSt.page=page;c.mktPaintTitle();
+    const h=c.$('mkt-tags').innerHTML;
+    assert.ok(h.includes('aria-current="page">'+c.MKT_TAB_LBL[page]));
+    assert.doesNotMatch(h,/当前页/);
+    assert.equal((h.match(/aria-current/g)||[]).length,1);
+  }
+  c.mktMonRender();
+  assert.equal(c.$('mkt-mon-clear').disabled,true);
+  c.mktSt.mon.results.push({code:'000530',hit_price:10,hit_pct:4,target:10});
+  c.mktMonRender();
+  assert.equal(c.$('mkt-mon-clear').disabled,false);
 });
