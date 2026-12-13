@@ -10431,7 +10431,9 @@ var MW = {};   // 新面板公共状态
     //   而且逐笔多了不会把整页字压到 9px，滚动看即可。
     + '#auc-his-win .mw-bd,#auc2-his-win .mw-bd{overflow:hidden;display:flex;flex-direction:column;padding:7px 9px}'
     + '.ah-fix{flex:0 0 auto}'
-    + '.ah-fix .mw-row,.ah-scroll .mw-row{column-gap:clamp(6px,.32em,9px);font-variant-numeric:tabular-nums}'
+    // 行内间隔必须窄：aucHisFit 按「固定区 + 列宽」二分算字号，列间隔越大字号越小。
+    // 实测 25px 字号下 .32em≈7.7px 会把两个战绩窗从 25px 压到 24px，故上限收到 6px。
+    + '.ah-fix .mw-row,.ah-scroll .mw-row{column-gap:clamp(4px,.16em,6px);font-variant-numeric:tabular-nums}'
     + '.ah-fix .ah-r:nth-child(5){position:relative}'
     + '.ah-fix .ah-r:nth-child(5)::before{content:"";position:absolute;left:-4px;top:15%;bottom:15%;border-left:1px solid var(--bd2)}'
     + '.ah-scroll{flex:1 1 auto;min-height:5em;overflow:auto}'
