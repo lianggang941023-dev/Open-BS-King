@@ -3673,10 +3673,16 @@ def get_trading_status():
 def fetch_sina(codes):
     """实时行情统一入口 (v1 数据源设置 2026-08-29)
     原新浪直连 → datasource.fetch_realtime: 主源失败自动降级备源,
-    解析器按源切换 (sina/tencent), 返回结构不变, 调用点零改动"""
-    if not codes: return {}
-    batch = ds.get('online', 'realtime', {}).get('batch_size', 50)
-    return ds.fetch_realtime(list(codes[:batch]), batch_size=batch)
+    解析器按源切换 (sina/tencent), 返回结构不变, 调用点零改动
+
+    v2.470 (2026-12-13 用户 m36973): **不再在这里截断**。
+      原来 `codes[:batch]` + fetch_realtime 内部再 `[:batch_size]` = 双重截断,
+      概念板块 (74.4% 成分股 >50 只) 点进去只能看到前 50 只, 且界面无任何提示。
+      现在分批全部交给 fetch_realtime 内部按源的真实容量做 (实测新浪 889 / 腾讯 900)。
+    """
+    if not codes:
+        return {}
+    return ds.fetch_realtime(list(codes))
 
 
 # ---- v2.236 (2026-10-29 用户 m11003): 银行避险情绪浮窗 ----
@@ -8895,7 +8901,11 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 prices[p['code']] = round(price, 2) if price > 0 else 0
                 if price <= 0: continue
                 kline = load_csv_kline(p['code'])
-                for tr in account.check_discipline(p, price, kline):
+                # v2.470 (AI复核 P0-07): 今日最低价取**实时**, 不能拿本地K线末根(上一交易日)
+                _tlow = q.get('low', 0) or 0
+                _tdate = str(q.get('qdate') or '')
+                for tr in account.check_discipline(p, price, kline,
+                                                   today_low=_tlow, today_date=_tdate):
                     tr['code'] = p['code']
                     tr['name'] = p['name']
                     tr['trigger_price'] = price
@@ -9209,10 +9219,16 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 body = self._read_json_body()
                 cash = _safe_float(body.get('initial_cash'), 1_000_000)
                 with ACCOUNT_LOCK:
-                    acc = SimAccount(initial_cash=cash)
+                    # v2.470 (AI复核 P0-08b): 原写法 SimAccount(initial_cash=cash) 会在构造函数里
+                    #   load() 旧 sim_state.json, 把刚传入的 cash 覆盖回老的 initial_cash →
+                    #   传多少都不生效, 重置后还是上次的金额。现在先读旧状态, 再显式覆盖。
+                    acc = SimAccount()
+                    acc.initial_cash = cash
                     acc.reset()
                     clear_sim_history_cache()  # v2.65: 重置联动清空历史收益记录
-                    self._json({'ok': True, 'msg': f'模拟账户已重置 (初始{cash:,.0f}), 历史收益已清空'})
+                    _ok = acc.save()
+                    self._json({'ok': bool(_ok), 'msg': f'模拟账户已重置 (初始{cash:,.0f}), 历史收益已清空'
+                                + ('' if _ok else ' —— ⚠️ 写盘失败, 已记录日志')})
 
             elif path == '/api/scan/cache/prices':
                 # v2.106 (2026-09-21): 前端刷完实时价回写落盘槽 (只价格字段, 见 _patch_scan_slot)
@@ -10244,6 +10260,11 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             return
 
         # 拼接实时价
+        # v2.470 (2026-12-13 用户 m36973, AI复核 P0-02b): 日期改用**行情自报的成交日期**
+        #   旧代码 today_str = datetime.now()，周末/非交易日点开个股，
+        #   live_bar 会拿周五的价写成「今天」的 K 线（实测周六写出 2026-12-12，
+        #   而真实交易日是 2026-12-11）→ 多一根日期错误的 bar。
+        #   现在优先用 qd['qdate']（新浪/腾讯都带），取不到才退回 now()。
         today_str = datetime.now().strftime('%Y-%m-%d')
         stock_name = ''
         try:
@@ -10251,6 +10272,10 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             if q and sina_code in q and q[sina_code].get('price', 0) > 0:
                 qd = q[sina_code]
                 stock_name = qd.get('name', '')
+                # v2.470: 行情自报成交日优先 (格式 YYYY-MM-DD, 已是标准化过的)
+                _qd_date = str(qd.get('qdate') or '').strip()
+                if len(_qd_date) == 10 and _qd_date[4] == '-':
+                    today_str = _qd_date
                 # v2.65a (2026-09-09 龙版传媒事故): 停牌股新浪 price=昨收>0(骗过price守卫)但 open=0
                 # → 原逻辑误拼 当日 O=0 C=H=L=昨收 V=0 畸形bar, 前端画出"今日开盘价0";
                 # open<=0 = 当日无行情(停牌/未交易), 跳过拼接 (名字照常取)
@@ -10261,7 +10286,9 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                         'close': qd['price'],
                         'high': max(qd.get('high', 0), qd['price']),
                         'low': min(qd.get('low', qd['price']), qd['price']) if qd.get('low', 0) > 0 else qd['price'],
-                        'volume': qd.get('volume', 0) / 100,  # 新浪返回股, CSV存手, 除100对齐
+                        # v2.470: 新浪/腾讯两个源现在**都**返回「股」(腾讯已在 datasource 里 ×100 换算),
+                        #         CSV 存「手」故除 100 —— 口径统一，与数据源无关
+                        'volume': qd.get('volume', 0) / 100,
                     }
                     # 避免非交易时段新增重复K线: 最后一根已是今日则替换, 否则仅当数据不同时才追加
                     last = data[-1]
@@ -10431,10 +10458,13 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             self._json({'error': '指数无个股分析', 'is_index': True})
             return
         num = code[2:] if code.startswith(('SZ', 'SH', 'sz', 'sh')) else code
-        prefix = 'SH' if (num.startswith('6') or num.startswith('9')) else 'SZ'
+        # v2.470 (2026-12-13 AI复核 P1-09): 原判据 `6或9开头=SH, 其余=SZ` 漏了北交所 ——
+        #   920xxx 被拼成 SH920xxx、430xxx/830xxx 被拼成 SZ4xxxxx, 实时价恒为 0 →
+        #   北交所个股点进详情页永远「无实时行情」。统一走 mcap.prefixed() (全仓唯一口径)。
+        prefix = mcap.prefixed(num)[:2]
         full_code = prefix + num
-        # Sina API 需要小写前缀
-        sina_code = prefix.lower() + num
+        # Sina/腾讯 API 前缀: 本地文件名用 BZ, 行情源要 bj (与 server.py:10245 同一处理)
+        sina_code = ('bj' if prefix == 'BZ' else prefix.lower()) + num
 
         # 取实时价
         rt = fetch_sina([sina_code]).get(sina_code, {})

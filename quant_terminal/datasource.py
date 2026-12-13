@@ -24,6 +24,38 @@ from datetime import datetime
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CFG_FILE = os.path.join(BASE_DIR, 'quant_terminal', 'data_sources.json')
 
+
+# ============================================================
+# v2.470 (2026-12-13): 实时行情单次请求容量 —— 实测值, 不要凭猜
+# ============================================================
+# 背景 (用户 m36973 按 AI 复核结论优化, P0-01):
+#   旧代码有**两层截断**: server.fetch_sina 截一次 codes[:batch],
+#   datasource.fetch_realtime 内部又各截一次 codes[:batch_size]。
+#   ⇒ 概念板块 242 个里 180 个 (74.4%) 成分股 >50, 点进去只能看到前 50 只,
+#     而且被丢掉的那些在 server.py:8463 又被 `price>0` 过滤掉, **界面上毫无提示**。
+#
+# 实测 (2026-12-13 11:52, 芯片概念 947 只做素材, 二分找边界):
+#   新浪 hq.sinajs.cn：889 只 OK / 890 只 FAIL
+#   腾讯 qt.gtimg.cn ：900 只 OK / 901 只 FAIL
+#   失败形态是**整个请求返回空** (URL 过长被拒), 不是部分缺失 ⇒ 宁可保守取值。
+#
+# 设计:
+#   · CAP_* 是**硬上限**, 单次请求不得超过, 否则整批归零。
+#   · fetch_realtime 现在会**自动分批循环**, 传多少只都行 —— 调用方不用再自己切。
+BATCH_CAP_SINA = 800        # 新浪硬上限 889, 留 89 只余量
+BATCH_CAP_TENCENT = 800     # 腾讯硬上限 900, 留 100 只余量
+BATCH_CAP_DEFAULT = 800     # 未知源按 800
+
+
+def batch_cap(provider: str = '') -> int:
+    """某个源单次请求的安全容量"""
+    p = (provider or '').lower()
+    if p == 'sina':
+        return BATCH_CAP_SINA
+    if p == 'tencent':
+        return BATCH_CAP_TENCENT
+    return BATCH_CAP_DEFAULT
+
 DEFAULT_CONFIG = {
     'version': 2,
     'online': {
@@ -744,12 +776,20 @@ def _fetch_tencent(codes: list) -> dict:
         except ValueError:
             continue
         chg = (price - prev) / prev * 100 if prev > 0 else 0
+        # v2.470 (2026-12-13 用户 m36973, AI复核 P0-02): 成交量单位统一成**股**
+        #   ⚠️ 这是 AGENTS.md 里那条铁律的代码级体现:
+        #     「不要把实时价格源从新浪切到腾讯 —— 新浪 volume 单位是股、腾讯是手,
+        #      换了等于全市场成交量口径差 100 倍, 而且不报错」
+        #   旧代码: 这里给「手」，server.py:10264 又对两个源**都**除 100 转手入库,
+        #           ⇒ 走腾讯兜底时成交量小了 100 倍 (新浪/100 正确，腾讯应 ×100/100=原值)。
+        #   现在: 这里直接 ×100 转成**股**, 与新浪同口径；下游 /100 后两源都正确得到「手」。
+        vol_shares = int(float(fs[6]) * 100) if fs[6] else 0   # 手 → 股
         results[sc] = {
             'name': fs[1], 'price': price, 'prev_close': prev,
             'high': float(fs[33]) if fs[33] else 0,
             'low': float(fs[34]) if fs[34] else 0,
             'open': float(fs[5]) if fs[5] else 0,
-            'volume': int(float(fs[6])) if fs[6] else 0,   # 腾讯成交量=手
+            'volume': vol_shares,   # v2.470: 已换算成股, 与新浪口径一致
             'amount_yi': round(float(fs[37]) / 10000, 2) if len(fs) > 37 and fs[37] else 0,  # 成交额万→亿
             # v2.434: [38] 换手率%(流通股本口径) / [49] 量比 —— 详情页「换手(现)」「量比」直接用
             'turnover': (float(fs[38]) if len(fs) > 38 and fs[38] else None),
@@ -806,30 +846,49 @@ def _overlay_names(out: dict) -> None:
             dd['name'] = n
 
 
-def fetch_realtime(codes: list, batch_size: int = 50) -> dict:
-    """实时行情统一入口: primary → 失败降级 backup。
-    返回 {sc: {...}}, LAST_REALTIME_SOURCE 记录实际源 (降级可见)"""
+def fetch_realtime(codes: list, batch_size: int = 0) -> dict:
+    """实时行情统一入口: primary → 失败降级 backup。**自动分批, 传多少只都行**。
+    返回 {sc: {...}}, LAST_REALTIME_SOURCE 记录实际源 (降级可见)
+
+    v2.470 (2026-12-13): 原来是 `codes[:batch_size]` 一刀截断 —— 配合 server.fetch_sina
+    的又一层截断, 概念板块 (74.4% 成分股 >50) 点进去只能看到前 50 只。
+    现在改成按 batch_cap(provider) 自动循环取全, 截断只发生在**单次请求**这一层。
+    """
     if not codes:
         return {}
     cfg = get('online', 'realtime', {})
     primary = cfg.get('primary', 'sina')
     backup = cfg.get('backup', 'tencent')
-    last_err = ''
     for provider in (primary, backup):
-        try:
+        chunk = int(batch_size) if batch_size and int(batch_size) > 0 else batch_cap(provider)
+        chunk = max(1, min(chunk, batch_cap(provider)))   # 永不超过实测硬上限
+        out, last_err, tried = {}, '', 0
+        # dict.fromkeys 去重且保序: 热门概念常被重复传入同一只票
+        uniq = list(dict.fromkeys(codes))
+        for i in range(0, len(uniq), chunk):
+            part = uniq[i:i + chunk]
+            tried += 1
+            try:
+                got = _fetch_sina(part) if provider == 'sina' else _fetch_tencent(part)
+                if got:
+                    out.update(got)
+                else:
+                    last_err = f'{provider}: 第{tried}批空数据'
+            except Exception as e:
+                last_err = f'{provider}: 第{tried}批 {str(e)[:50]}'
+            # 只在一批**全空**时才提前放弃: 单批偶发失败不该拖垮整次
+            if not got and not out:
+                break
+            if i + chunk < len(uniq):
+                time.sleep(0.05)      # 轻微间隔, 防被风控当扫描
+        if out:
             if provider == 'sina':
-                out = _fetch_sina(list(codes[:batch_size]))
-            else:
-                out = _fetch_tencent(list(codes[:batch_size]))
-            if out:
-                if provider == 'sina':
-                    _overlay_names(out)   # v2.37: 新浪 name=公司全称 → 换成腾讯简称
-                LAST_REALTIME_SOURCE.update({'source': provider, 'ts': time.time(), 'err': ''})
-                _note_qdate(out)      # v2.118: 顺手记下源报的成交日期 (零额外请求)
-                return out
+                _overlay_names(out)   # v2.37: 新浪 name=公司全称 → 换成腾讯简称
+            LAST_REALTIME_SOURCE.update({'source': provider, 'ts': time.time(), 'err': ''})
+            _note_qdate(out)      # v2.118: 顺手记下源报的成交日期 (零额外请求)
+            return out
+        if not last_err:
             last_err = f'{provider}: 空数据'
-        except Exception as e:
-            last_err = f'{provider}: {str(e)[:60]}'
         time.sleep(0.3)
     LAST_REALTIME_SOURCE.update({'source': '', 'ts': time.time(), 'err': last_err})
     return {'_err': last_err}

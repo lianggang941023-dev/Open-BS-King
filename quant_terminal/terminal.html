@@ -18446,13 +18446,21 @@ function boardSortRows(){
 async function boardSelect(name, silent){
   if(!name) return;
   boardSt.sel=name;
+  // v2.470 (2026-12-13 AI复核 P1-11): 连点两个板块时，先发的请求可能后返回，
+  //   用它**过期的**成分股把刚选中的板块覆盖掉（界面显示的板块名是 B，
+  //   成分股列表却是 A 的）。用一个自增序号做「只认最后一次点击」的闸。
+  boardSt.memSeq=(boardSt.memSeq||0)+1;
+  var _seq=boardSt.memSeq;
+  boardSt.mem=null;          // 立刻清空，避免渲染上一个板块的残留成分股
   boardRenderAll();          // 先把选中态和骨架画出来
   var url='/api/board_members?kind='+encodeURIComponent(boardSt.kind)
          +'&level='+boardSt.level+'&name='+encodeURIComponent(name)+'&limit=400';
   try{
     var d=await api(url);
+    if(_seq!==boardSt.memSeq) return;      // 已经被更晚的点击取代 → 丢弃本次结果
     if(!silent || (d&&d.ok)){ boardSt.mem=d; boardRenderFocus(); boardStash(); }
   }catch(e){
+    if(_seq!==boardSt.memSeq) return;
     boardSt.mem={ok:false,error:String(e&&e.message||e)};
     boardRenderFocus();
   }

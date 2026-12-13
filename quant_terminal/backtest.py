@@ -54,14 +54,22 @@ def preload_all(verbose=True) -> Tuple[Dict, Dict]:
 # 2. 动态建池 (MA筛选, 毫秒级)
 # ============================================================
 
-def build_pool_for_date(all_closes: Dict, target_date: str) -> List[str]:
-    """对指定日期, 用 MA21>MA55>MA120 AND close>MA21 筛选池子"""
+def build_pool_for_date(all_closes: Dict, target_date: str, strict: bool = True) -> List[str]:
+    """对指定日期, 用 MA21>MA55>MA120 AND close>MA21 筛选池子
+
+    v2.470 (2026-12-13 AI复核 P0-05): 新增 strict —— 旧代码只把指针退到「不晚于
+      target_date 的最后一根」，**不校验它是不是 target_date 当天**。
+      于是 target_date 那天停牌的股票，会拿它停牌前那根（可能是几周前）的收盘价
+      算出 MA，然后被当成「target_date 当天符合均线多头」选进池子 —— 回测的池子
+      里混进了当天根本没交易的票。strict=True 时要求 closes[idx][0] == target_date。
+    """
     pool = []
     for code, closes in all_closes.items():
         idx = len(closes) - 1
         while idx >= 0 and closes[idx][0] > target_date:
             idx -= 1
         if idx < 120: continue
+        if strict and closes[idx][0] != target_date: continue   # v2.470: 当天无K线 → 不在池
         valid = [c[1] for c in closes[:idx+1]]
         close = valid[-1]
         ma21 = sum(valid[-21:]) / 21
@@ -133,6 +141,8 @@ def run_backtest(lookback_days: int = 60, start: str = '', end: str = '',
 
     for di, target_date in enumerate(bt_dates):
         pool = build_pool_for_date(all_closes, target_date)
+        # v2.470 (2026-12-13 AI复核 P0-03): 同上 —— 行业/概念加分走当天口径，避免未来函数
+        engine._asof_for_ma = target_date
         if verbose and di % 5 == 0:
             print(f'  [{di+1}/{len(bt_dates)}] {target_date} 池{len(pool)}只 '
                   f'信号{len(all_signals)} {time.time()-t0:.0f}s')
@@ -154,17 +164,25 @@ def run_backtest(lookback_days: int = 60, start: str = '', end: str = '',
                 continue
 
             fwd = calc_forward(all_closes, code, target_date, holds)
+            # v2.470 (2026-12-13 AI复核 P1-10): 这里原来读的是 m1_key_point / m2_volume /
+            #   m3_position / m4_ashare 四个**早已不存在的旧字段名**, scan_single 现在的返回是
+            #   breakout / m4_verify / consensus / discipline... → 第一次循环就 KeyError,
+            #   整个历史回测根本跑不完(被 except 吞掉就变成「0 信号」)。改用 .get 容错取值。
+            _dm = r.get('breakout') or {}
+            _ch = (_dm.get('channel') if isinstance(_dm, dict) else None) or {}
+            _m4 = r.get('m4_verify') or {}
+            _cons = r.get('consensus') or {}
             all_signals.append({
-                'date': target_date, 'code': r['code'], 'name': r['name'],
-                'm1_signal': r['m1_key_point']['signal'],
-                'm1_conf': r['m1_key_point']['confidence'],
-                'm2_score': r['m2_volume']['score'],
-                'm2_level': r['m2_volume']['level'],
-                'cons_score': r['consensus']['score'],
-                'cons_rec': r['consensus']['recommendation'],
-                'sector': r['sector'],
-                'trend_ok': r['m3_position']['trend_filter']['filter_pass'],
-                'sector_strong': r['m4_ashare']['sector']['is_strong'],
+                'date': target_date, 'code': r.get('code', code), 'name': r.get('name', ''),
+                'm1_signal': _dm.get('signal', ''),
+                'm1_conf': _dm.get('confidence', 0),
+                'm2_score': _ch.get('volume_ratio', 0),      # 旧 m2_volume.score → 突破量比
+                'm2_level': _dm.get('signal', ''),           # 旧 m2_volume.level → 左峰引擎信号档
+                'cons_score': _cons.get('score', 0),
+                'cons_rec': _cons.get('recommendation', ''),
+                'sector': r.get('sector', ''),
+                'trend_ok': bool(r.get('is_valid')),
+                'sector_strong': bool(_m4.get('passed')),
                 **{f'ret_{h}d': v for h, v in fwd.items()},
             })
 

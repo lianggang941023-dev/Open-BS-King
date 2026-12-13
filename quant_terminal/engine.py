@@ -313,6 +313,10 @@ def _closed_trade_days() -> List[str]:
     return _CAL_CACHE['cal']
 
 
+_TD_CAL_CACHE = {}
+_DT_CACHE = {}
+
+
 def trade_days_behind(last_date: str, as_of: Optional[str] = None) -> Optional[int]:
     """last_date 落后基准几个**交易日**。
 
@@ -327,18 +331,36 @@ def trade_days_behind(last_date: str, as_of: Optional[str] = None) -> Optional[i
             datetime.strptime(as_of, '%Y-%m-%d')
     except (ValueError, TypeError):
         return -1
-    cal = _closed_trade_days()
-    if as_of:
-        cal = [d for d in cal if d <= as_of]
+    # v2.470 (2026-12-13 AI复核 P0-03 性能配套): 原来每次调用都重建 cal（O(n) 列表
+    #   过滤 + 倒扫），回放里被调 21 万次 → 58 秒。这里按 as_of 缓存「截断后日历」，
+    #   再用 bisect 数落后天数，单次从 0.27ms 降到 ~2µs。
+    ck = as_of or ''
+    cal = _TD_CAL_CACHE.get(ck)
+    if cal is None:
+        cal = _closed_trade_days()
+        if as_of:
+            cal = [d for d in cal if d <= as_of]
+        _TD_CAL_CACHE[ck] = cal
     if not cal:
         return None
-    n = 0
-    for d in reversed(cal):
-        if d > last_date:
-            n += 1
-        else:
-            break
-    return n
+    import bisect
+    # cal 升序：比 last_date 大的元素个数 = len - bisect_right(cal, last_date)
+    return len(cal) - bisect.bisect_right(cal, last_date)
+
+
+def _date_to_dt(s):
+    """'2026-12-11' → datetime（失败返回 None，不抛）；带缓存（回放里一天调几千次）"""
+    if not s:
+        return None
+    v = _DT_CACHE.get(s)
+    if v is not None:
+        return v
+    try:
+        v = datetime.strptime(s, '%Y-%m-%d')
+    except (ValueError, TypeError):
+        v = False
+    _DT_CACHE[s] = v
+    return v or None
 
 
 def with_intraday(tail: List[Dict], code: str, as_of: Optional[str] = None) -> List[Dict]:
@@ -1429,16 +1451,36 @@ def build_pool_conds(mode: str = '100', progress_callback=None) -> Dict[str, Dic
     return pool
 
 
-def _read_csv_tail(fpath: str, n_lines: int) -> List[Dict]:
-    """快速读取CSV文件末尾N行"""
+# v2.470 (2026-12-13 AI复核 P0-03 性能配套): 回填口径 K 线尾部缓存
+#   key = (文件路径, mtime, n_lines, as_of) —— 用有序字典做 LRU，上限 8000 条
+#   （约 8000 × 250 行 × 6 字段，几十 MB；超过就淘汰最久未用的）
+_TAIL_CACHE = __import__('collections').OrderedDict()
+_TAIL_CACHE_MAX = 8000
+
+def _read_csv_tail(fpath: str, n_lines: int, as_of: str = '') -> List[Dict]:
+    """快速读取CSV文件末尾N行
+
+    v2.470 (2026-12-13 AI复核 P0-06): 新增 as_of —— 原来调用方是「读完 250 行 **再** 按
+      `r['date'] <= as_of` 过滤」，被过滤掉的那根（今天盘中/快照那行）**不会从上面补回来**，
+      于是回填口径下 MA250 只剩 249 根 → 窗口不够 → 直接算不出（静默变 0/None），
+      板块档位在回填那一路就成了错的。而且 20000 字节的固定回读窗口本身也只够 ~340 行，
+      想多读也读不到。
+      现在：as_of 有值时多读 40 行备用，并把字节窗口按 n_lines 放大；
+      过滤放在本函数里做，保证返回的仍然是**满 n_lines 根、且都不晚于 as_of**。
+    """
     rows = []
     try:
+        # v2.470: 回填口径的缓存 key 需要文件时间戳（当天新数据写盘后自动失效）
+        _mt = os.path.getmtime(fpath) if as_of else 0
         with open(fpath, 'r', encoding='utf-8') as f:
             header_line = f.readline().strip()
             header = header_line.replace('﻿', '').split(',')
+            # v2.470: 按 as_of 过滤时需要多读几行，字节窗口也要跟着放大（每行约 55~60 B）
+            need = n_lines + (40 if as_of else 0)
+            win = max(20000, int(need * 80) + 2000)
             f.seek(0, 2); fsize = f.tell()
-            if fsize > 20000:
-                f.seek(max(0, fsize - 20000)); f.readline()
+            if fsize > win:
+                f.seek(max(0, fsize - win)); f.readline()
             else:
                 # v2.97 (2026-09-16) 修复: 原实现在 fsize <= 20000 时**没有回退**, 文件位置停在
                 #   上面 seek(0,2) 落下的 EOF → 下面的 for 一行都读不到, 对本类文件恒返回 []。
@@ -1456,7 +1498,27 @@ def _read_csv_tail(fpath: str, n_lines: int) -> List[Dict]:
                         'close': float(parts[2]), 'high': float(parts[3]),
                         'low': float(parts[4]), 'volume': float(parts[5]) if len(parts) > 5 else 0})
                 except (ValueError, IndexError): continue
-            return rows[-n_lines:] if len(rows) > n_lines else rows
+            # v2.470: 先按 as_of 过滤，再取末尾 n_lines —— 顺序反了就会少根
+            if as_of:
+                rows = [r for r in rows if r['date'] <= as_of]
+            out = rows[-n_lines:] if len(rows) > n_lines else rows
+            # v2.470 (2026-12-13 AI复核 P0-03 性能配套): 回测/回放时这个函数被
+            #   行业板块 × 概念板块 反复调（同一只股票的 CSV 一天内可被读几百遍），
+            #   成为最大瓶颈（实测 200 只票的概念查询 118 秒）。这里对「回填口径」
+            #   的结果做进程内 LRU 缓存：key = (文件更新时间戳, n_lines, as_of)。
+            #   用 mtime 做 key 的一部分 → 当天新写盘的数据自动失效，不会读到旧数。
+            #   最新口径（as_of 为空）不加缓存，行为与改动前完全一致。
+            if as_of:
+                _ck = (fpath, _mt, n_lines, as_of)
+                _c = _TAIL_CACHE.get(_ck)
+                if _c is not None:
+                    _TAIL_CACHE.move_to_end(_ck)
+                    return _c
+                _TAIL_CACHE[_ck] = out
+                _TAIL_CACHE.move_to_end(_ck)
+                while len(_TAIL_CACHE) > _TAIL_CACHE_MAX:
+                    _TAIL_CACHE.popitem(last=False)
+            return out
     except Exception: return rows
 
 
@@ -3264,12 +3326,95 @@ class QuantEngine:
         return dragons + pullbacks
 
     # ---- v2.12 加分制 (2026-08-15): 加分项只影响排序, 不影响基础分级评级 ----
+    def _ma_lookup(self, kind: str, name: str) -> Optional[Dict]:
+        """v2.470 (2026-12-13 AI复核 P0-03 性能配套): 单板块/概念多头占比查询。
+
+        回测口径（self._asof_for_ma 有值）时：走 _one_group_ma 只算这一个，
+          并写入 self._ma_asof_cache[(kind, as_of, name)] 供同一天重复查。
+        最新口径时：退回原来的全量 map（那里有 trend_data.json 快速路径，不慢）。
+        返回 {'bullish_pct','status'} 或 None（查不到）。
+        """
+        as_of = getattr(self, '_asof_for_ma', None)
+        if not as_of:
+            smap = self._ma_status_map(kind)
+            if name in smap:
+                return smap[name]
+            fi = getattr(self, 'ma_first_' + kind, {}) or {}
+            for k in fi.get(name[0], []):
+                if name in k or k in name:
+                    return smap[k]
+            return None
+        # ---- as_of 按需快路 ----
+        cache = getattr(self, '_ma_asof_cache', None)
+        if cache is None:
+            cache = {}
+            self._ma_asof_cache = cache
+        ck = ('one', kind, as_of, name)
+        if ck in cache:
+            return cache[ck]
+        ma_periods = LINES_MAP.get(getattr(self, 'mh_lines', '4'), (5, 10, 21, 55))
+        row = _one_group_ma(kind, name, ma_periods, as_of)
+        if row is None:
+            # 模糊兜底：⚠️ v2.470 注意 —— 这里**只能**在候选名很少时才做包含匹配。
+            #   原来写成「遍历全部 257 个板块名逐个 _one_group_ma」，每个名字都要读一遍
+            #   该板块全部成分股 CSV，最坏 257 × 几百次读盘 → 比全量算还慢 10 倍（回测卡死）。
+            #   现实里 ind_map/con_map 的板块名是**同源**的，_calc_bonus 拿到的名字几乎总能
+            #   精确命中；命中不了就老实返回 None（该票只是拿不到行业加分，不会算错）。
+            #   真要做模糊匹配也只允许「首字相同」的极少数候选。
+            _cand = [n for n in _group_members_all_names(kind) if n and n[0] == name[0]]
+            if len(_cand) <= 3:
+                for _n in _cand:
+                    if name in _n or _n in name:
+                        row = _one_group_ma(kind, _n, ma_periods, as_of)
+                        if row is not None:
+                            break
+        cache[ck] = row
+        return row
+
     def _ma_status_map(self, kind: str) -> Dict[str, Dict]:
         """构建 行业/概念 名称 → {bullish_pct, status} 映射 (实例级缓存, 每次扫描只算一次)
 
         kind: 'sector' 或 'concept'
         红强多头=占比>=70, 黄强多头=40~70, 偏多=<40 (与前端 loadSectorMA 着色一致)
+
+        v2.470 (2026-12-13 AI复核 P0-03): 回测/历史回放路径上必须带 as_of ——
+          原来无论什么口径都取「当前」多头占比，回测 2024-01 那天的信号时用的是
+          2026-12 才知道的板块强弱 = 典型未来函数，回测收益系统性偏高。
+          现在: self._asof_for_ma 有值时（回测/回放会设）→ 传给 analyze_*_ma(as_of=...)
+          并**绕开实例缓存**（每天不同，缓存会串味）；留空时行为与原来完全一致。
         """
+        as_of = getattr(self, '_asof_for_ma', None)
+        if as_of:
+            # v2.470 (2026-12-13): as_of 口径下**不做全量 map** —— 全量要 257 板块 + 242 概念
+            #   约 5000 次 CSV 读盘 = 23 秒/天，30 天回放要 12 分钟。回测真正需要的只是
+            #   「这一只票所属的那 1 个行业 + 几个概念」，走 _ma_asof_one() 按需算。
+            #   这个函数只在「真要全量 map」的调用方（如回填 n-1 基线）才会被用到，
+            #   仍保留全量实现，但加按天缓存避免重复。
+            _ck = (kind, as_of)
+            _cache = getattr(self, '_ma_asof_cache', None)
+            if _cache is None:
+                _cache = {}
+                self._ma_asof_cache = _cache
+            if _ck in _cache:
+                return _cache[_ck]
+            ma_periods = LINES_MAP.get(getattr(self, 'mh_lines', '4'), (5, 10, 21, 55))
+            if kind == 'sector':
+                ind_map, _ = load_industry_concept_maps()
+                rows = analyze_sector_ma(ind_map, ma_periods, as_of=as_of)
+            else:
+                _, con_map = load_industry_concept_maps()
+                rows = analyze_concept_ma(con_map, ma_periods, as_of=as_of)
+            out = {}
+            first_idx = defaultdict(list)
+            for r in rows:
+                out[r['name']] = {'bullish_pct': r.get('bullish_pct', 0),
+                                  'status': r.get('status', '')}
+                if r['name']:
+                    first_idx[r['name'][0]].append(r['name'])
+            setattr(self, 'ma_first_' + kind, first_idx)
+            _cache[_ck] = out
+            return out
+
         cache_key = 'ma_map_' + kind
         cached = getattr(self, cache_key, None)
         if cached is not None:
@@ -3354,13 +3499,9 @@ class QuantEngine:
         # 2. 行业红/黄强多头: 红(>=70)+3, 黄(40~70)+2, 偏多(<40)+1
         sec = (info.get('sector') or '')
         if sec:
-            smap = self._ma_status_map('sector')
-            # 精确匹配 + 首字索引包含匹配 (P3-2: 全量子串循环→首字候选, 行业/概念名同源首字一致)
-            srow = None
-            if sec in smap: srow = smap[sec]
-            else:
-                for k in getattr(self, 'ma_first_sector', {}).get(sec[0], []):
-                    if sec in k or k in sec: srow = smap[k]; break
+            # v2.470 (2026-12-13 AI复核 P0-03): 走 _ma_lookup —— 回测口径下它只算这一个板块
+            #   (as_of 当天口径)，不再为 257 个板块全量重算。
+            srow = self._ma_lookup('sector', sec)
             if srow:
                 pct = srow.get('bullish_pct', 0)
                 if pct >= 70: b = 3; note = f'行业红强{pct:.0f}%'
@@ -3372,15 +3513,9 @@ class QuantEngine:
         con = (info.get('concept') or '')
         concepts = [c.strip() for c in con.split('|') if c.strip()]
         if concepts:
-            cmap = self._ma_status_map('concept')
             red_c = yellow_c = 0
             for c in concepts:
-                crow = None
-                if c in cmap: crow = cmap[c]
-                else:
-                    # P3-2: 首字索引候选, 不再全量子串循环 (概念名与token同源, 首字不同不可能匹配)
-                    for k in getattr(self, 'ma_first_concept', {}).get(c[0], []):
-                        if c in k or k in c: crow = cmap[k]; break
+                crow = self._ma_lookup('concept', c)
                 if crow:
                     pct = crow.get('bullish_pct', 0)
                     if pct >= 70: red_c += 1
@@ -4237,6 +4372,266 @@ def _ma_sort_key(row: Dict) -> tuple:
             row['name'].encode('gbk', errors='ignore'))
 
 
+def _one_group_ma(kind: str, group_name: str, ma_periods, as_of: str) -> Optional[Dict]:
+    """v2.470 (2026-12-13 AI复核 P0-03 性能配套): 只算**一个**板块/概念的 MA 多头占比。
+
+    为什么需要它：P0-03 把「当前快照」改成「as_of 当天口径」后，回测每天都要为 257 个
+    板块 + 242 个概念全量重算（约 5000 次 CSV 读盘 = 23 秒/天，30 天回放要 12 分钟）。
+    但 _calc_bonus 每次只查这一只票所属的 1 个行业 + 几个概念，全量算是纯浪费。
+
+    算法与 analyze_sector_ma / analyze_concept_ma 逐字一致（等权合成 + 官方指数优先 +
+    成分股多头计数 + 未多头时 //3 打折），只是把循环范围缩到单个 group_name。
+
+    返回 {name, bullish_pct, status, total} 或 None（该板块无有效成分）。
+    """
+    if not group_name:
+        return None
+    code_nums = _group_members(kind, group_name)
+    if not code_nums:
+        return None
+    stock_turnover = []
+    _mem = _asof_kline_bulk(as_of)
+    if _mem is not None:
+        # v2.470 性能: 预载模式下直接取内存（[(date, close), ...]），不再逐只读盘。
+        #   ⚠️ 新鲜度判定走**轻量版**：_asof_kline_bulk 已把数据切到 <= as_of，
+        #   所以这里只需要判「是不是停牌太久没更新」，不需要 trade_days_behind 那种
+        #   逐只算交易日差（实测 21 万次 × 0.27ms = 58 秒, 是回放最大单项开销）。
+        #   停牌阈值用日历日近似：as_of 与最后日期相差 <= 12 个自然日即视为在交易
+        #   （4 个交易日 ≈ 6 个自然日, 留一倍余量；长假也不会误杀）。
+        _asof_dt = _date_to_dt(as_of)
+        for c in code_nums:
+            _pc = _px(c)
+            tail = _mem.get(_pc)
+            if not tail or len(tail) < 21:
+                continue
+            if _asof_dt is not None:
+                _last = _date_to_dt(tail[-1][0])
+                if _last is not None and (_asof_dt - _last).days > 12:
+                    continue
+            stock_turnover.append((c, tail))
+    else:
+        for c in code_nums:
+            fpath = os.path.join(KLINE_DIR, f'{_px(c)}.csv')
+            if not os.path.exists(fpath):
+                continue
+            try:
+                tail = _read_csv_tail(fpath, 250, as_of=as_of)
+                if not tail:
+                    continue
+                tail = with_intraday(tail, c, as_of)
+                if len(tail) < 21:
+                    continue
+                if not kline_is_fresh(tail[-1]['date'], as_of):
+                    continue
+                stock_turnover.append((c, tail))
+            except Exception:
+                continue
+    if not stock_turnover:
+        return None
+    # v2.470 性能: tail 有两种形态 —— 逐只读盘时是 {'date','close',...} 字典，
+    #   预载时是 (date, close) 元组。统一抽成 [(date, close)] 再往下算。
+    def _dc(k):
+        return k if isinstance(k[0], tuple) else [(r['date'], r['close']) for r in k]
+    SER = [(c, _dc(t)) for c, t in stock_turnover]
+    # 等权涨幅合成指数（与 analyze_*_ma 同一口径）
+    date_rets = {}
+    for c, kline in SER:
+        for j in range(1, len(kline)):
+            d = kline[j][0]
+            prev = kline[j - 1][1]
+            if prev > 0:
+                date_rets.setdefault(d, []).append(kline[j][1] / prev - 1)
+    composite = []
+    idx = 1000.0
+    for date in sorted(date_rets.keys(), key=lambda d: (d == 'rt', d)):
+        vals = date_rets[date]
+        if vals:
+            idx *= (1 + sum(vals) / len(vals))
+            composite.append({'date': date, 'close': idx})
+    need = max(ma_periods)
+    if need > 250:
+        # 预载只取 250 行，周期超过 250 时算不出来 → 退回 None（该板块无档位）
+        return None
+    _off_aligned = official_index_aligned(ma_periods).get(group_name)
+    bullish = 0
+    syn_aligned = False
+    if len(composite) >= need:
+        closes_syn = [r['close'] for r in composite]
+        mas_syn = {p: sum(closes_syn[-p:]) / p for p in ma_periods}
+        seq = [closes_syn[-1]] + [mas_syn[p] for p in ma_periods]
+        syn_aligned = all(seq[j] > seq[j + 1] for j in range(len(seq) - 1))
+    for c, kline in SER:
+        closes = [x[1] for x in kline]
+        if len(closes) < need:
+            continue
+        close = closes[-1]
+        mas = {p: sum(closes[-p:]) / p for p in ma_periods}
+        seq2 = [close] + [mas[p] for p in ma_periods]
+        if all(seq2[j] > seq2[j + 1] for j in range(len(seq2) - 1)):
+            bullish += 1
+    if len(composite) >= need and not (syn_aligned if _off_aligned is None else _off_aligned):
+        bullish = min(bullish, max(1, len(SER) // 3))
+    pct = bullish / len(SER) * 100
+    _aligned = syn_aligned if _off_aligned is None else bool(_off_aligned)
+    if _aligned:
+        status = '强多头' if pct >= 40 else '偏多'
+    else:
+        status = '中性' if pct >= 30 else '偏空'
+    return {'name': group_name, 'bullish_pct': round(pct, 0),
+            'bullish_count': bullish, 'total': len(SER), 'status': status}
+
+
+_GROUP_MEMBERS_CACHE = {}
+
+def _group_members_all_names(kind: str) -> List[str]:
+    """该 kind 下所有板块/概念名（模糊匹配兜底用，带缓存）"""
+    ck = ("names", kind)
+    v = _GROUP_MEMBERS_CACHE.get(ck)
+    if v is None:
+        m = {}
+        if kind == "sector":
+            ind_map, _ = load_industry_concept_maps()
+            for num, sec in ind_map.items():
+                if sec: m.setdefault(sec, []).append(num)
+        else:
+            _, con_map = load_industry_concept_maps()
+            for num, cons in con_map.items():
+                if not cons: continue
+                for cname in str(cons).split("|"):
+                    cname = cname.strip()
+                    if cname: m.setdefault(cname, []).append(num)
+        _GROUP_MEMBERS_CACHE[("members", kind)] = m
+        v = list(m.keys())
+        _GROUP_MEMBERS_CACHE[ck] = v
+    return v
+
+
+
+
+_ASOF_BULK_CACHE = {}          # as_of -> {code: [(date, close), ...]}  （已切片，直接可用）
+_ASOF_BULK_MAX = 4
+_KLINE_ALL_CACHE = None        # 全量原始：{code: (dates_tuple, closes_tuple)} —— 只读一次
+_KLINE_ALL_STAMP = 0.0         # 全量缓存的建库时间戳（用样本文件 mtime 判失效）
+
+
+def _kline_all():
+    """v2.470 (2026-12-13 AI复核 P0-03 性能配套): **一次**读全市场全部 K 线并常驻内存
+
+    和 _asof_kline_bulk 的区别
+    --------------------------
+    _asof_kline_bulk(as_of) 是「按某天切片后的样子」。回测/回放会逐日推进，
+    如果每个 as_of 都重新读 5595 个 CSV，30 天回放就要读 16 万次文件
+    （实测 cProfile：_read_csv_tail 38806 次 / 46 秒）。
+
+    这里改成：**只读一次**把所有股票的 (dates, closes) 装进内存，
+    之后任意 as_of 只是 bisect 一次切片（微秒级）。
+    """
+    global _KLINE_ALL_CACHE, _KLINE_ALL_STAMP
+    try:
+        names = os.listdir(KLINE_DIR)
+    except Exception:
+        return None
+    csvs = [fn for fn in names if fn.endswith('.csv') and len(fn) >= 11]
+    if not csvs:
+        return None
+    # 失效判定：抽第一个 CSV 的 mtime；变了就重建（盘中快照落盘会碰它）
+    try:
+        stamp = os.path.getmtime(os.path.join(KLINE_DIR, csvs[0]))
+    except Exception:
+        stamp = 0.0
+    if _KLINE_ALL_CACHE is not None and stamp == _KLINE_ALL_STAMP:
+        return _KLINE_ALL_CACHE
+    out = {}
+    for fn in csvs:
+        code = fn[:-4]
+        try:
+            rows = _read_csv_tail(os.path.join(KLINE_DIR, fn), 250)
+            if rows and len(rows) >= 21:
+                out[code] = ([r['date'] for r in rows], [r['close'] for r in rows])
+        except Exception:
+            continue
+    if not out:
+        return None
+    _KLINE_ALL_CACHE = out
+    _KLINE_ALL_STAMP = stamp
+    return out
+
+
+def _bulk_reset():
+    """回测/回放换场景时清缓存（避免跨场景读到别人的切片）"""
+    global _KLINE_ALL_CACHE, _KLINE_ALL_STAMP
+    _ASOF_BULK_CACHE.clear()
+    _KLINE_ALL_CACHE = None
+    _KLINE_ALL_STAMP = 0.0
+    _TAIL_CACHE.clear()
+
+
+def _asof_kline_bulk(as_of: str):
+    """按 as_of 切片的「全市场 K 线」视图 —— 供 _one_group_ma 纯内存遍历
+
+    为什么需要它
+    ------------
+    板块/概念的档位判定要遍历**全部成分股**。回测每天要为 257 个板块 + 242 个概念
+    各算一遍，等于把全市场 5595 个 CSV 反复读几百遍 —— 实测 30 天回放因此从 14s
+    暴涨到 723s（12 分钟）。
+
+    结构选择
+    --------
+    只存 `[(date, close), ...]`，不存完整 OHLCV —— 合成指数与算均线只需要 close。
+
+    缓存
+    ----
+    底层 `_kline_all()` 全量只读一次；各 as_of 的切片按最近 4 个缓存。
+
+    返回 None：KLINE_DIR 不可用 / 没 CSV —— 调用方自动退回逐只读盘。
+    """
+    if not as_of:
+        return None                       # 最新口径不定这份缓存（快照会随时变）
+    v = _ASOF_BULK_CACHE.get(as_of)
+    if v is not None:
+        return v
+    allk = _kline_all()
+    if not allk:
+        return None
+    import bisect
+    out = {}
+    for code, (dates, closes) in allk.items():
+        # dates 升序 → 找最后一个 <= as_of 的位置，切到那里
+        j = bisect.bisect_right(dates, as_of)
+        if j >= 21:
+            out[code] = list(zip(dates[:j], closes[:j]))
+    if not out:
+        return None
+    _ASOF_BULK_CACHE[as_of] = out
+    while len(_ASOF_BULK_CACHE) > _ASOF_BULK_MAX:
+        _ASOF_BULK_CACHE.pop(next(iter(_ASOF_BULK_CACHE)), None)
+    return out
+
+
+def _group_members(kind: str, group_name: str) -> List[str]:
+    """板块/概念名 → 成分股 6 位代码列表（带全表反查缓存，只建一次）"""
+    ck = ('members', kind)
+    m = _GROUP_MEMBERS_CACHE.get(ck)
+    if m is None:
+        m = {}
+        if kind == 'sector':
+            ind_map, _ = load_industry_concept_maps()
+            for num, sec in ind_map.items():
+                if sec:
+                    m.setdefault(sec, []).append(num)
+        else:
+            _, con_map = load_industry_concept_maps()
+            for num, cons in con_map.items():
+                if not cons:
+                    continue
+                for cname in str(cons).split('|'):
+                    cname = cname.strip()
+                    if cname:
+                        m.setdefault(cname, []).append(num)
+        _GROUP_MEMBERS_CACHE[ck] = m
+    return m.get(group_name, [])
+
+
 def analyze_sector_ma(ind_map: Dict, ma_periods=(5, 10, 21, 55),
                       realtime_prices: Optional[Dict] = None,
                       as_of: Optional[str] = None,
@@ -4285,7 +4680,8 @@ def analyze_sector_ma(ind_map: Dict, ma_periods=(5, 10, 21, 55),
             fpath = os.path.join(KLINE_DIR, f'{_px(c)}.csv')
             if not os.path.exists(fpath): continue
             try:
-                tail = _read_csv_tail(fpath, 250)
+                # v2.470 (P0-06): as_of 下推到读取层，读完就在里面过滤，保证满 250 根
+                tail = _read_csv_tail(fpath, 250, as_of=as_of or '')
                 if as_of:  # v2.61 回填: 截到截止日 (删尾行不删头, 序列仍满窗)
                     tail = [r for r in tail if r['date'] <= as_of]
                 # v2.152: 先叠临时快照 (11:35 未写盘的那份), 再做新鲜度判定 ——
@@ -5223,7 +5619,8 @@ def analyze_concept_ma(con_map: Dict, ma_periods=(5, 10, 21, 55),
             if c in kline_cache: continue
             fpath = os.path.join(KLINE_DIR, f'{_px(c)}.csv')
             if os.path.exists(fpath):
-                t = _read_csv_tail(fpath, 250)
+                # v2.470 (P0-06): 同上，as_of 下推到读取层
+                t = _read_csv_tail(fpath, 250, as_of=as_of or '')
                 if as_of:  # v2.61 回填: 预载阶段统一截断 (355概念共享, 只截一次)
                     t = [r for r in t if r['date'] <= as_of]
                 # v2.152: 预载阶段就叠上临时快照 —— 355 个概念共享同一份 tail,

@@ -35,6 +35,19 @@ HISTORY_SCHEMA = 1
 #  由 server.py 的 sim/buy|sell|confirm|reset 端点负责包住"加载→操作→保存"全周期)
 ACCOUNT_LOCK = threading.Lock()
 
+def _simlog(tag: str, exc: BaseException = None):
+    """v2.470 (2026-12-13 AI复核 P0-08a): save()/load() 原来 `except Exception: pass`
+      把写盘/读盘失败**完全吞掉** —— 磁盘满、文件被占用、JSON 损坏，一律静默，
+      用户看到的是「买了但刷新就没了」甚至「重置没生效」。现在统一往 watchdog.log 记一行。
+    """
+    try:
+        p = os.path.join(BASE_DIR, 'quant_terminal', 'watchdog.log')
+        with open(p, 'a', encoding='utf-8') as f:
+            f.write('[%s] sim %s: %s\n' %
+                    (datetime.now().strftime('%Y-%m-%d %H:%M:%S'), tag, exc if exc else ''))
+    except Exception:
+        pass
+
 COMMISSION_RATE = 0.00025   # 佣金 万2.5
 MIN_COMMISSION = 5.0        # 最低佣金 5元
 STAMP_RATE = 0.0005         # 印花税 卖出万5 (2023.8起减半)
@@ -87,8 +100,10 @@ class SimAccount:
                 'positions': self.positions, 'records': self.records,
                 'updated_at': _now_str()}
 
-    def save(self):
-        if not self.persist: return
+    def save(self) -> bool:
+        """写盘。v2.470 (AI复核 P0-08a): 返回是否成功, 并把失败记进 watchdog.log —— 
+        原来无条件 `except Exception: pass`, 写不进去也不吭声, 用户以为成交了其实没落盘。"""
+        if not self.persist: return True
         try:
             tmp = self.state_file + '.tmp'
             with open(tmp, 'w', encoding='utf-8') as f:
@@ -98,11 +113,13 @@ class SimAccount:
                 if os.path.exists(self.state_file):
                     import shutil
                     shutil.copy2(self.state_file, self.state_file + '.bak')
-            except Exception:
-                pass
+            except Exception as _e2:
+                _simlog('save backup fail', _e2)
             os.replace(tmp, self.state_file)  # 原子写
-        except Exception:
-            pass
+            return True
+        except Exception as _e:
+            _simlog('save fail -> ' + self.state_file, _e)
+            return False
 
     def load(self):
         try:
@@ -113,10 +130,21 @@ class SimAccount:
                 self.cash = d.get('cash', self.initial_cash)
                 self.positions = d.get('positions', [])
                 self.records = d.get('records', [])
-        except Exception:
-            pass
+                return True
+        except Exception as _e:
+            # v2.470 (AI复核 P0-08a): 原来静默吞错 → 文件损坏时账户显示成一堆空仓,
+            #   用户以为是"持仓丢了"却查不到任何线索。至少留一行日志。
+            _simlog('load fail -> ' + self.state_file, _e)
+        return False
 
     def reset(self):
+        """清空持仓与成交记录。
+
+        v2.470 (AI复核 P0-08b): reset 本身只把 cash 拉回 self.initial_cash，
+          真正的 bug 在 server.py —— `SimAccount(initial_cash=cash)` 在构造里就 load()
+          了旧状态，把刚传进来的 cash 覆盖回老的 initial_cash，导致传给 /api/sim/reset
+          的金额永远不生效。已改由调用方先赋值 initial_cash 再 reset。
+        """
         self.cash = self.initial_cash
         self.positions = []
         self.records = []
@@ -332,16 +360,27 @@ class SimAccount:
                 'pnl': round(pnl, 2), 'buy_times': pos.get('buy_times', 0)}
 
     # ---------- 纪律检查 ----------
-    def check_discipline(self, pos: Dict, price: float, kline: List[Dict]) -> List[Dict]:
+    def check_discipline(self, pos: Dict, price: float, kline: List[Dict],
+                         today_low: float = 0, today_date: str = '') -> List[Dict]:
         """对单只持仓执行全部纪律检查, 返回触发列表 (价格跌破任一止损线即触发)
 
         v2.3修复: 止损/吊灯改 intrabar 触发 (当日最低价破线即触发, 海龟原文),
         成交价 = min(当日收盘, 止损线) — 盘中能卖在止损位, 跌停封死时自然按收盘价
+
+        v2.470 (2026-12-13 AI复核 P0-07): **今日最低价必须来自实时行情, 不能用本地K线末根**
+          kline 来自 load_csv_kline(), 末根是**上一个交易日**(盘中不会实时写盘),
+          于是「昨天最低价破了止损线」会在**今天**报一次触发, 而且成交价还按今天算 —— 
+          时间错位一天。今天真跌破反而可能因为昨天没破而漏报。
+          现在: today_low>0 就用它(intrabar 判据), 取不到才退回 kline 末根(离线/收盘场景)。
+          today_date 用于确认 kline 末根是否已经是今天, 是则 today_low 与它同源, 无差别。
         """
         triggers = []
         if not kline or len(kline) < 30: return triggers
         close = kline[-1]['close'] if price <= 0 else price
-        low = kline[-1]['low']
+        # v2.470: 优先实时今日最低价; 无量/停牌(today_low<=0)退回本地末根
+        low = float(today_low) if today_low and today_low > 0 else kline[-1]['low']
+        _last_date = str(kline[-1].get('date') or '')
+        _low_src = 'live' if (today_low and today_low > 0) else ('kline' if today_date and _last_date == today_date else 'kline_stale')
 
         # 1. 破止损 (2N/通道低点, 随加仓上移) — intrabar: 盘中最低破线即触发
         stop = pos.get('stop_loss', 0)
@@ -349,7 +388,7 @@ class SimAccount:
             fill = min(close, stop)  # 跌停封死(close=low)时按收盘价
             triggers.append({'action': 'stop_loss', 'target': '全部卖出',
                              'reason': f'破止损线{stop:.2f}', 'price': fill,
-                             'fill_price': fill})
+                             'fill_price': fill, 'low_src': _low_src, 'low': round(low, 2)})
 
         # 2. 吊灯止损 (重算, 只上移不下移; 破吊灯线即卖, 原版海龟语义, 8/16用户批准删除"须低于买入价"门槛)
         tx = TurtleExecutor(kline, 0)
@@ -360,7 +399,7 @@ class SimAccount:
                 fill = min(close, ch_stop)
                 triggers.append({'action': 'chandelier', 'target': '全部卖出',
                                  'reason': f'破吊灯线{ch_stop:.2f}', 'price': fill,
-                                 'fill_price': fill})
+                                 'fill_price': fill, 'low_src': _low_src, 'low': round(low, 2)})
 
         # 3. 0.5N加仓 (≤4单位) — 收盘确认
         # v2.76: 终端已取消加仓 (full_in_out) — 买就是一次买满, 不再有补仓动作
@@ -837,6 +876,10 @@ def simulate_history(start: str, end: str, mode: str = '20',
 
     for di, target_date in enumerate(bt_dates):
         acc.trade_date = target_date  # 交易记录用回放日期
+        # v2.470 (2026-12-13 AI复核 P0-03): 行业/概念加分必须用「当天」的板块强弱，
+        #   不能用当前快照 —— 否则回测 2024 年那天的信号时用了 2026 年的板块状态 = 未来函数。
+        #   _ma_status_map 见到这个属性就走 as_of 口径（带按天缓存，不会重复算）。
+        engine._asof_for_ma = target_date
         prices_today = {}  # 当日收盘价
         pos_codes = [p['code'] for p in acc.positions]
 
@@ -921,6 +964,16 @@ def simulate_history(start: str, end: str, mode: str = '20',
                         reason=f'{mode}日突破信号{cand["score"]}分')
 
         # ③ 当日净值
+        # v2.470 (AI复核 P0-04): 原实现 prices_today 只装了「循环①时已在持仓里」的票，
+        #   循环②当天新买入的票**没进 prices_today** → nav() 只能退回 avg_cost(买入价),
+        #   于是「买入当天收盘已经涨了 5%」这件事在净值曲线上完全看不到，
+        #   每天的第一笔新仓当天涨幅被系统性抹掉（长区间回放会低估收益）。
+        #   这里在算净值前，把当日全部持仓（含新买）按当日收盘价补进 prices_today。
+        for p in acc.positions:
+            if p['code'] not in prices_today:
+                _k = slice_kline(all_ohlcv, p['code'], target_date)
+                if _k:
+                    prices_today[p['code']] = _k[-1]['close']
         nav = acc.nav(prices_today)
         daily_nav.append({'date': target_date, 'nav': round(nav, 2),
                           'cash': round(acc.cash, 2), 'pos_count': len(acc.positions)})
