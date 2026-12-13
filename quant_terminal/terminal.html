@@ -759,7 +759,11 @@ body:not(.hdr-sec) #result-table td.sec-cell .hdr-swap>i:nth-child(2){opacity:0}
 /* v2.309: 龙头战法的行（今日涨停榜/龙回头）不吃这 +2px —— 它的行本来就有两行文字, 再加会更挤。
    实现: 它的行 id 都以 row- 开头且带 data-dragon="1" (由 dragonRow 打标), 这里把上下 padding 还原成 2px。 */
 #result-table tbody tr[data-dragon="1"] td{padding-top:2px;padding-bottom:2px}
-#result-table tr.sel td{background-color:rgba(0,200,224,0.06)}
+/* 只改选中底色，保留风险灰化、涨跌着色和列宽。 */
+#result-table tr.sel td{background-color:rgba(0,200,224,.14)}
+#result-table tr.sel:hover td{background-color:rgba(0,200,224,.20)}
+#result-table tr.sel td:first-child{box-shadow:inset 3px 0 var(--cyan)}
+html[data-theme="light"] #result-table tr.sel td{background-color:rgba(0,122,174,.13)}
 #result-table .up{color:var(--up)}
 #result-table .dn{color:var(--dn)}
 #result-table .sig-avoid{color:var(--tx3)}
@@ -841,6 +845,17 @@ body:not(.hdr-sec) #result-table td.sec-cell .hdr-swap>i:nth-child(2){opacity:0}
    260 给主图留 50px 保底。 */
 #chart-wrap{flex:1;min-height:260px;position:relative}
 #chart-inner{width:100%;height:100%}
+#chart-wrap[data-status]::after{content:attr(data-status);position:absolute;inset:0;z-index:4;
+  display:grid;place-items:center;background:var(--bg1);color:var(--tx2);cursor:default}
+#k-target{flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+  text-align:center;font-size:10px;color:var(--cyan);letter-spacing:0;text-transform:none}
+#pnl-right .chart-period{border:none;background:transparent;font:inherit;letter-spacing:inherit}
+#pnl-right .chart-period:disabled{opacity:.45;cursor:default!important}
+#pnl-right .chart-period:focus-visible{outline:1px solid var(--cyan)}
+/* 字号向内扩，尺寸取自当前字体和屏幕缩放下原按钮的外框。 */
+#pnl-left button.compact-label,#pnl-right .ma-tg button.compact-label{
+  font-size:9px!important;padding:0 2px!important;line-height:1;min-width:0;white-space:nowrap
+}
 /* v2.94y (2026-09-15) / v2.94z (2026-09-16) K线区不显示鼠标指针 —— 虚线十字已经给了定位, 指针纯属遮挡。
    ⚠ 只能框在 #chart-wrap 本体, **不能带 ` * `, 更不能 !important** —— 见下面 cursorGate。
      上一版写的是 `#chart-wrap,#chart-wrap *{cursor:none !important}`, 把底部 dataZoom 滑条
@@ -1320,7 +1335,7 @@ html.splashing #splash2.sp-dn{animation:spCutDn .22s cubic-bezier(.06,.92,.3,1) 
    覆盖层里的 .kl-dl 揭示 与 .kl-dl-comet 扫掠 共用 duration+easing → 粒子头恒贴在绘制点上。
    v2.82c: 这 1 秒里只画线, 不带文字标签 —— 标签等交回 canvas markLine 后才出现 */
 #kl-drawlines{position:absolute;inset:0;z-index:3;pointer-events:none}
-.kl-dl{position:absolute;left:55px;right:15px;height:0;
+.kl-dl{position:absolute;left:55px;right:var(--kl-right,15px);height:0;
   animation:klDlReveal 1s cubic-bezier(.3,.72,.28,1) both}
 @keyframes klDlReveal{from{clip-path:inset(-14px 100% -6px 0)}to{clip-path:inset(-14px 0 -6px 0)}}
 .kl-dl-base{position:absolute;left:0;right:0;top:0;height:0;border-top:1px dashed var(--c)}
@@ -1551,8 +1566,7 @@ function panelAnim(el,open){
      ① 序列完全相同           → 同一份列表重渲染
      ② 本轮 = 上轮 + 尾部新增 → 只给新增行排延迟 (老行不加 class, 天然不动)
      ③ 其余(换列表/换排序/换板块过滤) → 全部行从 0 起排延迟
-   ★ ①为什么不能直接 return: renderTable 常被连着调两次 —— viewCached() 先 applyTierFilter()
-     (内部 renderTable) 紧接着自己又 renderTable() 一次, 第二次把 innerHTML 整块重建,
+   ★ ①为什么不能直接 return: 行情和行业趋势数据先后回填，可能再次重建 innerHTML，
      刚加的 .tbl-in 连同 DOM 一起丢掉, 入场动画被瞬间掐死 (症状: 下钻表有动画、模式切换没有)。
      所以①改成"续播": 记下本轮入场计划 (_tblAnimPlan), 重渲染时用负 animation-delay
      从"已过时间"处接上 —— 已播完的行自然停在终态, 正在播的行无缝续, 还没轮到的不受影响。
@@ -1587,6 +1601,7 @@ function tblAnim(){
   var tb=document.getElementById('tbl-body');
   var skipIn=_tblSkipIn;_tblSkipIn=false;       // v2.84 ①: 标志先取走, 无论后面走哪条分支都不残留
   if(!tb)return;
+  if(window._selCode)reselectByCode(window._selCode);
   var trs=tb.children,i,j,tr,tds,code,t,cur=[],codes=[];
   for(i=0;i<trs.length;i++){
     tr=trs[i];
@@ -1961,7 +1976,7 @@ function klOvDrop(){                       // 纯清理 (切股时用, 不补线
 function klOvBail(){klShowML();}           // zoom/改窗/正常播完 → 收尾并交回 canvas
 function klShowML(){
   klOvDrop();
-  if(!ch||!kd)return;
+  if(!ch||!kd||!chartTarget||chartMode!=='kline')return;
   try{ch.setOption({series:[{id:'k',markLine:{symbol:'none',data:buildDrawLines()}}]});}catch(e){}
 }
 </script>
@@ -2540,20 +2555,21 @@ th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offse
   <div id="pnl-right">
     <div class="pnl-hd">
       <span class="t" style="display:flex;gap:3px;align-items:center">
-        <span id="kline-tab" style="cursor:pointer;color:var(--gold);padding:0 2px" onclick="cycleKline()" title="日K: 蜡烛图 (再点 → C线)">日K</span>
+        <button type="button" class="chart-period" aria-pressed="true" id="kline-tab" style="cursor:pointer;color:var(--gold);padding:0 2px" onclick="cycleKline()" title="日K: 蜡烛图 (再点 → C线)">日K</button>
         <span style="color:var(--tx3)">/</span>
         <!-- v2.94r (2026-09-14): 5分级别 — 新浪 scale=5 固定最新100根, 夹在 日K / 分时 之间 -->
-        <span id="m5-tab" style="cursor:pointer;color:var(--tx2);padding:0 2px" onclick="switchChart('m5')">5分</span>
+        <button type="button" class="chart-period" aria-pressed="false" id="m5-tab" style="cursor:pointer;color:var(--tx2);padding:0 2px" onclick="switchChart('m5')">5分</button>
         <span style="color:var(--tx3)">/</span>
-        <span id="minute-tab" style="cursor:pointer;color:var(--tx2);padding:0 2px" onclick="switchChart('minute')">分时</span>
+        <button type="button" class="chart-period" aria-pressed="false" id="minute-tab" style="cursor:pointer;color:var(--tx2);padding:0 2px" onclick="switchChart('minute')">分时</button>
       </span>
+      <span id="k-target" role="status" aria-live="polite"></span>
       <span style="display:flex;gap:4px;align-items:center;position:relative">
         <!-- v2.116 (2026-09-25): 框内右下角一个 ⏎, 提示"这里能回车搜"。
              ⚠ <input> 吃不了 ::after —— 只能外层套个定位 span + 绝对定位的提示字,
              再给 input 加 padding-right 把它让出来。**宽度必须还是 90px**
              (用户要求"框保持现有长度"), 所以是往内挤, 不是把框撑长。 -->
         <span style="position:relative;display:inline-flex">
-          <input class="code-inp" id="k-code" value="600206" placeholder="代码或简称"
+          <input class="code-inp" id="k-code" aria-label="查找股票或板块，回车加载" value="600206" placeholder="代码或简称"
             style="padding-right:15px"
             onkeydown="if(event.key==='Enter'){event.preventDefault();kCodeEnter()}"
             oninput="searchStockInput()">
@@ -2568,13 +2584,13 @@ th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offse
              删它不影响 _t_v294.js 的「工具栏整行顺序 = AI⭐💰🔄🔓🔈☀️」断言: 那条从 AI 起算, 田本来在 AI 之前。 -->
         <button class="btn sm ic" onclick="aiOpenWin()" style="color:var(--cyan);border-color:var(--cyan)" title="AI 对话 — 行情/板块/概念/代码都能问; 需要实时数据时它自己去查终端, 不给买卖建议">AI</button>
         <button class="btn sm ic" style="display:none" onclick="klineAddWatch()" title="加入自选 (v2.138 起已隐藏)">⭐</button>
-        <button class="btn sm ic" onclick="klineSimBuy()" style="border-color:var(--gold)" title="模拟买入 (任意代码)">💰</button>
-        <button class="btn sm ic" onclick="kWinDefault()" title="K线视窗回到默认 (最后100根)">🔄</button>
-        <button class="btn sm ic" id="btn-winlock" onclick="kWinLock()" title="锁定当前K线数量级 — 切换标的保持这个数量 · 锁定后仍可缩放 · 再点一次解锁">🔓</button>
+        <button class="btn sm ic" id="k-sim-buy" disabled onclick="klineSimBuy()" style="border-color:var(--gold)" aria-label="模拟买入当前个股" title="请先加载个股">💰</button>
+        <button class="btn sm ic" aria-label="重置K线视窗" onclick="kWinDefault()" title="K线视窗回到默认 (最后100根)">🔄</button>
+        <button class="btn sm ic" id="btn-winlock" aria-label="锁定或解锁K线数量" onclick="kWinLock()" title="锁定当前K线数量级 — 切换标的保持这个数量 · 锁定后仍可缩放 · 再点一次解锁">🔓</button>
         <!-- v2.414 (用户 m12308 提出 / m12706 改成 TSP 口径): 成交密集区开关 ——
              紧挨「锁定K线」右侧、MA5 左侧。图标 ▦ = 一格一格的价位筹码堆, 贴合这排图标按钮。
              开=橙色高亮(和 🔓 的金色区分开), 关=普通灰。 -->
-        <button class="btn sm ic" id="btn-density" onclick="togDensity()" title="成交密集区(筹码分布) — 按换手率衰减估算各价位还剩多少持仓筹码, 画出最多 3 条橙色撑压虚线(POC 最深)">▦</button>
+        <button class="btn sm ic" id="btn-density" aria-label="开关成交密集区" onclick="togDensity()" title="成交密集区(筹码分布) — 按换手率衰减估算各价位还剩多少持仓筹码, 画出最多 3 条橙色撑压虚线(POC 最深)">▦</button>
         <div id="stock-suggest" style="display:none;position:absolute;top:22px;left:0;width:180px;max-height:240px;overflow:auto;background:var(--win);border:1px solid var(--bd2);border-radius:4px;z-index:9999;box-shadow:0 4px 16px var(--sh-md)"></div>
         <span class="ma-tg">
           <button class="on ma5" data-p="5" onclick="togMA(5)">MA5</button>
@@ -2921,8 +2937,8 @@ readTheme();   // ⚠ 必须在第一次 drawChart 之前 (init() 在文件末�
 //   这种没有 origin 的极端情况才回落 8799。
 const API = (location.protocol === 'http:' || location.protocol === 'https:') ? location.origin : 'http://127.0.0.1:8799';
 let kd = null, ch = null, scanResults = [], selRow = null;
-// P2-2 fix: 请求序号 — 快速切股/切板块/切模式时作废在途旧响应 (K线系与分时系独立)
-let _klineSeq=0, _minuteSeq=0;
+// 行情图、列表两块区域分别按最后一次导航接收数据。
+let _klineSeq=0, _listSeq=0;
 let dispCount = 30;  // v2.12 滚动加载: 当前显示条数 (默认 30 = PAGE_N 一页)
 // v2.268 (2026-11-10 用户 m00512): 「加载更多」的反向操作 —— 展开过就能收回。
 //   以前只有"往下加"没有"往上收", 展开到一百多只后想回到前 30 只能切模式再切回来。
@@ -2945,6 +2961,18 @@ try{
 document.querySelectorAll('.ma-tg button[data-p]').forEach(function(b){
   b.classList.toggle('on',!!visMA[+b.dataset.p]);
 });
+// 统一读完尺寸再写样式，不逐个按钮触发布局。保留原有 flex 分配及长按事件。
+(function(){
+  var buttons=document.querySelectorAll('#pnl-left .btn.go, #btn-pool-auto, #pnl-right .ma-tg button');
+  var boxes=Array.from(buttons,function(b){return b.getBoundingClientRect()});
+  buttons.forEach(function(b,i){
+    var box=boxes[i];
+    if(!box.width||!box.height)return;
+    b.style.width=box.width+'px';
+    b.style.height=box.height+'px';
+    b.classList.add('compact-label');
+  });
+})();
 let sortCol = 'cons_score', sortDir = -1;
 
 // ---- UTILS ----
@@ -4917,6 +4945,7 @@ async function viewCached(mode){
   var key=((mode==='ai'||mode==='smart'||mode==='dragon'||mode==='glue'||mode==='auction'||mode==='auction2'||mode==='rebound'||mode==='wave')?'auto':curPoolSource())+'_'+mode+'_'+ln;
   if(window._cacheLast===key&&Date.now()-window._cacheLastT<300)return;  // 双击的第二击跳过
   window._cacheLast=key;window._cacheLastT=Date.now();
+  var request=++_listSeq;
   var labels={'100':'趋势主升','55':'趋势延续','20':'趋势反转','ai':'涨停突破','smart':'涨停回调','dragon':'龙头战法','glue':'均线粘合','auction':'竞价打板','auction2':'竞价转强','rebound':'超跌反弹','wave':'波段低吸'};
   var ps=(mode==='ai'||mode==='smart'||mode==='dragon'||mode==='glue'||mode==='auction'||mode==='auction2'||mode==='rebound'||mode==='wave')?'auto':curPoolSource();
   window._scanMode=mode;
@@ -4928,6 +4957,7 @@ async function viewCached(mode){
   setListLit('');
   if(mode==='dragon')setDragonHead();else resetTableHead(mode);  // v2.66/67: ai首列=峰期, smart首列=类型
   var r=await api('/api/scan/cache?mode='+mode+'&pool='+ps+'&lines='+ln);
+  if(request!==_listSeq)return;
   if(r._err){
     var e=$('scan-msg');
     if(e)e.innerHTML='<span style="color:var(--red)">✗ '+(r._err||'')+'</span>';
@@ -4974,7 +5004,7 @@ async function viewCached(mode){
   scanResults=(_wvPick&&window._waveCombos[_wvPick])?window._waveCombos[_wvPick]:(slot.results||[]);
   window._dispLines=slot.lines||ln;  // v2.107: 屏上这份数据是哪一档 → 刷价回写按它定位
   dispCount=PAGE_N; _pgHold=false;   // v2.268: 换扫描结果 = 回到第一页
-  applyTierFilter();
+  // 参考名单、结论条准备完毕后统一渲染一次。
   var n=slot.total_results||scanResults.length;
   ($('sig-n')||{}).textContent=n;
   var b=$('tier-badge');
@@ -4998,6 +5028,7 @@ async function viewCached(mode){
 }
 
 async function startScan(mode){
+  ++_listSeq;
   // v2.110 (2026-09-24): 手动双击模式按钮 = 接管 —— 先中止正在跑的批量。
   // 否则两边互相顶掉 (服务端是"替换"语义), 批量还会把手动扫描的 done 当成自己的。
   if(window._batch){window._batch.abort=true;window._batch=null;
@@ -5240,7 +5271,9 @@ function listenSSE(){
 }
 
 async function loadResults(){
+  var request=++_listSeq;
   var r=await api('/api/scan/result');
+  if(request!==_listSeq)return;
   if(r._err||r.error){term('✗ '+ (r._err||r.error),'err');return}
   if(r.top30||r.all_results){
     // v2.139 (2026-10-14) 用户报: 表头与行数据错位。根因见 loadInitData 同名注释 ——
@@ -5694,6 +5727,9 @@ function cmaPaint(s, lines){
 // ---- v2.12 板块下钻: 点击行业/概念 → 显示多头排列成分股 ----
 async function showMaMembers(kind, encName){
   var name=decodeURIComponent(encName);
+  window._cacheLast=null;
+  var request=++_listSeq;
+  loadSectorKline(kind,name);
   var lines=curLines();
   term('加载「'+name+'」多头成分股 ('+lines+'线档位)... 已算过的档位秒回, 没算过的首次需几秒','ok');
   // v2.94m: 列表要换成「多头成分股」了 —— 那不是这九个按钮里任何一个选出来的, 九宫格全灭
@@ -5704,6 +5740,7 @@ async function showMaMembers(kind, encName){
   $('tbl-count').innerHTML='⏳ 正在计算站上5日线的成分股…';
   $('tbl-body').innerHTML='<tr><td style="color:var(--tx3);text-align:center;padding:20px">⏳ 正在计算「'+name+'」多头排列成分股…</td></tr>';
   var d=await api('/api/ma_members?kind='+kind+'&name='+encName+'&lines='+lines);
+  if(request!==_listSeq || lines!==curLines())return;
   if(d._err||d.error){
     term((d.error||'加载失败')+' '+lines+'线','err');   // 线数入日志(诊断), 标题区不重复
     // P3-16 fix: 失败时清掉"⏳计算中"占位 — 原来永久卡在"正在计算"假死状态
@@ -5723,27 +5760,28 @@ async function showMaMembers(kind, encName){
   dispCount=PAGE_N; _pgHold=false;   // v2.268: 新进入下钻 = 回到第一页 (收起后滚回上方才恢复自动加载)
   renderMaMembers(d.name, color, d.bullish_pct, d.status, kindLabel, lines);
   term('「'+d.name+'」站上5日线 '+d.count+' 只','ok');
-  // v2.13 板块下钻: 日K界面同步渲染该板块/概念合成指数K线 (不阻塞成分股列表)
-  loadSectorKline(kind, name);
 }
 
 // ---- v2.13 板块/概念合成指数日K (点击行业/概念 → K线区显示指数图) ----
 async function loadSectorKline(kind, name){
   _dtlSkel='';   // v2.438: sector/concept index view (clear first, even if this fetch fails)
-  var my=++_klineSeq;   // P2-2 fix: 与loadKline共用序号 — 快速点板块互不作废
+  window._kdIsIndex=1;
+  var my=beginChart(name,true);
   var kindLabel=kind==='sector'?'行业':(kind==='parent'?'上级':'概念');
   var d=await api('/api/sector_kline?kind='+kind+'&name='+encodeURIComponent(name));
   if(my!==_klineSeq)return;   // P2-2: 已有更新的请求
   if(d._err||d.error||!d.ohlc||!d.ohlc.length){
+    chartStatus('指数加载失败 · '+name);
     term('✗ 板块指数K线取数失败: '+(d.error||d._err||'数据不足'),'err');
     return;
   }
   kd=d;
   kd.code='';   // v2.16.3 合成指数无涨跌停概念, 不判定
+  commitChart('sector',name,d.name||name);
   rngStart=rngEnd=null;   // v2.34b 切板块清区间
   _winReset();            // v2.92: 切板块 → 视窗重新决定 (默认100根 / 锁定态用锁定数量级)
   klDrawStart();   // v2.82: 切合成指数 → 1秒从左到右绘制 + 峰线止损线延后到画完才出
-  drawChart();
+  if(chartMode==='kline')drawChart();else switchChart('kline');
   // v2.94w: 原顶部 #kline-sub 徽章(📊 板块名 指数 · 等权合成)已删 —— 用户报"重复"。
   //   下面详情区(见下)本来就写全了: 📊 名称 指数 + 收盘 + K线 N根 起止, 比徽章还多两行。
   //   元素连 DOM 一起拆了, 不是 display:none —— 留个隐藏节点只会让下一个人再捡起来用。
@@ -6090,7 +6128,7 @@ function simTradable(quiet){
 //   卖出不变: 仍然「可用部分一笔全清」(simSell), 不做分批卖。
 //   仓位铁律仍在: 总持仓 ≤5 只 (份数由现金和 MAX_BUY_TIMES 兜住)。
 var SIM_MAX_BUY_TIMES=5;   // 与后端 simulator.MAX_BUY_TIMES 对齐
-async function simAdd(code, name){
+async function simAdd(code, name, target){
   if(!simTradable())return;
   var s=await api('/api/sim/state');
   if(s._err||s.error){term('✗ 无法获取账户状态','err');return}
@@ -6105,16 +6143,16 @@ async function simAdd(code, name){
   }
   if(!px){term('✗ 无实时行情, 无法买入','err');return}
   var pos=null;
-  (s.positions||[]).forEach(function(p){if(p.code===code||code.endsWith(p.code))pos=p});  // P3-9: 原重复if(!px)检查已删
+  (s.positions||[]).forEach(function(p){if(bareCode(p.code)===bareCode(code))pos=p});
   if(!name){
     if(pos)name=pos.name;
     else{
-      var cc=String(code).replace(/^(SH|SZ)/i,'');
-      if(kd&&kd.name&&($('k-code').value||'').trim()===cc)name=kd.name;
+      if(kd&&kd.name&&chartTarget&&chartTarget.kind==='stock'&&bareCode(kd.code)===bareCode(code))name=kd.name;
       else name=code;
     }
   }
   // v2.468: 加仓路径 —— 原来是「已持仓不加仓, 要调整先清仓」硬拦, 现在放开到 5 份
+  if(String(name)!==String(code))name=code+' '+name;
   var done=pos?(parseInt(pos.buy_times||1,10)||1):0;      // 已买次数 (0 = 还没买过)
   if(pos&&done>=SIM_MAX_BUY_TIMES){
     term('✗ '+name+' 已买满 '+SIM_MAX_BUY_TIMES+' 份 (=满仓), 不能再加仓','err');return;
@@ -6145,6 +6183,9 @@ async function simAdd(code, name){
   // v2.300 (2026-11-13 用户 m15464): 9:25~9:30 集合竞价 —— 成交价以后端拿到的**开盘价**为准,
   //   这里显示的 px 是撮合参考价, 可能差一点, 先说清楚免得用户以为算错了。
   if(window._tradingStatus==='AUCTION') msg+='\n\n⚑ 集合竞价阶段: 以 9:25 撮合出的【开盘价】成交, 股数按上面价格估算';
+  if(target && (target!==chartTarget || !chartCanBuy())){
+    term('当前标的已变化，已取消本次模拟买入','warn');return;
+  }
   if(!confirm(msg))return;
   var r=await post('/api/sim/buy',{code:code,shares:shares});
   if(r.ok&&typeof snd==='function')snd('buy');   // v2.94: 成交音
@@ -12949,22 +12990,19 @@ function applyMhFilter(list){
     return a||b;                                          // OR
   });
 }
-// v2.96: 刷价重绘后按代码把选中行高亮补回来 (重绘重建 tbody, .sel 会丢)
+// 排序和翻页会换行号，双档列可能不显示代码。只按行身份恢复高亮。
 function reselectByCode(code){
-  if(!code)return;
-  var bare=String(code).replace(/^(SH|SZ)/i,'');
-  var body=$('tbl-body');if(!body)return;
-  var trs=body.querySelectorAll('tr[id^="row-"]');
-  for(var i=0;i<trs.length;i++){
-    if(trs[i].textContent.indexOf(bare)>-1){trs[i].classList.add('sel');return}
-  }
+  var body=$('tbl-body');
+  if(!body)return;
+  var bare=bareCode(code);
+  body.querySelectorAll('tr[data-code]').forEach(function(row){
+    var selected=!!bare && bareCode(row.getAttribute('data-code'))===bare;
+    row.classList.toggle('sel',selected);
+  });
 }
 
 function selectStock(code,idx){
-  // v2.14 fix P1-8: idx 是过滤/排序后的渲染索引, 详情加载按 code 反查原始数组
-  if(selRow!==null){var old=$('row-'+selRow);if(old)old.classList.remove('sel')}
   selRow=idx;
-  var row=$('row-'+idx);if(row)row.classList.add('sel');
   // v2.66 涨停突破: 记下该行突破的峰期, 供 buildDrawLines 把峰①画在被突破的那个峰上
   window._selPeak=null;
   if((window._scanMode||'')==='ai'){
@@ -12979,14 +13017,72 @@ function selectStock(code,idx){
   loadKline();
   // v2.96 (2026-09-16): 点列表里任意一行 = 顺手刷新整个列表的实时价 (⟳刷新按钮已删)。
   //   两道闸在 refreshPrices 里 (同一时刻只跑一次 + 3 秒节流, v2.135), 连点不会把接口打爆。
-  window._selCode=code;
   refreshPrices();
 }
 
 // ---- KLINE ----
+// 输入框是草稿。分钟请求、模拟买入只依赖最近一次成功加载的标的。
+var chartTarget=null;
+function chartCanBuy(){
+  return !!(chartTarget && chartTarget.kind==='stock' && kd && !kd.is_index &&
+    kd.code===chartTarget.code && $('k-code').value.trim()===chartTarget.code &&
+    /^\d{6}$/.test(bareCode(chartTarget.code)) && !$('chart-wrap').hasAttribute('data-status'));
+}
+
+function syncChartControls(){
+  var ready=chartCanBuy(), btn=$('k-sim-buy');
+  btn.disabled=!ready;
+  btn.removeAttribute('title');
+  var tip=ready?'模拟买入 '+chartTarget.label:'请先加载要模拟买入的个股（输入代码后回车）';
+  btn.setAttribute('data-bs-tip',tip);
+  btn.setAttribute('aria-label',tip);
+  // 行业合成指数只有日线，不能沿用上一只个股的分时数据。
+  var dailyOnly=!chartTarget || chartTarget.kind==='sector';
+  $('kline-tab').disabled=!chartTarget;
+  $('m5-tab').disabled=dailyOnly;
+  $('minute-tab').disabled=dailyOnly;
+}
+
+function chartStatus(message){
+  var wrap=$('chart-wrap');
+  if(message)wrap.setAttribute('data-status',message);
+  else wrap.removeAttribute('data-status');
+  syncChartControls();
+}
+
+function beginChart(input,isIndex){
+  ++_klineSeq;
+  stopIntraday();
+  cancelStockSearch();
+  chartTarget=null;
+  _dtlCur=null;
+  _klDrawId++;_klRev=null;_klRevWant=false;_klPendingML=false;
+  klOvDrop();
+  $('k-code').value=input;
+  $('k-target').textContent=input;
+  $('k-target').setAttribute('data-bs-tip',input);
+  $('kline-tip').textContent='';
+  if(isIndex || _dtlSkel!==bareCode(input))$('stock-detail').textContent='';
+  if(isIndex)selRow=null;
+  window._selCode=isIndex?'':input;
+  reselectByCode(window._selCode);
+  chartStatus('加载中 · '+input);
+  return _klineSeq;
+}
+
+function commitChart(kind,code,name){
+  var label=kind==='stock' ? (code+(name?' '+name:'')) : '指数 · '+(name||code);
+  chartTarget={kind:kind,code:code,label:label};
+  $('k-target').textContent=label;
+  $('k-target').setAttribute('data-bs-tip',label);
+  chartStatus('');
+}
+
 async function loadKline(){
-  var my=++_klineSeq;   // P2-2 fix: 快速切股/切板块时作废旧响应
-  var code=$('k-code').value.trim()||'600206';   // v2.34c 默认股 000938→600206 有研新材
+  var code=$('k-code').value.trim()||'600206';
+  if(window._kdIsIndex && chartTarget && chartTarget.kind==='sector' && code===chartTarget.code)return;
+  window._kdIsIndex=0;
+  var my=beginChart(code,dtlIsIndexCode(code));
   term('加载K线: '+code);
   // >>> WAVE BEGIN (v2.259 2026-11-07) 把列表当前模式带给后端 —— 波段低吸要改画趋势线
   // 用户 m01825: 列表处于「波段低吸」模式时, K线图屏蔽左峰/止损, 改画上升趋势线。
@@ -12999,16 +13095,26 @@ async function loadKline(){
     var _wcp=(window._waveCombo||'low|close').split('|');
     _klnQ='&asrc='+encodeURIComponent(_wcp[0])+'&bsrc='+encodeURIComponent(_wcp[1]);
   }
-  var d=await api('/api/kline?code='+code+(_klnMode?('&mode='+encodeURIComponent(_klnMode)):'')+_klnQ);
+  var d=await api('/api/kline?code='+encodeURIComponent(code)+(_klnMode?('&mode='+encodeURIComponent(_klnMode)):'')+_klnQ);
   // <<< WAVE END
   if(my!==_klineSeq)return;   // P2-2: 已有更新的请求
-  if(d._err||d.error){
-    term('✗ '+(d._err||d.error),'err');
+  if(d._err||d.error||!d.ohlc||!d.ohlc.length){
+    chartStatus('加载失败 · '+code+'，请重新选择标的');
+    term('✗ '+(d._err||d.error||'无K线数据'),'err');
     try{ dtlSkelFail(code, d._err||d.error); }catch(e){}
+    return;
+  }
+  if(d.code && bareCode(d.code)!==bareCode(code)){
+    chartStatus('标的代码不一致，请重新加载');
+    dtlSkelFail(code,'标的代码不一致');
     return;
   }
   kd=d;
   kd.code=code;   // v2.16.3 涨跌停识别按板块阈值
+  var isIndex=!!d.is_index || dtlIsIndexCode(code);
+  if(isIndex){window._selCode='';reselectByCode('');}
+  commitChart(isIndex?'index':'stock', code, isIndex?
+    ((window.IDX_NAMES||{})[code.toLowerCase()]||d.name) : (d.name||dtlNameOf(code)));
   rngStart=rngEnd=null;   // v2.34b 切股清区间
   _winReset();            // v2.92: 切股 → 视窗重新决定 (默认100根 / 锁定态用锁定数量级)
   // v2.13 个股K线时隐藏指数标题 —— v2.94w 元素已删, 这句随之退休
@@ -13022,13 +13128,13 @@ async function loadKline(){
   //   switchChart 顺带把分时那条 60 秒定时器停掉, 否则后台还在为一个没人看的图轮询。
   // v2.94s: 5分模式下顶栏也得跟着换股 —— setTip 只在 drawChart() 末尾和日K的鼠标处理里调用,
   //   而后者全带 chartMode!=='kline' 守卫, 所以不补这句的话: 图换成B票的5分, 顶栏还留着A票的日线。
-  if(chartMode==='m5'){ loadM5(); setTip(kd.dates.length-1); }
+  if(chartMode==='m5'){ switchChart('m5'); setTip(kd.dates.length-1); }
   else if(chartMode==='minute'){ switchChart('kline'); }
   else { drawChart(); }
 
   // v2.34c 指数K线: 详情区渲染指数概况卡片, 不调 /api/stock — 指数代码会被当个股查名称
   // (sh000001→sz000001平安银行/sh000688→国城矿业等; sz399xxx碰巧新浪能识别)
-  if(d.is_index){
+  if(isIndex){
     _dtlSkel='';   // v2.438: index branch
     var idxNames={'sh000001':'上证指数','sz399001':'深证成指','sz399006':'创业板指','sh000680':'科创综指','sh000688':'科创50','sh000300':'沪深300','sz399905':'中证500'};
     /* v2.360f: 先查全局 IDX_NAMES（12 只全在里面, 含同花顺全A）, 再落回本函数里的旧七码 */
@@ -13048,15 +13154,14 @@ async function loadKline(){
   // P1-8 fix: 过滤/排序后 selRow 是渲染索引, 不能直接当 scanResults 下标用
   var hit=null;
   if(selRow!==null){
-    var c2=$('k-code').value.trim();
     for(var i=0;i<scanResults.length;i++){
-      if(scanResults[i].code===c2){hit=scanResults[i];break}
+      if(bareCode(scanResults[i].code)===bareCode(code)){hit=scanResults[i];break}
     }
   }
   if(hit){
     renderStockDetail(hit);
   }else{
-    var det=await api('/api/stock?code='+code);
+    var det=await api('/api/stock?code='+encodeURIComponent(code));
     if(my!==_klineSeq)return;   // P2-2: 详情也按序号校验
     if(det&&!det._err&&!det.error&&det.cons_score!=null){
       renderStockDetail(det);
@@ -13088,11 +13193,8 @@ function klineAddWatch(){
 }
 
 async function klineSimBuy(){
-  var c=($('k-code').value||'').trim();
-  if(!c){term('请先输入股票代码','err');return}
-  var nm=(kd&&kd.name)?kd.name:c;
-  // v2.468 (2026-12-12 用户 m35537): 统一走 simAdd — 每次买 1 份 (20%总资产), 同一只票可加仓到 5 份
-  simAdd(c,nm);
+  if(!chartCanBuy()){term('请先加载要模拟买入的个股','warn');return}
+  return simAdd(chartTarget.code,kd.name||dtlNameOf(chartTarget.code),chartTarget);
 }
 
 // v2.3 K线画线: 绿=周期左峰(按lpMode切换) 蓝=孤立峰(同窗口) 黄=左峰下5% 红=海龟止损
@@ -13342,6 +13444,7 @@ function buildDrawLinesCore(){
 function setTip(i){
   // v2.14b 居中: inline-block 包裹, 由容器 text-align:center 居中, 超宽两端裁剪
   // v2.34 第二行至今涨跌幅: span 加 text-align:center → 第二行较短时仍居中
+  if(!chartTarget)return;
   var _tip=$('kline-tip');
   _tip.innerHTML='<span style="display:inline-block;text-align:center">'+buildTipText(i)+'</span>';
   // v2.224: 第一行固定带 4 条 MA + 振幅, 宽度会超出容器 (white-space:nowrap 会静默截掉末尾的 MA55)。
@@ -13443,7 +13546,7 @@ function buildTipText(i){
 var KL_SLIDER_BOTTOM=6, KL_SLIDER_H=28, KL_VOL_H=150, KL_LABEL_BAND=16;
 var KL_GRID0_BOTTOM=KL_SLIDER_BOTTOM+KL_SLIDER_H+KL_VOL_H+KL_LABEL_BAND;   // = 200
 function drawChart(){
-  if(!kd)return;
+  if(!kd||!chartTarget||chartMode!=='kline')return;
   var dom=$('chart-inner');
   if(ch){ch.dispose()}ch=echarts.init(dom);
 
@@ -13520,6 +13623,7 @@ function drawChart(){
   // v2.92: 视窗 (拖/缩后的位置) —— 必须在 klRevArm 之前算, 逐根动画按 _winBars 决定放多少根
   // v2.414 (用户 m12706): 旧的「红绿渐变底纹」已废弃 —— 成交密集区改成 TSP 原样的
   //   橙色水平虚线 + 右侧价位标签, 由 buildDrawLines() 统一并入 markLine, 这里不再挂 markArea。
+  $('chart-wrap').style.setProperty('--kl-right',klRightInset()+'px');
   var _winR=_winRange(kd.dates.length);
   klRevArm(sers,ohlcData);
   ch.setOption({
@@ -13534,8 +13638,8 @@ function drawChart(){
     // v2.100e: 底部整摞 px 锚定, 每段间距恒为常数 (算式见 drawChart 上方的 KL_* 块)
     //   ⚠ 别再写回 height:'62%' / top:'75%' —— % 跟窗口高度走, 缝隙 0.11H−20 在某些窗口下必然露出来。
     //     主图不给 height (只给 top+bottom) → 富余全归它, 这才是"主图变大"。
-    grid:[{left:55,right:15,top:10,bottom:KL_GRID0_BOTTOM},
-          {left:55,right:15,bottom:KL_SLIDER_BOTTOM+KL_SLIDER_H,height:KL_VOL_H}],
+    grid:[{left:55,right:klRightInset(),top:10,bottom:KL_GRID0_BOTTOM},
+          {left:55,right:klRightInset(),bottom:KL_SLIDER_BOTTOM+KL_SLIDER_H,height:KL_VOL_H}],
     xAxis:[{type:'category',data:kd.dates,gridIndex:0,axisLine:{lineStyle:{color:TH.bd}},
       axisLabel:{color:TH.tx2,fontSize:8},axisTick:{show:false},
       axisPointer:{type:'line',label:{show:false}}},
@@ -13572,6 +13676,7 @@ function tipIdxFromClientX(clientX){
   var domEl=$('chart-inner');
   var rect=domEl.getBoundingClientRect();
   var x=clientX-rect.left;
+  if(klDensity && x>rect.width-klRightInset())return -1;
   var s=ch.convertToPixel({xAxisIndex:0},0);
   var en=ch.convertToPixel({xAxisIndex:0},kd.dates.length-1);
   if(s==null||en==null||en<=s)return -1;
@@ -13635,7 +13740,7 @@ function tipIdxFromClientX(clientX){
 
    画法 (TSP frontend/src/components/charts/ChartAnnotations.ts:146-171):
       橙色 #F97316 水平虚线, 线宽 1, 虚线段长 [4,4], 整线透明度 0.7;
-      medium 档在色值后加 D9 (=0.85) 稍淡; 文字标签贴在该线右端上方 5px。
+      medium 档在色值后加 D9 (=0.85) 稍淡; 文字放在绘图区外的右侧价格栏。
       ⇒ 一眼就能看出撑压线到底在哪个价位, 不再是一片看不清的底色。
    ═══════════════════════════════════════════════════════════════════════════ */
 var KL_DEN_LS = 'qt_kl_density';
@@ -13645,6 +13750,8 @@ var KL_DEN_BINS = 40, KL_DEN_DAYS = 170;
 var KL_DEN_COLOR = '#F97316';     /* TSP LEVEL_GROUPS 里 sr(压力支撑) 组的颜色 */
 var KL_DEN_OPACITY = 0.7;         /* TSP LEVEL_LINE_OPACITY */
 var KL_DEN_LBL = '#F97316';
+var KL_DEN_GUTTER = 78;   // 只在显示成交密集区时预留，足够展示 POC 和两位小数价位
+function klRightInset(){return klDensity ? KL_DEN_GUTTER : 15;}
 
 function klDensitySyncBtn(){
   var b = document.getElementById('btn-density');
@@ -13774,9 +13881,9 @@ function klDensityMarkData(prices, span, plotPx){
       symbol: 'none',
       lineStyle: {color: col, width: 1, type: 'dashed', opacity: p.strong ? KL_DEN_OPACITY : 0.85},
       label: {
-        show: showLbl, position: 'insideEndTop',
+        show: showLbl, position: 'end', distance: 4,
         color: KL_DEN_LBL, fontSize: 9, fontWeight: p.strong ? '600' : '400',
-        formatter: p.label + ' ' + p.value.toFixed(2)
+        formatter: (p.strong ? 'POC ' : '密集 ') + p.value.toFixed(2)
       }
     });
   }
@@ -13788,7 +13895,8 @@ function klDensityLines(){
   var ch = null;
   try{ ch = klChips(); }catch(e){ ch = null; }
   if(!ch) return [];
-  return klDensityMarkData(klDensityPrices(ch), ch.hi - ch.lo, 430);
+  var plotHeight=Math.max(1,$('chart-inner').clientHeight-KL_GRID0_BOTTOM-10);
+  return klDensityMarkData(klDensityPrices(ch), ch.hi - ch.lo, plotHeight);
 }
 
 /* 窗口版日K用: 传入 /api/kline 的返回体 d */
@@ -13825,7 +13933,8 @@ function togMA(p){
 
 // ---- 分时图 (2026-08-06): 手动点击"分时"才拉数据; 点击个股默认日K ----
 // v2.94r (2026-09-14): 加 5分 级别 (chartMode='m5'), 与 kline/minute 并列
-var chartMode='kline', minuteData=null, _minuteTimer=null, m5Data=null, _m5Timer=null;
+var chartMode='kline', minuteData=null, m5Data=null;
+var intradaySeq=0, intradayTimer=null;
 // v2.269 (2026-11-11, 用户 m07120 第③条): 日K 三态 —— 同一颗「日K」按钮连点循环
 //   'k'  = 蜡烛图 (老样子)
 //   'c'  = C线: 只用收盘价画一条折线, 界面完全简化
@@ -13833,7 +13942,7 @@ var chartMode='kline', minuteData=null, _minuteTimer=null, m5Data=null, _m5Timer
 //   chartMode 仍然只有 'kline'/'m5'/'minute' 三种 —— 这三个都算"日K系",
 //   所以鼠标吸附/区间选点那些 `chartMode!=='kline'` 的守卫一行都不用改。
 var klineStyle='k';
-// v2.94u: 分时数据对应的代码。跟 minuteData 一起写(见 loadMinute), 别去读输入框 ——
+// v2.94u: 分时数据对应的代码。跟 minuteData 一起写(见 loadIntraday), 别去读输入框 ——
 //   输入框随时会被改成下一只票, 数据和代码就对不上了。
 var _minuteCode='';
 
@@ -13849,6 +13958,7 @@ function _klineTabLabel(){
                                  :'日K: 蜡烛图 (再点 → C线)');
 }
 function cycleKline(){
+  if(!chartTarget)return;
   // 从 5分/分时 点回来: 这一下只切回日K, 样式回蜡烛图, 不参与循环
   if(chartMode!=='kline'){ klineStyle='k'; switchChart('kline'); return; }
   klineStyle=(klineStyle==='k')?'c':(klineStyle==='c'?'l4':'k');
@@ -13859,56 +13969,64 @@ function cycleKline(){
                      :(klineStyle==='l4'?'4线 (开/高/低/收)':'蜡烛图')),'ok');
 }
 
+function stopIntraday(){
+  ++intradaySeq;
+  clearTimeout(intradayTimer);
+  intradayTimer=null;
+  m5Data=minuteData=null;
+}
+
 function switchChart(mode){
-  // v2.269: 非循环入口 (切股 :9677 / 指数K线 :10435) 一律回到蜡烛图, 别把上次的 C线 带过去
+  if(!chartTarget || (chartTarget.kind==='sector' && mode!=='kline'))return;
+  stopIntraday();
   if(mode==='kline'&&!_klineStyleKeep)klineStyle='k';
   _klineStyleKeep=false;
   chartMode=mode;
-  $('kline-tab').style.color=(mode==='kline')?'var(--gold)':'var(--tx2)';
-  $('m5-tab').style.color=(mode==='m5')?'var(--gold)':'var(--tx2)';
-  $('minute-tab').style.color=(mode==='minute')?'var(--gold)':'var(--tx2)';
-  // 离开某级别就停它的自动刷新表, 免得后台白耗请求
-  if(mode!=='m5'&&_m5Timer){clearInterval(_m5Timer);_m5Timer=null}
-  if(mode!=='minute'&&_minuteTimer){clearInterval(_minuteTimer);_minuteTimer=null}
+  ['kline','m5','minute'].forEach(function(key){
+    var tab=$(key+'-tab');
+    tab.style.color=mode===key?'var(--gold)':'var(--tx2)';
+    tab.setAttribute('aria-pressed',String(mode===key));
+  });
   if(mode==='kline'){
+    chartStatus('');
     _klineTabLabel();
     if(kd)drawChart();
-  }else if(mode==='m5'){
-    loadM5();
   }else{
-    loadMinute();
+    // 不让日 K 逐根入场动画或延迟画线覆盖分时画布。
+    ++_klDrawId;_klRev=null;_klRevWant=false;_klPendingML=false;
+    klOvDrop();
+    loadIntraday(mode);
   }
 }
 
-// ---- 5分钟K线 (v2.94r 2026-09-14): 新浪 scale=5, 固定最新100根 (~2个交易日, 48根/日) ----
-// 为什么是100根: 用户定。后端每次都返回"最新100根", 盘中新一根出现 → 最旧那根自动被顶掉,
-//   前端无需自己做滚动窗口, 直接整份重画即可。
-var _m5Seq=0, _m5Retry=null;
-async function loadM5(){
-  var my=++_m5Seq;   // 独立序号: 快速切股作废在途响应
-  var code=$('k-code').value.trim()||'600206';
-  var d=await api('/api/kline5?code='+code);
-  if(my!==_m5Seq)return;
-  if(d._err||d.error||!d.bars||d.bars.length<10){
-    var why=d.error||d._err||'数据不足';
-    if(!_m5Retry){
-      _m5Retry=setTimeout(function(){_m5Retry=null;loadM5()},1500);
-      term('⟳ 5分钟数据源无响应, 1.5秒后重试...','err');
+// 每个标的/周期只有一条请求链。失败最多重试一次，切走后既不绘图也不续订。
+async function loadIntraday(mode,retry,refresh){
+  var target=chartTarget, seq=++intradaySeq, five=mode==='m5';
+  var label=five?'5分钟':'分时';
+  function current(){return target===chartTarget && mode===chartMode && seq===intradaySeq}
+  function trading(){return tradingStatus==='MORNING'||tradingStatus==='AFTERNOON'}
+  if(!refresh)chartStatus('加载'+label+' · '+target.label);
+  var d=await api((five?'/api/kline5?code=':'/api/minute?code=')+encodeURIComponent(target.code));
+  if(!current())return;
+  var rows=five?d.bars:d.points;
+  if(d._err||d.error||!rows||rows.length<10){
+    if(!retry){
+      term('⟳ '+label+'数据源无响应，1.5 秒后重试','warn');
+      intradayTimer=setTimeout(function(){
+        if(current())loadIntraday(mode,true,refresh);
+      },1500);
     }else{
-      _m5Retry=null;
-      term('✗ 5分钟获取失败: '+why,'err');
+      term('✗ '+label+'加载失败，已回到日K：'+(d.error||d._err||'数据不足'),'err');
+      switchChart('kline');
     }
     return;
   }
-  _m5Retry=null;
-  m5Data=d;
-  drawM5Chart();
-  // 盘中 60 秒自动刷新 (盘后不刷, 同分时)
-  if(tradingStatus==='MORNING'||tradingStatus==='AFTERNOON'){
-    if(_m5Timer)clearInterval(_m5Timer);
-    _m5Timer=setInterval(function(){
-      if(tradingStatus==='MORNING'||tradingStatus==='AFTERNOON'){loadM5()}
-      else{clearInterval(_m5Timer);_m5Timer=null}
+  if(five){m5Data=d;drawM5Chart();}
+  else{minuteData=d;_minuteCode=target.code;drawMinuteChart();}
+  chartStatus('');
+  if(trading()){
+    intradayTimer=setTimeout(function(){
+      if(current()&&trading())loadIntraday(mode,false,true);
     },60000);
   }
 }
@@ -13998,42 +14116,10 @@ function drawM5Chart(){
 }
 
 
-var _minuteRetry=null;  // 2026-08-09: 数据源偶发失败自动重试1次
-async function loadMinute(){
-  var my=++_minuteSeq;   // P2-2 fix: 分时系独立序号 (60秒自动刷新不会误伤K线)
-  var code=$('k-code').value.trim()||'600206';   // v2.34c 默认股 000938→600206 有研新材
-  var d=await api('/api/minute?code='+code);
-  if(my!==_minuteSeq)return;   // P2-2: 已有更新的请求
-  if(d._err||d.error||!d.points||d.points.length<10){
-    var why=d.error||d._err||'数据不足';
-    if(!_minuteRetry){
-      _minuteRetry=setTimeout(function(){_minuteRetry=null;loadMinute()},1500);
-      term('⟳ 分时数据源无响应, 1.5秒后重试...','err');
-    }else{
-      _minuteRetry=null;
-      term('✗ 分时获取失败: '+why,'err');
-    }
-    return;
-  }
-  _minuteRetry=null;
-  minuteData=d; _minuteCode=code;   // v2.94u: 成对写, 盘后区间要不要画靠它判
-  drawMinuteChart();
-  // 盘中 60 秒自动刷新 (盘后不刷)
-  if(tradingStatus==='MORNING'||tradingStatus==='AFTERNOON'){
-    if(_minuteTimer)clearInterval(_minuteTimer);
-    // P3-17 fix: 定时触发先校验时段 — 原定时器15:00后继续每60秒拉分时(数据不变白耗请求)
-    _minuteTimer=setInterval(function(){
-      if(tradingStatus==='MORNING'||tradingStatus==='AFTERNOON'){loadMinute()}
-      else{clearInterval(_minuteTimer);_minuteTimer=null}
-    },60000);
-  }
-}
-
 // ---- 指数K线 (2026-08-07): 顶部指数点击查看日K/分时 ----
 function openIndexKline(sc){
   $('k-code').value=sc;
   // P3-15 fix: 清除列表选中态 — 原来selRow残留, 点指数后详情面板还显示旧个股评分
-  if(selRow!==null){var old=$('row-'+selRow);if(old)old.classList.remove('sel')}
   selRow=null;
   // 切回日K模式
   if(chartMode!=='kline')switchChart('kline');
@@ -14043,19 +14129,21 @@ function openIndexKline(sc){
 // ---- 股票简称搜索 (2026-08-06): K线搜索框支持简称检索 ----
 // v2.100g: _sugKw = 当前候选栏里那批结果**是给哪个关键词渲染的**。
 //   回车确认第一个候选时要拿它跟实时输入比对 —— 挡掉"防抖窗口里还挂着上一批结果"导致的选错票。
-var _searchTimer=null, _sugKw=null;
+var _searchTimer=null, _sugKw=null, _searchSeq=0;
+function cancelStockSearch(){
+  ++_searchSeq;
+  clearTimeout(_searchTimer);
+  _searchTimer=null;_sugKw=null;
+  $('stock-suggest').style.display='none';
+}
 function searchStockInput(){
   var v=$('k-code').value.trim();
   var sug=$('stock-suggest');
   window._kdIsIndex=0;   // v2.213: 用户又动输入框了 → 当前K线不再"绑着"某个板块指数
-  _sugKw=null;   // v2.100g: 输入一变就作废旧候选 (含"在途响应晚到"的情况, 它带的是旧关键词)
-  if(!v){
-    if(sug)sug.style.display='none';
-    return;
-  }
-  // 纯数字且已6位 → 直接视为代码, 不弹候选
-  if(/^\d{6}$/.test(v)){ if(sug)sug.style.display='none'; return; }
-  if(_searchTimer)clearTimeout(_searchTimer);
+  cancelStockSearch();
+  syncChartControls();
+  if(!v||/^\d{6}$/.test(v))return;
+  var seq=_searchSeq;
   _searchTimer=setTimeout(async function(){
     // v2.213 (2026-10-24 用户 m05977): K线框同时搜「板块指数」。
     //   板块没有个股那种 6 位代码，只能按文字搜 ⇒ 走后端 /api/index/search (同花顺板块目录，
@@ -14065,6 +14153,7 @@ function searchStockInput(){
     var _st=api('/api/stock/search?kw='+encodeURIComponent(v)).catch(function(){return null});
     var _ix=api('/api/index/search?kw='+encodeURIComponent(v)).catch(function(){return null});
     var r=await _st, ix=await _ix;
+    if(seq!==_searchSeq || v!==$('k-code').value.trim())return;
     var h='', _nix=0;
     if(ix&&!ix._err&&ix.results&&ix.results.length){
       ix.results.slice(0,6).forEach(function(x){
@@ -14110,18 +14199,9 @@ function kCodeEnter(){
 // v2.213 (2026-10-24 用户 m05977): 选中一个**板块指数** —— 终点的样子必须和
 //   「行业/概念趋势里点板块下钻」一模一样: 左侧股票列表 = 该板块成分股，右侧 = 指数K线。
 //   所以直接复用 showMaMembers(它内部就是"拉成分股列表 + 画指数K线"两件事)。
-//   先单独调一次 loadSectorKline: 某些板块当天没有多头成分股、列表会空，
-//   但用户搜板块最想先看到的是那张图，图不能在列表失败时跟着没有。
+//   图和成分股独立加载，成分为空也能看指数。
 function pickIndex(tc, kind, encName){
-  var nm='';
-  try{ nm=decodeURIComponent(encName||''); }catch(e){ nm=''; }
-  var sug=$('stock-suggest'); if(sug)sug.style.display='none';
-  $('k-code').value=nm;      // 回显板块名，用户要知道自己在看哪个板块
-  window._kdIsIndex=1;       // 当前 K 线是板块指数，不是个股
-  if(selRow!==null){var old=$('row-'+selRow);if(old)old.classList.remove('sel')}
-  selRow=null;
-  loadSectorKline(kind, nm);
-  showMaMembers(kind, encodeURIComponent(nm).replace(/'/g,'%27'));
+  showMaMembers(kind,encName);
 }
 function pickStock(code){
   // v2.213: 当前正看板块指数、这次又没给代码(点了 🔍 或回车) → 保持不动，
@@ -14132,13 +14212,12 @@ function pickStock(code){
   var sug=$('stock-suggest');
   if(sug)sug.style.display='none';
   // v2.13 手动输入: 清除列表选中行 (详情走单票分析, 防旧行数据残留)
-  if(selRow!==null){var old=$('row-'+selRow);if(old)old.classList.remove('sel')}
   selRow=null;
   loadKline();
 }
 document.addEventListener('click',function(e){
   var sug=$('stock-suggest');
-  if(sug&&!sug.contains(e.target)&&e.target.id!=='k-code')sug.style.display='none';
+  if(sug&&!sug.contains(e.target)&&e.target.id!=='k-code')cancelStockSearch();
 });
 
 // ---- 分时买卖点信号扫描 (2026-08-06, 盘中决策框架量化版) ----
@@ -14590,9 +14669,7 @@ async function dtlFill(code){
   }
   if(!d)return;
   // 已经切到别的票了 -> 丢弃这次回包 (快速切股不会串)
-  var cur=$('k-code');
-  var now=(cur?String(cur.value||''):'').replace(/^(SH|SZ|sh|sz)/,'');
-  if(now && now!==bare)return;
+  if(!chartTarget || chartTarget.kind!=='stock' || bareCode(chartTarget.code)!==bareCode(bare))return;
   if(!_dtlCur || _dtlCur.bare!==bare)return;
   var o=_dtlCur.obj;
   var keys=['amt_yday_yi','amt_now_yi','turn_yday','turn_now','vol_ratio_q',
@@ -14880,9 +14957,11 @@ async function showWatchlist(force){
   // 双击的前两次单击 300ms 去抖跳过 (与 viewCached 同款; force 来自 ondblclick 不拦)
   if(!force&&window._cacheLast==='wl'&&Date.now()-window._cacheLastT<300)return;
   window._cacheLast='wl';window._cacheLastT=Date.now();
+  var request=++_listSeq;
   var mode=lpMode||window._scanMode||'100';
   if(mode==='ai'||mode==='smart'||mode==='dragon')mode='100';  // ai类无独立档 → 恒100
   var d=await api('/api/watchlist/detail?mode='+mode+(force?'&force=1':''));
+  if(request!==_listSeq)return;
   if(d._err||!d.watchlist){
     var e2=$('scan-msg');
     if(e2)e2.innerHTML='<span style="color:var(--red)">✗ '+(d._err||'加载失败')+'</span>';
@@ -14987,7 +15066,10 @@ async function refreshPrices(){
   try{
     // 1. 收集当前列表代码 (v2.13: 板块下钻=maMembers(带SH/SZ前缀), 否则=scanResults; 刷新只更新当前列表, 不切换列表)
     var inDrill=maMembers!==null;
-    var list=inDrill?maMembers:scanResults;
+    var list=inDrill?maMembers:scanResults, request=_listSeq;
+    function listChanged(){
+      return request!==_listSeq || list!==(maMembers!==null?maMembers:scanResults);
+    }
     var codes=list.map(function(r){return r.code});
     // v2.395 (用户 m07131): 一字板参考票也要一起刷 —— 它们是独立于 results 的另一份名单,
     //   不补进来就永远停在扫描那一刻的涨停价上(哪怕当天早就炸板/翻绿了)。
@@ -14998,10 +15080,12 @@ async function refreshPrices(){
       var s=await api('/api/sim/state');
       if(s.positions)(s.positions||[]).forEach(function(p){codes.push(p.code)});
     }catch(e){}
+    if(listChanged())return;
     codes=Array.from(new Set(codes.filter(Boolean)));
     if(!codes.length)return;
     // 3. 批量拉实时价 (后端返回键=裸6位代码)
     var d=await api('/api/refresh_prices?codes='+codes.join(','));
+    if(listChanged())return;
     var n=0;
     var upd={};   // v2.106: 刷到的价 → 回写落盘槽 (见下方 saveSlotPrices)
     if(d.prices){
@@ -15041,9 +15125,8 @@ async function refreshPrices(){
         renderMaMembers(_maLast.name,_maLast.color,_maLast.pct,_maLast.status,_maLast.kindLabel,_maLast.lines);
       }else{
         renderTable();
-        reselectByCode(window._selCode);   // v2.96: 重绘把选中高亮冲掉了 → 按代码补回来
         // v2.77: K线图下方详情面板若正显示被刷新的票 → 同步重绘 (否则面板里距峰还是旧值)
-        var kc=$('k-code'), cur=kc?kc.value.trim():'';
+        var cur=chartTarget&&chartTarget.kind==='stock'?chartTarget.code:'';
         if(cur){
           var bare=cur.replace(/^(SH|SZ)/i,'');
           for(var qi=0;qi<scanResults.length;qi++){
@@ -15329,7 +15412,7 @@ function applyTierFlags(tier){
   var changed=(!!window.tierSh!==!!tier.sh)||(!!window.tierSz!==!!tier.sz);
   window.tierSh=!!tier.sh;
   window.tierSz=!!tier.sz;
-  if(changed)applyTierFilter();
+  if(changed && maMembers===null)applyTierFilter();
 }
 
 function applyTierFilter(){
@@ -15513,6 +15596,7 @@ async function loadSectorMA(lines, force, live){
 
 // v2.324: 行业趋势的**渲染本体** —— 存档预览与真数据共用这一段, 不写第二套 DOM 生成。
 function smaPaint(d, lines){
+  if(String(lines)!==String(curLines()))return;
   setIndParent(d.parents);   // v5.0: 细分行业→上级映射 (表头悬停用); v2.100: 走 setter 以置空反向索引
   _subByLines[lines]=d;      // v2.100b: 顺手留一份给上级窗口悬停「细分明细」用 (不重算)
   ensurePmaRows(lines);      // v2.109: 顺手把**上级**落盘也拉一份 (浮窗要用)。不 await、按档位只拉一次 — 悬停时即到即用
@@ -15544,8 +15628,8 @@ function smaPaint(d, lines){
   sectIdxPut('sector', d.sectors);   // v2.133: 行业名进"板块热度可下钻"索引
   // v2.60 (2026-09-05): 标题时间含日期 — 服务端计算时刻 ts ('%m-%d %H:%M:%S' 同 #sect-time), 无ts回退本地同款格式
   $('sma-time').textContent=fmtIdxTime(d.kline_last, d.ts);
-  // v2.181: 偏多个数不再显示 (m02661)
-  applyTierFilter();
+  // 行业数据回填不应把成分股视图切回普通扫描表。
+  if(maMembers===null)applyTierFilter();
 }
 
 // v2.20 (2026-08-29): 点击"行业趋势/概念趋势"标题 → 弹窗全量列表 (滚轮滚动)
@@ -19316,7 +19400,8 @@ function stkDrawDaily(d){
   ch.setOption({
     animation:false, backgroundColor:'transparent',
     textStyle:{color:TH.tx2, fontSize:10},
-    grid:[{left:58,right:62,top:14,height:'64%'},{left:58,right:62,top:'80%',height:'14%'}],
+    grid:[{left:58,right:stkDensityOn?KL_DEN_GUTTER:62,top:14,height:'64%'},
+          {left:58,right:stkDensityOn?KL_DEN_GUTTER:62,top:'80%',height:'14%'}],
     axisPointer:{link:[{xAxisIndex:'all'}]},
     tooltip:{trigger:'axis', axisPointer:{type:'cross'},
       backgroundColor:TH.tipBg, borderColor:TH.bd, textStyle:{color:TH.tipTx, fontSize:10}},
