@@ -61,7 +61,7 @@ SLOTS = [
     (1135, None, 'sector', '更新板块 (用临时快照)'),
     (1531, None, 'snap_eod', '拉全市场快照 + 写K线CSV'),
     (1535, None, 'sector_eod', '更新板块 (盘后)'),
-    (925, 30, 'auction', '竞价打板 (09:25:30 整)'),
+    (925, 30, 'auction', '竞价转强+竞价打板 (09:25:30 整)'),
 ]
 
 _LOCK = threading.RLock()
@@ -522,7 +522,8 @@ def _tick():
             (1135, 'sector', '更新板块', False),
             (1531, 'snap_eod', '拉全市场快照+写CSV', True),
             (1535, 'sector_eod', '更新板块(盘后)', True),
-            (925, 'auction', '竞价打板', False)]:
+            # v2.473 (用户 m39151): 顺序对调 —— 09:25:30 先跑竞价转强, 跑完再链式起竞价打板
+            (925, 'auction', '竞价转强+竞价打板', False)]:
         if slot_hhmm != hhmm:
             continue
         if _already_done(key, today):
@@ -558,7 +559,7 @@ def _tick():
             with _LOCK:
                 _done['_auc_late'] = today
             _save_state()
-            name = '竞价打板 (09:26 补跑)'
+            name = '竞价转强+竞价打板 (09:26 补跑)'
         th = threading.Thread(target=_run_one,
                               args=(hhmm, key, name, fn, eod, today),
                               name=f'auto-{key}', daemon=True)
@@ -568,7 +569,7 @@ def _tick():
 
 def _loop():
     _load_state()
-    _log_add('info', '自动任务调度器已启动 (09:25:30 竞价, 09:26 可补跑 / 11:31 / 11:35 / 15:31 / 15:35)')
+    _log_add('info', '自动任务调度器已启动 (09:25:30 竞价转强→竞价打板, 09:26 可补跑 / 11:31 / 11:35 / 15:31 / 15:35)')
     while True:
         try:
             _tick()
@@ -602,7 +603,7 @@ def status():
     with _LOCK:
         slots = []
         for hhmm, key, name, eod in [
-                (925, 'auction', '竞价打板', False),
+                (925, 'auction', '竞价转强+竞价打板', False),
                 (1131, 'snap', '拉全市场快照', False),
                 (1135, 'sector', '更新板块', False),
                 (1531, 'snap_eod', '拉全市场快照+写CSV', True),
@@ -650,7 +651,7 @@ def run_now(key, dry=False):
     eod, fn = table[key]
     name = {'snap': '拉全市场快照', 'sector': '更新板块',
             'snap_eod': '拉全市场快照+写CSV', 'sector_eod': '更新板块(盘后)',
-            'auction': '竞价打板'}[key]
+            'auction': '竞价转强+竞价打板'}[key]
     _log_add('info', f'▶ [手动] {name} 开始' + (' (干跑·零积分)' if dry else ''))
     t0 = time.time()
     try:

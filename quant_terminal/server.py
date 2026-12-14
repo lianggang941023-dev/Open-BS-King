@@ -2223,14 +2223,17 @@ def _m4_bulk(rows):
 # <<< M4 END
 
 
-def run_scan_async(mode='20', lines='4', pool='auto'):
+def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
     """后台线程: 运行扫描并推送进度. mode: 100/55/20; lines: 均线档位 3/4/5/6
     pool: 'auto'=自建池(8801同花顺条件全市场建池) | 'file'=导出池(读选股池文件)
     v2.23 (2026-08-30): scan_id 换代 — 新扫描启动时 scan_id+1, 旧线程在进度回调/写结果前
     发现代际不匹配即自我退出 (不写状态不推送), 彻底解决"扫描卡住后永远'已在扫描中'"。
     v2.31 (2026-09-01): 股池来源切换 — 100/55/20 三趋势模式支持自建池/导出池两选
+    v2.473 (2026-12-14 用户 m39151): auto_chain=True = 09:25:30 自动链式入口的主任务
+      (竞价转强): 跑完把结果推 QQ 群, 再链式起「竞价打板」。手动点按钮不传 ⇒ 不推送不链式。
     """
     global SCAN_STATE
+    t_start = time.time()
     my_id = SCAN_STATE.get('scan_id', 0) + 1
     SCAN_STATE = {'running': True, 'progress': 0, 'total': 0, 'done': False,
                   'error': None, 'results': None, 'scan_time': '', 'market_status': '',
@@ -2553,6 +2556,40 @@ def run_scan_async(mode='20', lines='4', pool='auto'):
             # <<< AUCTION2 END
         except Exception as _ae:
             _swlog('scan_archive', _ae)
+
+        # >>> AUCTION2 QQ BEGIN (v2.473 2026-12-14 用户 m39151)
+        # 「竞价转强」自动跑完 → ①结果推 QQ 群(米团/OneBot) ②链式起「竞价打板」(顺序对调)。
+        #   ★ 链式必须在这里(同一线程末尾)起 —— 旧方案用独立守护线程轮询
+        #     SCAN_STATE['running']: 线程刚起时它还是 False, 轮询立刻退出; 竞价转强
+        #     实测跑 24.5 秒, 10 秒间隔一到打板就起跑(scan_id+1)把它顶死(结果全丢)。
+        #   ★ 只在自动路径生效 (auto_chain=True); 手动点按钮不推送、不链式。
+        if mode == 'auction2' and auto_chain and SCAN_STATE.get('scan_id') == my_id:
+            try:
+                from quant_terminal import qq_push as _qp
+                _qok, _qwhy = _qp.send_group_text(_qp.build_message(results))
+                if _qok:
+                    auto_task.notify('竞价转强', '✓ 已推送 QQ 群 (%d 只)' % len(results),
+                                     'ok', 'auction2')
+                else:
+                    auto_task.notify('竞价转强', '⚠ QQ 群推送未发出: %s' % _qwhy,
+                                     'warn', 'auction2')
+            except Exception as _qe:
+                _swlog('auction2_qq_push', _qe)
+            try:
+                _gap = 10.0 - (time.time() - t_start)
+                if _gap > 0:
+                    time.sleep(_gap)
+                if SCAN_STATE.get('scan_id') == my_id:
+                    # 先起线程再发 ok 事件 —— 否则前端轮询第一拍可能读到上一轮
+                    # (竞价转强 done) 的 SCAN_STATE, 立刻误判完成并清掉轮询。
+                    threading.Thread(target=run_scan_async,
+                                     args=('auction', lines, 'auto'), daemon=True).start()
+                    auto_task.notify('竞价打板',
+                                     '▶ 竞价打板 自动发起 (竞价转强已跑完, 间隔 ≥10 秒)',
+                                     'ok', 'auction')
+            except Exception as _che:
+                _swlog('auction2_chain', _che)
+        # <<< AUCTION2 QQ END
 
     except _ScanCancelled:
         return  # v2.23: 被替换的旧扫描 — 静默退出, 不污染新扫描状态/推送
@@ -11235,57 +11272,18 @@ if __name__ == '__main__':
             _ln = '4'
         if _ln not in ('3', '4', '5', '6'):
             _ln = '4'
+        # >>> AUCTION2 BEGIN (v2.473 2026-12-14 用户 m39151: 顺序对调)
+        #   先跑「竞价转强」, 跑完后(在 run_scan_async 末尾)推 QQ 群 + 链式起「竞价打板」。
+        #   ★ 链式不再用独立守护线程轮询 SCAN_STATE['running'] —— 那个方案会踩
+        #     「线程刚起时 running 还是 False」+「竞价转强实测 24.5 秒」两个坑,
+        #     10 秒间隔一到就打板起跑(scan_id+1)把竞价转强线程顶死(结果全丢)。
         t = threading.Thread(target=run_scan_async,
-                             args=('auction', _ln, 'auto'), daemon=True)
+                             args=('auction2', _ln, 'auto'),
+                             kwargs={'auto_chain': True}, daemon=True)
         t.start()
-        # >>> AUCTION2 BEGIN (v2.450 2026-12-05 用户 m23554)
-        # 「自动跑选股的时间比打板晚 10 秒」—— 做成**链式跟随**, 不新开时点。
-        #   🔴 为什么不能新开一个 09:25:40 的独立时点: run_scan_async 用**单例
-        #      SCAN_STATE + scan_id 换代**, 晚起的扫描会把先起的那个顶掉(旧线程在
-        #      _check_scan_id 抛 _ScanCancelled 静默退出, 连结果、缓存槽、归档都不写)。
-        #      打板实测 3~20 秒, 09:25:40 起选股极可能把打板掐掉 —— 而打板的竞价数据
-        #      过 09:30 永久丢失。⇒ 必须等打板**跑完**再起, 且起跑时刻不早于
-        #      打板起跑 +10 秒(两次全市场快照拉取至少隔 10 秒, 避开限流)。
-        _AUC2_MIN_GAP = 10.0     # 秒; 距打板起跑的最小间隔(用户 m23554「晚 10 秒」)
-        _AUC2_MAX_WAIT = 45.0    # 秒; 等打板结束的上限, 超过就放弃(绝不硬顶掉打板)
-        _auc2_day = datetime.now().strftime('%Y-%m-%d')
-        _AUC2_CHAIN = globals().setdefault('_AUC2_CHAIN', {'day': ''})
-
-        def _chain_auction2(_t0, _ln2, _day):
-            try:
-                # ① 等打板那一趟结束(running 变 False)
-                _t1 = time.time()
-                _ok = False
-                while time.time() - _t1 < _AUC2_MAX_WAIT:
-                    if not SCAN_STATE.get('running'):
-                        _ok = True
-                        break
-                    time.sleep(1.0)
-                if not _ok:
-                    auto_task.notify('竞价选股', '✗ 打板 45 秒未结束, 本次选股放弃(绝不顶掉打板)',
-                                     'err', 'auction2')
-                    return
-                # ② 距打板起跑至少 10 秒
-                _left = _AUC2_MIN_GAP - (time.time() - _t0)
-                if _left > 0:
-                    time.sleep(_left)
-                # ③ 一天只链一次(打板被手动重跑时不重复拉快照)
-                if _AUC2_CHAIN.get('day') == _day:
-                    return
-                _AUC2_CHAIN['day'] = _day
-                auto_task.notify('竞价选股', '▶ 竞价选股 自动发起 (打板已跑完, 间隔 ≥10 秒)',
-                                 'info', 'auction2')
-                threading.Thread(target=run_scan_async,
-                                 args=('auction2', _ln2, 'auto'), daemon=True).start()
-            except Exception as _ce:
-                auto_task.notify('竞价选股', '✗ 选股链式启动失败: %s' % str(_ce)[:120],
-                                 'err', 'auction2')
-
-        threading.Thread(target=_chain_auction2, args=(time.time(), _ln, _auc2_day),
-                         name='auto-auction2-chain', daemon=True).start()
         # <<< AUCTION2 END
-        return {'ok': True, 'mode': 'auction', 'lines': _ln, 'pool': 'auto',
-                'note': ('已有扫描在跑, 本次已接管' if _w else '已发起竞价扫描 (%s线档)' % _ln)}
+        return {'ok': True, 'mode': 'auction2', 'lines': _ln, 'pool': 'auto',
+                'note': ('已有扫描在跑, 本次已接管' if _w else '已发起竞价转强扫描 (%s线档)' % _ln)}
 
     auto_task.bind(sector_fn=run_sector_refresh_auto,
                    csv_fn=run_snapshot_from_intraday,

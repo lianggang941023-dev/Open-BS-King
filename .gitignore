@@ -84,3 +84,6 @@ quant_terminal/logs/
 kline_data/*_cache.json
 kline_data/.mcap_written.json
 kline_data/ai_market_recaps.json
+
+# v2.473: QQ 推送私有配置（机器专属, 不进版本库）
+quant_terminal/qq_push.json
