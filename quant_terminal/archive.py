@@ -50,6 +50,7 @@ SCAN_DIR = os.path.join(ARC_DIR, 'scan')
 #   ★ 复用同一套 save_scan/_trim_scans 逻辑, 只是多一个 scan_dir 参数 ⇒ 质量分级
 #     (live > locked > replay)、一天一份、_latest 指针、文件名规则全部与打板一致。
 SCAN2_DIR = os.path.join(ARC_DIR, 'scan_auction2')
+W2SPRE_DIR = os.path.join(ARC_DIR, 'scan_w2spre')
 WIN_DIR = os.path.join(ARC_DIR, 'window')
 
 # 单次扫描归档里最多留多少行 —— 竞价打板一天最多几十只；
@@ -201,7 +202,7 @@ def save_scan(mode, pool, lines, rows, info=None, extra=None, force=False,
         _sd = scan_dir or SCAN_DIR
         if not _ensure(_sd):
             return ''
-        rows = list(rows or [])[:SCAN_MAX_ROWS]
+        rows = list(rows or []) if mode == 'w2spre' else list(rows or [])[:SCAN_MAX_ROWS]
         cols = []
         seen = set()
         for r in rows:
@@ -413,17 +414,24 @@ def save_window(name, payload, force=False):
     返回写成的路径；跳过或失败返回 ''。
     """
     try:
+        if not isinstance(payload,dict) or payload.get('ok') is False:
+            return ''
+        if name.startswith('trend_') and not (payload.get('rows') or payload.get('sectors') or payload.get('concepts')):
+            return ''
         if not _ensure(WIN_DIR):
             return ''
         # ① 只对 payload 做哈希：payload 不变 = 存档内容不变 = 没有任何重写的意义
-        h = hashlib.md5(json.dumps(payload, ensure_ascii=False, sort_keys=True,
+        comparable = {k:v for k,v in payload.items() if k not in ('elapsed','force','cached')}
+        if name=='mtx_watch':
+            comparable = {'layouts':payload.get('layouts')}
+        h = hashlib.md5(json.dumps(comparable, ensure_ascii=False, sort_keys=True,
                                    separators=(',', ':')).encode('utf-8', 'replace')).hexdigest()
         last = _LAST_HASH.get(name)
         now = time.time()
         if not force:
             if last == h:
                 return ''                      # ② 内容一模一样，一次都不写
-            if (now - _SAVE_TTL.get(name, 0)) < _WIN_MIN_GAP:
+            if not name.startswith(('trend_','regime_','phase_','market_overview','mtx_watch')) and (now - _SAVE_TTL.get(name, 0)) < _WIN_MIN_GAP:
                 return ''                      # ③ 内容变了但还在间隔内，等下一轮
         txt = json.dumps({'fmt': 1, 'kind': 'window', 'name': name,
                           'saved_at': _stamp(), 'saved_ts': now,

@@ -100,6 +100,7 @@ def _status(closes, periods, price):
     return '多' if price > mas[0] else '中'
 
 
+from quant_terminal import close_cache as _cc
 def _load_base():
     """读一遍全市场 CSV 尾部 → {code: {'mcap','date','closes'}} + 最新交易日。
 
@@ -107,7 +108,8 @@ def _load_base():
       实测：只读 30 根是 1.0s、读 250 根是 4.5s，但读一次管四个档位，比每次重读划算。
     """
     now = time.time()
-    if _BASE['d'] and (now - _BASE['ts']) < 60:
+    sig=_cc.stamp('daily','sector')
+    if _BASE['d'] and _BASE.get('sig')==sig:
         return _BASE['d'], _BASE['date']
     try:
         trades = SK.tickers()
@@ -161,6 +163,7 @@ def _load_base():
     _BASE['ts'] = now
     _BASE['date'] = latest
     _BASE['d'] = out
+    _BASE['sig']=sig
     return out, latest
 
 
@@ -197,12 +200,19 @@ def build(lines='4', rt=None, force=False):
     periods = SK_ENGINE_LINES.get(str(lines)) or (5, 10, 21, 55)
     key = '%s|%s' % (lines, 'rt' if rt else 'close')
     now = time.time()
+    sig=_cc.version('daily','sector','maps')
+    disk='top5_'+str(lines)
     if not force:
         c = _CACHE.get(key) or {}
         # v2.294 (2026-11-13 用户 m14431): 60 -> 1800 —— 上级行业趋势窗 5.5s 冷启
         #   就是因为这个 60 秒过期; 数据本身按 (lines, rt/close) 分 key, 交易日变化会自然重算。
-        if c.get('data') and (now - c.get('ts', 0)) < 1800:
+        if c.get('data') and c.get('sig')==sig and (not rt or now-c.get('ts',0)<60):
             return c['data']
+        if not rt:
+            data=_cc.get(disk,sig)
+            if data:
+                _CACHE[key]=dict(ts=now,data=data,sig=sig)
+                return data
     with _LOCK:
         stocks, latest = _scan_stocks(periods, rt)
         if not stocks:
@@ -253,7 +263,9 @@ def build(lines='4', rt=None, force=False):
                 'top_score': score,
                 'top_cnt': ''.join([{'多': '多', '中': '中', '空': '空'}[x[2]['st']] for x in picked]),
             }
-        _CACHE[key] = {'ts': now, 'data': data, 'date': latest}
+        _CACHE[key] = {'ts': now, 'data': data, 'date': latest, 'sig':sig}
+        if not rt and data and latest and sig==_cc.version('daily','sector','maps'):
+            _cc.put(disk,sig,data)
         return data
 
 

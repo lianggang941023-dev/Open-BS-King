@@ -124,6 +124,7 @@ def _have_lines(d: Optional[dict]) -> List[str]:
 # ============================================================
 # 对外主入口: parent_trend(lines, force, rt)
 # ============================================================
+from quant_terminal import close_cache as _cc
 def parent_trend(lines: str = '4', force: bool = False, rt: Optional[Dict] = None) -> dict:
     """上级行业(90类)趋势全量表。
 
@@ -146,10 +147,11 @@ def parent_trend(lines: str = '4', force: bool = False, rt: Optional[Dict] = Non
             slot = None
         pmap = E.load_industry_parent_map()
         sig_now = _map_sig(pmap)
-        sig_old = (d or {}).get('map_sig') or ''
+        sig_old = (slot or {}).get('map_sig') or (d or {}).get('map_sig') or ''
         return {
             'ok': True, 'cached': True,
             'rows': slot['rows'] if slot else None,
+            'view_source':(slot or {}).get('view_source',''),
             'lines': lines,
             'have_lines': have,
             'busy': STATE['running'],
@@ -181,6 +183,7 @@ def parent_trend(lines: str = '4', force: bool = False, rt: Optional[Dict] = Non
         return {'ok': False, 'busy': True,
                 'error': '上级行业刷新进行中, 请稍候...'}
     try:
+        view_source=_cc.ui_version()
         STATE['running'] = True
         STATE['lines'] = lines
         STATE['started'] = datetime.now().strftime('%H:%M:%S')
@@ -222,6 +225,7 @@ def parent_trend(lines: str = '4', force: bool = False, rt: Optional[Dict] = Non
             out['lines'] = {}
         # ★ 合并改写, 不是覆盖 —— 刷 4 线不能把之前刷的 5 线冲掉
         out['lines'][key] = {'lines': lines, 'rows': san, 'updated_at': now,
+                             'map_sig':sig,'view_source':view_source,
                              'basis': basis, 'kline_last': kd, 'n_rows': len(san),
                              'deltas': _deltas, 'base_date': _base_date}
         out['updated_at'] = now
@@ -229,7 +233,7 @@ def parent_trend(lines: str = '4', force: bool = False, rt: Optional[Dict] = Non
         out['n_parents'] = len(set(pmap.values()))
         _atomic_save(PT_FILE, out)
 
-        return {'ok': True, 'cached': False, 'busy': False,
+        return {'ok': True, 'cached': False, 'busy': False,'view_source':view_source,
                 'rows': san, 'lines': lines,
                 'deltas': _deltas, 'base_date': _base_date,
                 'updated_at': now, 'basis': basis, 'kline_last': kd,

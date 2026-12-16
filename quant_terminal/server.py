@@ -104,6 +104,7 @@ from quant_terminal import board_monitor as _bmo
 from quant_terminal import market_recap as _mrc
 from quant_terminal import regime_scan as _rg   # v2.311 市场环境
 # v2.323 (2026-11-15 用户 m22464): 结果归档 —— 竞价打板全票全字段 + 五个窗口落盘
+from quant_terminal import close_cache as _cc
 from quant_terminal import archive as _arc
 # v2.340 (2026-11-18 用户 m25750): 版本机制 —— VERSION 文件是唯一真源, 本模块只读
 from quant_terminal import version as _ver
@@ -491,6 +492,10 @@ _AUCT2_OFF = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'auction2_
 if not os.path.exists(_AUCT2_OFF):
     SCAN_MODES = SCAN_MODES + ('auction2',)
 del _AUCT2_OFF
+
+_W2SPRE_OFF = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'w2spre_off.flag')
+if not os.path.exists(_W2SPRE_OFF):
+    SCAN_MODES = SCAN_MODES + ('w2spre',)
 # <<< AUCTION2 END
 # >>> REBOUND BEGIN
 # 超跌反弹 (2026-11-07): 独立模块 rebound_scan.py, 与 auction / 其余模式零耦合。
@@ -593,7 +598,7 @@ def _cache_scan_slot(mode, pool, lines, results):
     与 /api/scan/result 返回完全同构 (attach 此时读 SCAN_STATE['lines']=本次档位, 无错位)"""
     try:
         ln = _norm_lines(lines)
-        rows = [QuantHandler._summarize_result(None, r) for r in results[:500]]
+        rows = [QuantHandler._summarize_result(None, r) for r in (results if mode == 'w2spre' else results[:500])]
         with SCAN_CACHE_LOCK:   # v2.106: 与 _patch_scan_slot 互斥 (两边都是整份读-改-写)
             d = _read_scan_cache() or {'fmt': 2, 'updated_at': '', 'last': None, 'slots': {}}
             d['fmt'] = 2
@@ -614,6 +619,7 @@ def _cache_scan_slot(mode, pool, lines, results):
                 #   否则两个模式会互相覆盖对方的落盘值。
                 'auction2_info': (SCAN_STATE.get('auction2_info') if mode == 'auction2' else None),
                 'auction2_refs': (SCAN_STATE.get('auction2_refs') if mode == 'auction2' else None),
+                'w2spre_info': SCAN_STATE.get('w2spre_info') if mode == 'w2spre' else None,
                 # <<< AUCTION2 END
                 # >>> REBOUND BEGIN (v2.257 2026-11-07) 超跌反弹结论也落盘
                 'rebound_info': (SCAN_STATE.get('rebound_info') if mode == 'rebound' else None),
@@ -654,6 +660,7 @@ def _patch_scan_slot(pool, mode, lines, prices):
               #   turnover_t=当日实时换手%; turnover=当前主列(10:00 后与 turnover_t 同值);
               #   seal_rate 是最近 500 根K线的历史比例, 盘中不会变 —— 不在这里, 故意不刷。
               'turnover', 'turnover_t', 'turnover_src')
+    if mode == 'w2spre': fields += ('w2_live_open',)
     try:
         with SCAN_CACHE_LOCK:
             d = _read_scan_cache()
@@ -852,6 +859,7 @@ def _cache_watch_slot(mode, wl_mtime, rows):
         d.setdefault('slots', {})[mode] = {
             'mode': mode,
             'wl_mtime': wl_mtime,
+            'view_key': _cc.ui_version(),
             'scan_time': datetime.now().strftime('%m-%d %H:%M:%S'),
             'ts': time.time(),
             'total_results': len(rows),
@@ -1298,13 +1306,25 @@ def _recent_data_date(bd: str, days: int = 7) -> bool:
         return False
 
 
-def _prewarm_all_lines(persist_ma: bool = False):
+def _trend_stamp(kind):
+    if kind=='parent':
+        return _cc.digest((_cc.ui_version(),_cc.stat(pt.PT_FILE)))
+    from quant_terminal import engine as _eng
+    return _cc.digest((_cc.ui_version(),_cc.stat(_eng.MA_BASELINE_FILE)))
+
+
+def _prewarm_all_lines(persist_ma: bool = False,skip_parent=False):
     """后台预热四档均线缓存 (2026-08-05): 打开终端/更新板块后全档位秒切换
     v2.14 (2026-08-27): 改为 refresh_trend_data_file — 全算4档并落盘 trend_data.json,
     "更新板块" force 与启动预热共用, 盘后扫描直接读盘不再重算
     v2.61 (2026-09-10): persist_ma=True 仅手动"更新板块"(force)传 — 线程内滚动双槽
     基线(4/5/6线)并落盘; 启动预热/自动路径默认 False → 绝不写基线"""
     global _PREWARM_FLAG
+    if not persist_ma and _cc.session():
+        from quant_terminal import engine as _engine
+        ready=_cc.get('trend_ready',_cc.ui_version()) or {}
+        if ready.get('file')==list(_cc.stat(_engine.TREND_DATA_FILE)) and _cc.stat(_engine.TREND_DATA_FILE)[0]:
+            return
     if _PREWARM_FLAG:  # 并发 force: 第二个跳过 (同值重复计算/写盘无意义)
         return
     _PREWARM_FLAG = True
@@ -1319,7 +1339,8 @@ def _prewarm_all_lines(persist_ma: bool = False):
         #     parent_trend 内部按 (lines, kline_last) 判新鲜度，同一根 K 线不重算。
         try:
             _pln = auto_task.ui_lines() or '4'
-            pt.parent_trend(_pln, force=True)
+            if not skip_parent:
+                _read_parent(_pln,force=True)
         except Exception as _e:
             _swlog('prewarm_parent_trend', _e)
     except Exception as _e:
@@ -1517,6 +1538,7 @@ def run_snapshot_from_intraday(log=print):
         _swlog('newstock_sync', _e)
         out['new_stock'] = {'found': 0, 'created': [], 'note': str(_e)[:120]}
     try:
+        _cc.dirty()
         _mcap.invalidate()
     except Exception as _e:
         _swlog('mcap_invalidate', _e)
@@ -1546,7 +1568,8 @@ _IDX_PCT_TTL = 300
 def _idx_pct_map():
     import time as _t
     _now = _t.time()
-    if _IDX_PCT_CACHE['exact'] and (_now - _IDX_PCT_CACHE['ts']) < _IDX_PCT_TTL:
+    _sig=_cc.stat(_cc.K/'sector_index'/'ma_scan.json')
+    if _IDX_PCT_CACHE['exact'] and _IDX_PCT_CACHE.get('sig')==_sig and (_now - _IDX_PCT_CACHE['ts']) < _IDX_PCT_TTL:
         return _IDX_PCT_CACHE['exact'], _IDX_PCT_CACHE['norm']
     ex, nm = {}, {}
     try:
@@ -1563,7 +1586,7 @@ def _idx_pct_map():
     except Exception as _e:
         _swlog('idx_pct_map', _e)
         return {}, {}
-    _IDX_PCT_CACHE.update({'ts': _now, 'exact': ex, 'norm': nm})
+    _IDX_PCT_CACHE.update({'ts': _now, 'exact': ex, 'norm': nm,'sig':_sig})
     return ex, nm
 
 
@@ -1720,6 +1743,24 @@ _IDX_REGIME_TTL = 900
 
 
 def _idx_regime_map():
+    with _cc.lock('index_regime'):
+        key=_cc.stamp('sector')
+        if _IDX_REGIME_CACHE.get('sig')==key and _IDX_REGIME_CACHE['exact']:
+            return _IDX_REGIME_CACHE['exact'], _IDX_REGIME_CACHE['norm']
+        ex=_cc.get('index_regime',key)
+        if ex:
+            nm={''.join(str(k).split()).upper():v for k,v in ex.items()}
+            _IDX_REGIME_CACHE.update(ts=time.time(),exact=ex,norm=nm,sig=key)
+            return ex,nm
+        _IDX_REGIME_CACHE['ts']=0
+        ex,nm=_build_idx_regime_map()
+        if ex and key==_cc.stamp('sector',check=True):
+            _IDX_REGIME_CACHE['sig']=key
+            _cc.put('index_regime',key,ex)
+        return ex,nm
+
+
+def _build_idx_regime_map():
     import time as _t
     _now = _t.time()
     if _IDX_REGIME_CACHE['exact'] and (_now - _IDX_REGIME_CACHE['ts']) < _IDX_REGIME_TTL:
@@ -1767,9 +1808,13 @@ def _idx_regime(name):
 
 def _idx_regime_attach(rows):
     """就地给每行补 idx_regime / idx_adx / idx_cma21 / idx_di (查不到留空, 前端显 --)"""
+    if not rows:
+        return rows
+    ex,nm=_idx_regime_map()
     for _r in (rows or []):
         try:
-            _p = _idx_regime(_r.get('name'))
+            _n=str(_r.get('name') or '')
+            _p=ex.get(_n) or nm.get(''.join(_n.split()).upper()) or {}
         except Exception:
             _p = {}
         if _p:
@@ -1798,6 +1843,43 @@ def _top5_attach(rows, lines, rt):
         t5.attach(rows, lines, rt)
     except Exception as _e:
         _swlog('top5_attach', _e)
+
+
+def _refresh_extras(lines):
+    from quant_terminal import top5
+    with _cc.lock('index_regime'):
+        _IDX_PCT_CACHE.update(ts=0,exact={},norm={})
+        _IDX_REGIME_CACHE.update(ts=0,exact={},norm={},sig=None)
+        key=_cc.stamp('sector')
+        ex,nm=_build_idx_regime_map()
+        if ex and key==_cc.stamp('sector',check=True):
+            _IDX_REGIME_CACHE['sig']=key
+            _cc.put('index_regime',key,ex)
+    top5._BASE['sig']=None
+    top5.build(lines,None,force=True)
+
+
+def _read_parent(lines,force=False,rt=None):
+    # 直接读取普通父行业窗口，后端仅在已确认新收盘批次时重建主表。
+    with _cc.lock('parent_views'):
+        signature=_cc.ui_version()
+        d=pt.parent_trend(lines,False)
+        stale=(d.get('view_source')!=signature or not d.get('map_sig_ok',True))
+        if force or (stale and _cc.valid_close(_cc.session())):
+            new=pt.parent_trend(lines,True,rt=rt)
+            if new.get('ok') or force:
+                d=new
+            else:
+                d['outdated']=True
+        if not d.get('rows'):
+            return d
+        _idx_pct_attach(d['rows'])
+        _idx_regime_attach(d['rows'])
+        _top5_attach(d['rows'],lines,rt)
+        if d.get('view_source')==_cc.ui_version() and not d.get('outdated'):
+            d['view_stamp']=_trend_stamp('parent')
+            _arc.save_window('trend_parent_'+lines,d,force=force)
+        return d
 
 
 def _sector_index_ma(periods, tag='', only=False, force=False):
@@ -1938,6 +2020,7 @@ def run_sector_refresh_auto(eod=False, log=print):
         t0 = time.time()
         # 临时快照已由 engine.with_intraday 在 analyze_*_ma 内部自动叠加 ——
         # 这里不传 rt, 让「快照覆盖层」自己生效 (与前端按钮完全同一条路)。
+        _cc.dirty()
         data = refresh_trend_data_file(persist_ma=True)
         ls = (data or {}).get('lines') or {}
         # 4 线档的 key 是 _trend_key((5,10,21,55)) = '5102155'
@@ -1996,7 +2079,7 @@ def run_sector_refresh_auto(eod=False, log=print):
     #     它挂了不该让「板块更新」整体报失败。单独放进 out['parent'] 供气泡显示。
     try:
         _pln = auto_task.ui_lines() or '4'
-        _pr = pt.parent_trend(_pln, force=True)
+        _pr = _read_parent(_pln,force=True)
         out['parent'] = {'ok': bool(_pr.get('ok')), 'lines': _pln,
                          'n': len(_pr.get('rows') or []),
                          'took': _pr.get('elapsed'),
@@ -2233,6 +2316,10 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
       (竞价转强): 跑完把结果推 QQ 群, 再链式起「竞价打板」。手动点按钮不传 ⇒ 不推送不链式。
     """
     global SCAN_STATE
+    if mode == 'w2spre':
+        if mode not in SCAN_MODES or os.path.exists(_W2SPRE_OFF):
+            return
+        pool = 'auto'
     t_start = time.time()
     my_id = SCAN_STATE.get('scan_id', 0) + 1
     SCAN_STATE = {'running': True, 'progress': 0, 'total': 0, 'done': False,
@@ -2269,6 +2356,8 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
             notify_sse('progress', {'progress': 0, 'total': 0,
                                     'msg': '拉取全市场竞价快照中(竞价选股)...'})
         # <<< AUCTION2 END
+        elif mode == 'w2spre':
+            engine = None
         else:
             engine = QuantEngine()
             engine.mh_lines = lines  # 板块铁律按档位过滤 (2026-08-05)
@@ -2297,6 +2386,8 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
             SCAN_STATE['pool_size'] = 0
             SCAN_STATE['total'] = 0
         # <<< AUCTION2 END
+        elif mode == 'w2spre':
+            SCAN_STATE['pool_size'] = SCAN_STATE['total'] = 0
         # >>> REBOUND BEGIN
         elif mode == 'rebound':
             # 超跌反弹: 全本地 K 线建池 (零网络), engine=None —— 直接进下方扫描分支
@@ -2330,7 +2421,7 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
                 return
             # <<< AUCTION END
             # >>> AUCTION2 BEGIN (v2.449)
-            if mode == 'auction2' and isinstance(extra, str) and extra:
+            if mode in ('auction2', 'w2spre') and isinstance(extra, str) and extra:
                 notify_sse('progress', {'progress': current, 'total': total, 'msg': extra})
                 return
             # <<< AUCTION2 END
@@ -2447,6 +2538,16 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
                     pass
             SCAN_STATE['auction2_refs'] = _refs2
         # <<< AUCTION2 END
+        elif mode == 'w2spre':
+            from quant_terminal import w2spre_scan
+            result = w2spre_scan.scan(progress_callback=on_progress)
+            _check_scan_id(my_id)
+            if not result.get('ok'):
+                raise ValueError(result.get('note') or '本地日线不可用')
+            results = w2spre_scan.to_scan_rows(result)
+            info = {k: v for k, v in result.items() if k != 'rows'}
+            SCAN_STATE['pool_size'] = SCAN_STATE['total'] = info['n_total']
+            SCAN_STATE['w2spre_info'] = info
         # >>> REBOUND BEGIN
         elif mode == 'rebound':
             # 超跌反弹 (2026-11-07) —— 逻辑全在 rebound_scan.py, 这里只做转接
@@ -2524,12 +2625,24 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
         else:
             results = engine.scan(mode=mode, progress_callback=on_progress)
         _check_scan_id(my_id)  # 写结果前终检 (旧线程结果不得覆盖新扫描)
+        if mode == 'w2spre':
+            # 归档先于 done 事件。连续空选日也要各留一档，不能按上次 rows 去重。
+            archived = [QuantHandler._summarize_result(None, r) for r in results]
+            _check_scan_id(my_id)
+            if not _arc.save_scan(mode, pool, lines, archived, info=info, force=True,
+                                  scan_dir=_arc.W2SPRE_DIR):
+                raise IOError('转强预判归档失败，请检查 scan_w2spre 目录')
+            _check_scan_id(my_id)
         SCAN_STATE['results'] = results
         SCAN_STATE['scan_time'] = datetime.now().strftime('%m-%d %H:%M:%S')
+        if mode == 'w2spre':
+            _cache_scan_slot(mode, pool, lines, results)
+            _check_scan_id(my_id)
         SCAN_STATE['done'] = True
         SCAN_STATE['running'] = False
         notify_sse('done', {'count': len(results), 'scan_time': SCAN_STATE['scan_time']})
-        _cache_scan_slot(mode, pool, lines, results)  # v2.53: 结果落盘 (单击/双击读槽免重扫)
+        if mode != 'w2spre':
+            _cache_scan_slot(mode, pool, lines, results)  # v2.53: 结果落盘 (单击/双击读槽免重扫)
         # v2.323 (2026-11-15 用户 m22464): 「把最新的这次扫出来的全票全部信息都记录归档…
         #   累积一定数量的记录后帮我看看什么指标最有用」。写的是**列表里的全部票、全部字段**,
         #   不是只记主推/备选 —— 竞价数据只有 09:25~09:30 那 5 分钟是真的, 过了永久丢失。
@@ -2563,7 +2676,16 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
         #     SCAN_STATE['running']: 线程刚起时它还是 False, 轮询立刻退出; 竞价转强
         #     实测跑 24.5 秒, 10 秒间隔一到打板就起跑(scan_id+1)把它顶死(结果全丢)。
         #   ★ 只在自动路径生效 (auto_chain=True); 手动点按钮不推送、不链式。
-        if mode == 'auction2' and auto_chain and SCAN_STATE.get('scan_id') == my_id:
+        if mode == 'auction2' and auto_chain:
+          if SCAN_STATE.get('scan_id') != my_id:
+            # v2.474: 推送条件被 scan_id 拦下时必须留痕（2026-12-15 静默丢失 QQ 推送）
+            _swlog('scan_cancelled', 'auction2 QQ 推送被跳过: scan_id 已被新扫描替换')
+            try:
+                auto_task.notify('竞价转强', '⚠ QQ 群推送未执行：扫描已被新扫描替换',
+                                 'warn', 'auction2')
+            except Exception:
+                pass
+          else:
             try:
                 from quant_terminal import qq_push as _qp
                 _qok, _qwhy = _qp.send_group_text(_qp.build_message(results))
@@ -2592,6 +2714,15 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
         # <<< AUCTION2 QQ END
 
     except _ScanCancelled:
+        # v2.474: 被新扫描替换时留痕；竞价转强的自动扫描被替换 → QQ 推送会丢，必须能看见
+        if mode in ('auction', 'auction2'):
+            _swlog('scan_cancelled', 'mode=%s auto_chain=%s lines=%s' % (mode, auto_chain, lines))
+            if mode == 'auction2' and auto_chain:
+                try:
+                    auto_task.notify('竞价转强', '⚠ QQ 群推送未执行：扫描已被新扫描替换',
+                                     'warn', 'auction2')
+                except Exception:
+                    pass
         return  # v2.23: 被替换的旧扫描 — 静默退出, 不污染新扫描状态/推送
     except Exception as e:
         import traceback
@@ -2780,8 +2911,7 @@ def _clear_data_caches():
     except Exception:
         pass
     try:
-        _rg._C['ts'] = 0.0                             # 市场环境 1000 日
-        _rg._C['rows'] = None
+        _rg.invalidate()
         done.append('regime')
     except Exception:
         pass
@@ -2829,6 +2959,7 @@ MAP_RB_LOCK = threading.Lock()
 
 
 def _map_rb_clear_caches():
+    _cc.dirty()
     """重建后清掉所有"读 map"的内存缓存。每项单独 try —— 某模块改名不能带崩整个接口。"""
     done = []
     try:
@@ -5173,6 +5304,7 @@ _AI_SCAN_LABELS = {'100': '趋势主升', '55': '趋势延续', '20': '趋势反
                    'ai': '涨停突破', 'smart': '涨停回调', 'dragon': '龙头战法', 'glue': '均线粘合'}
 # >>> REBOUND BEGIN
 # 超跌反弹: 服务端标签副本 (前端 terminal.html 的 labels 表要同步改名)
+_AI_SCAN_LABELS['w2spre'] = '转强预判'
 _AI_SCAN_LABELS['rebound'] = '超跌反弹'
 # <<< REBOUND END
 # >>> WAVE BEGIN
@@ -6237,6 +6369,59 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     #   daemon_threads 只决定"每个连接能开几个线程", 不决定"能排多少个等 accept"。
     request_queue_size = 128
 
+def _chart_bars(code):
+    # 原始日线与盘中末根隔离，防止覆盖价格时污染复用的数据。
+    from quant_terminal import engine as _eng
+    folder=_cc.daily_dir()
+    key=(code,str(folder),tuple(_cc.stat(folder/(p+code[-6:]+'.csv')) for p in ('SH','SZ','BZ')))
+    with _cc.lock('chart_bars'):
+        item=_CHART.pop(key,None)
+        if item is None:
+            item=_eng.load_csv_kline(code)
+        if item:
+            _CHART[key]=item
+            if len(_CHART)>24:
+                _CHART.pop(next(iter(_CHART)))
+    return [dict(x) for x in item]
+
+
+_CHART={}
+# 只供本次点击的图表复用，不供买卖、选股或下一次点击取价。
+_PX_BATCHES = {}
+_PX_LOCK = threading.Lock()
+
+def _share_quotes(rt):
+    token = os.urandom(12).hex()
+    with _PX_LOCK:
+        now = time.monotonic()
+        while _PX_BATCHES and (len(_PX_BATCHES)>=8 or next(iter(_PX_BATCHES.values()))[0]<=now):
+            _PX_BATCHES.pop(next(iter(_PX_BATCHES)))
+        _PX_BATCHES[token] = (now+15, rt)
+    return token
+
+
+def _chart_quotes(symbol, token):
+    if not token:
+        return fetch_sina([symbol])
+    with _PX_LOCK:
+        until,rt = _PX_BATCHES.get(token,(0,{}))
+        if until>time.monotonic() and symbol in rt:
+            return {symbol:rt[symbol]}
+    return {}
+
+
+def _px_prev(code, today):
+    from quant_terminal.auction_scan import read_csv_tail
+    rows = read_csv_tail(mcap.path_of(code), 4)
+    for bar in reversed(rows):
+        if bar['date']<today and bar['close']>0:
+            return bar['close']
+    for bar in reversed(load_csv_kline(code) or []):
+        if bar['date']<today:
+            return bar['close']
+    return 0.0
+
+
 class QuantHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
@@ -6314,6 +6499,12 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 # basename 防目录穿越; font-display:block 保证开屏不等字体跳变
                 self._serve_html('fonts/' + os.path.basename(path))
 
+            elif path == '/api/views/revision':
+                self._json(dict(ok=True,session=_cc.session(),revision=_cc.ui_version()+'-'+_bov._key(),
+                                date=_cc.index_date(),version='2.478'))
+            elif path == '/api/views/ping':
+                auto_task.touch_heartbeat(qs.get('lines',''))
+                self._json(dict(ok=True,session=_cc.session()))
             elif path == '/api/status':
                 # v2.152: 「终端开着」的唯一判据 —— 自动任务只在这一行被
                 #   走过 PAGEC_ALIVE 秒内才认为页面还开着 (用户定案: 没开就不触发)。
@@ -6336,6 +6527,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 status = {
                     'time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
                     'trading_status': _ph,
+                    'session': _cc.session(),
                     'is_trading': is_trading_time(),
                     # v2.300 (2026-11-13 用户 m15464): 模拟交易专用口径 —— 比 is_trading 多放
                     #   9:25~9:30 竞价。前端 simTradable() 优先读它; 实时刷新等其它模块仍读 is_trading。
@@ -6367,6 +6559,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                         # <<< AUCTION END
                         # >>> REBOUND BEGIN (v2.257 2026-11-07) 超跌反弹的观察日/漏斗也带出去
                         #   与 auction_info 同款: 只读 SCAN_STATE, 前端按 _scanMode 决定要不要画
+                        'w2spre_info': SCAN_STATE.get('w2spre_info'),
                         'rebound_info': SCAN_STATE.get('rebound_info'),
                         # <<< REBOUND END
                         # >>> WAVE BEGIN (v2.258 2026-11-07) 波段低吸的观察日/漏斗也带出去
@@ -6500,17 +6693,9 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/refresh_prices':
                 # 批量刷新指定股票实时价 (当前列表+模拟持仓, 比全市场快)
                 codes = [c for c in qs.get('codes', '').split(',') if c.strip()]
-                prices = {}
-                if codes:
-                    sina = []
-                    for c in codes[:200]:
-                        sina.append(_sc_of(c))
-                    for i in range(0, len(sina), 50):
-                        q = fetch_sina(sina[i:i + 50])
-                        for sc, d in q.items():
-                            px = d.get('price', 0)
-                            if px > 0:
-                                prices[sc[2:]] = {'price': px, 'change_pct': d.get('change_pct', 0)}
+                q = ds.quote_batch([_qc_sym(p) for p in map(_qc_pre,codes) if p])
+                prices = {sc[2:]:dict(price=row['price'],change_pct=row.get('change_pct',0))
+                          for sc,row in q.items()}
                 self._json({'prices': prices, 'count': len(prices)})
 
             elif path == '/api/watchlist':
@@ -6542,7 +6727,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 wl_mtime = os.path.getmtime(WATCH_FILE)
                 if not force:
                     slot = _get_watch_slot(mode)
-                    if slot and slot.get('wl_mtime') == wl_mtime and slot.get('results'):
+                    if slot and slot.get('wl_mtime') == wl_mtime and slot.get('results') and slot.get('view_key')==_cc.ui_version():
                         self._json({'watchlist': slot['results'],
                                     'total': slot.get('total_results', len(slot['results'])),
                                     'cached': True,
@@ -6847,11 +7032,11 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 #   不带 mode 的老调用方 (悬停浮窗/其他页面) 行为一字不变。
                 # <<< WAVE END
                 self._serve_kline(code, limit=qs.get('limit', ''), mode=qs.get('mode', ''),
-                                  asrc=qs.get('asrc', ''), bsrc=qs.get('bsrc', ''))
+                                  asrc=qs.get('asrc', ''), bsrc=qs.get('bsrc', ''), quote_id=qs.get('batch',''))
 
             elif path == '/api/stock':
                 code = qs.get('code', '000938')
-                self._serve_stock_detail(code)
+                self._serve_stock_detail(code, qs.get('batch',''))
 
             # v2.434: 详情页「通用字段」轻量接口 —— 只算 成交额/换手/量比/乖离率/20日涨停/行业%/指数乖离,
             #   不走 scan_single, 实测 0.1 秒 (对比 /api/stock 的 4~7 秒)。
@@ -6881,6 +7066,11 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 lines = qs.get('lines', '4') if qs.get('lines', '4') in ('3', '4', '5', '6') else '4'
                 # v2.31 (2026-09-01): 股池来源 — auto=自建池(同花顺条件全市场) file=导出池(读文件)
                 pool = qs.get('pool', 'auto')
+                if mode == 'w2spre':
+                    if mode not in SCAN_MODES or os.path.exists(_W2SPRE_OFF):
+                        self._json({'started': False, 'msg': '转强预判已停用'})
+                        return
+                    pool = 'auto'
                 if pool not in ('auto', 'file'):
                     pool = 'auto'
                 # v2.23 (2026-08-30): 不再拒绝运行中的请求 — 新扫描直接替换旧扫描
@@ -6893,10 +7083,13 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                             'mode': mode, 'lines': lines, 'pool': pool})
 
             elif path == '/api/scan/result':
-                if SCAN_STATE['done'] and SCAN_STATE['results']:
+                if SCAN_STATE['done'] and (SCAN_STATE['results'] or
+                        (SCAN_STATE.get('mode') == 'w2spre' and SCAN_STATE['results'] == [])):
                     # v2.12 (2026-08-15): 滚动加载 — 前端分页, 后端一次返回全部
                     # (数据量可控: 池子一般几十到几百只; 若超500只再考虑后端分页)
                     all_results = SCAN_STATE['results'][:500]
+                    if SCAN_STATE.get('mode') == 'w2spre':
+                        all_results = SCAN_STATE['results']
                     summary = {
                         'scan_time': SCAN_STATE['scan_time'],
                         'pool_size': SCAN_STATE['pool_size'],
@@ -6947,6 +7140,14 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                             'pool_size': SCAN_STATE.get('pool_size', 0),
                             'mode': mode}
                     # <<< AUCTION2 END
+                    elif mode == 'w2spre':
+                        info = SCAN_STATE.get('w2spre_info') or {}
+                        summary['w2spre_info'] = info
+                        summary['buy_signals'] = 0
+                        summary['watch_signals'] = len(all_results)
+                        summary['module_stats'] = {
+                            'mode': mode, 'data_date': info.get('date'),
+                            'pool_size': info.get('n_total'), 'w2spre_total': len(all_results)}
                     # >>> REBOUND BEGIN
                     elif mode == 'rebound':
                         # 超跌反弹 (2026-11-07): 无 consensus/score 语义, 按反弹幅度分档计数
@@ -7033,6 +7234,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                         # 这里落 else 分支会被 breakout 统计覆盖, 必须显式拦截 (同打板)
                         pass
                     # <<< AUCTION2 END
+                    elif mode == 'w2spre':
+                        pass
                     # >>> REBOUND BEGIN
                     elif mode == 'rebound':
                         # 超跌反弹: 第一段已填好 buy/watch/module_stats
@@ -7075,6 +7278,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 else:
                     mode = qs.get('mode', '')
                     pool = qs.get('pool', 'auto') if qs.get('pool', 'auto') in ('auto', 'file') else 'auto'
+                    if mode == 'w2spre':
+                        pool = 'auto'
                     if mode not in SCAN_MODES:
                         self._json({'found': False, 'error': 'bad mode'})
                         return
@@ -7103,6 +7308,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                                      #   —— 竞价选股的结论/参考名单必须在这里列出, 否则前端读缓存时拿不到。
                                      'auction2_info': slot.get('auction2_info'),
                                      'auction2_refs': slot.get('auction2_refs'),
+                                     'w2spre_info': slot.get('w2spre_info'),
                                      # <<< AUCTION2 END
                                      # >>> v2.425 (2026-12-01 用户 m16328): 旧缓存用新口径重判
                                      #   ★ 落盘里的 verdict_tx 是旧口径(主推/备选/备选*/观察/淘汰),
@@ -7440,12 +7646,13 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 ind_map, _ = load_industry_concept_maps()
                 lines = qs.get('lines', '4') if qs.get('lines', '4') in ('3', '4', '5', '6') else '4'
                 force = qs.get('force', '0') == '1'
-                if force:
-                    # 更新板块: 清空四档缓存 + 后台重算全部档位 (2026-08-05)
-                    # v2.61: persist_ma=True → 全档(4/5/6线)滚动双槽基线落盘
+                _joint=qs.get('joint','')
+                if force and _joint!='second':
+                    _cc.dirty()
+                    _refresh_extras(lines)
                     _sector_ma_cache_clear()
                     threading.Thread(target=_prewarm_all_lines,
-                                     kwargs={'persist_ma': True}, daemon=True).start()
+                                     kwargs={'persist_ma': True,'skip_parent':_joint=='first'}, daemon=True).start()
                 mp = LINES_MAP.get(lines, (5, 10, 21, 55))
                 # v2.3盘中: 实时价覆盖最后一根K线(趋势随盘中变化)
                 # v2.14盘后: 传None命中'close'预热缓存 (盘后价=收盘价, 覆盖无意义)
@@ -7455,7 +7662,9 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 # v2.61: 升降徽标 — 非交易窗口且近2日 force 过 → 直接返回基线快照(只读不自动重算);
                 # 否则现算(与快照同源同值), 附徽标(基准=最近 force)。force 主线程响应不附(后台滚动后弹窗重拉即对)
                 base_date, deltas, snap_rows, snap_ts = None, {}, None, None
-                if not force and rt is None:
+                from quant_terminal.engine import baseline_matches
+                _start_sig=_cc.ui_version()
+                if not force and rt is None and baseline_matches('sector',lines):
                     bd, rows, dls, ts0 = ma_baseline_snapshot('sector', lines)
                     if rows and _recent_data_date(bd):   # v2.220: 数据日口径(原为墙钟今日/昨日)
                         snap_rows, snap_ts, base_date, deltas = rows, ts0, bd, dls
@@ -7474,6 +7683,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 #   下次启动/刷新点开先用存档秒显, 不必等 6 秒现算。
                 try:
                     _arc.save_window('trend_sector_' + lines, {
+                        'view_stamp':_trend_stamp('sector') if _cc.ui_version()==_start_sig else '',
                         'sectors': results, 'realtime': rt is not None,
                         'ts': snap_ts or sector_ma_cache_ts('sector', mp, rt),
                         'lines': lines, 'force': force,
@@ -7522,17 +7732,22 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 _, con_map = load_industry_concept_maps()
                 lines = qs.get('lines', '4') if qs.get('lines', '4') in ('3', '4', '5', '6') else '4'
                 force = qs.get('force', '0') == '1'
-                if force:
+                _joint=qs.get('joint','')
+                if force and _joint!='second':
+                    _cc.dirty()
+                    _refresh_extras(lines)
                     _sector_ma_cache_clear()
                     threading.Thread(target=_prewarm_all_lines,
-                                     kwargs={'persist_ma': True}, daemon=True).start()
+                                     kwargs={'persist_ma': True,'skip_parent':_joint=='first'}, daemon=True).start()
                 mp = LINES_MAP.get(lines, (5, 10, 21, 55))
                 rt = get_realtime_prices_cached()
                 if not _is_trade_window():
                     rt = None  # v2.14 盘后命中'close'预热缓存
                 # v2.61: 同 /api/sector_ma — 非交易窗口近2日 force → 读基线快照; 否则现算附徽标
                 base_date, deltas, snap_rows, snap_ts = None, {}, None, None
-                if not force and rt is None:
+                from quant_terminal.engine import baseline_matches
+                _start_sig=_cc.ui_version()
+                if not force and rt is None and baseline_matches('concept',lines):
                     bd, rows, dls, ts0 = ma_baseline_snapshot('concept', lines)
                     if rows and _recent_data_date(bd):   # v2.220: 数据日口径(原为墙钟今日/昨日)
                         snap_rows, snap_ts, base_date, deltas = rows, ts0, bd, dls
@@ -7568,6 +7783,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 # v2.324 (用户 m22862): 同上, 概念趋势整份落档
                 try:
                     _arc.save_window('trend_concept_' + lines, {
+                        'view_stamp':_trend_stamp('concept') if _cc.ui_version()==_start_sig else '',
                         'concepts': results, 'total': len(results),
                         'realtime': rt is not None,
                         'ts': snap_ts or sector_ma_cache_ts('concept', mp, rt),
@@ -7604,15 +7820,10 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     rt = get_realtime_prices_cached()
                     if not _is_trade_window():
                         rt = None
-                _pd = pt.parent_trend(lines, _force, rt=rt)
-                _idx_pct_attach(_pd.get('rows'))   # v2.221: 上级行业也带板块指数涨跌幅
-                _idx_regime_attach(_pd.get('rows'))   # v2.452: 上级行业同样带趋势描述词
-                _top5_attach(_pd.get('rows'), lines, rt)   # v2.242: 上级行业同样两列
-                # v2.324 (用户 m22862): 上级行业趋势整份落档 (四档各自一份)
-                try:
-                    _arc.save_window('trend_parent_' + lines, _pd)
-                except Exception as _ae:
-                    _swlog('trend_arc_parent', _ae)
+                if _force and qs.get('joint')!='parent':
+                    _cc.dirty()
+                    _refresh_extras(lines)
+                _pd = _read_parent(lines, _force, rt)
                 self._json(_pd)
 
             elif path == '/api/board_breakout':
@@ -7639,52 +7850,18 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     self._json({'ok': False, 'error': '缺少 name'})
                 else:
                     _w = _arc.load_window(_nm)
-                    # v2.382 (用户 m02933): 概念趋势存档一致性闸 —— 前端点开面板是**先读这份存档**,
-                    #   屏蔽名单改过之后旧存档会一直显示旧条数, 永远轮不到接口现算。
-                    #   集合不符就判过期(ok=False), 前端自然回落到 /api/concept_ma 重算。
-                    if _w.get('ok') and _nm.startswith('trend_concept_'):
-                        try:
-                            _rows = ((_w.get('payload') or {}).get('concepts')) or []
-                            _, _cm2 = load_industry_concept_maps()
-                            _c2 = {}
-                            for _v in _cm2.values():
-                                for _c in (_v or '').split('|'):
-                                    _c = _c.strip()
-                                    if _c:
-                                        _c2[_c] = _c2.get(_c, 0) + 1
-                            _live2 = set(k for k, v in _c2.items() if v >= 5)
-                            if len(_rows) != len(_live2) or \
-                                    set((r or {}).get('name') for r in _rows) != _live2:
-                                _w = {'ok': False, 'name': _nm,
-                                      'error': '存档已过期(概念名单已变更), 正在重算'}
-                        except Exception:
-                            pass
-                    # >>> IDXREGIME BEGIN v2.452 (snapshot)
-                    # v2.452: 三个趋势窗口点开是**先读这份存档**(v2.324), 而存档是补列之前落的
-                    #   ⇒ 里面没有 idx_regime, 前端会整列显 '--'。
-                    #   这里就地补一遍 —— _idx_regime_attach 走缓存(_IDX_REGIME_TTL=900s),
-                    #   补过之后 _arc.load_window 的结果只在内存里改, **不写回磁盘**,
-                    #   避免「读接口顺手把盘上的存档改了」这种副作用。
-                    #   ⚠ 只补不判: 查不到就留空, 前端显 '--', 不因为缺列把存档判过期。
-                    if _w.get('ok'):
-                        try:
-                            _pl = _w.get('payload') or {}
-                            if _nm.startswith('trend_sector_'):
-                                _idx_regime_attach(_pl.get('sectors'))
-                            elif _nm.startswith('trend_concept_'):
-                                _idx_regime_attach(_pl.get('concepts'))
-                            elif _nm.startswith('trend_parent_'):
-                                _idx_regime_attach(_pl.get('rows'))
-                        except Exception as _re:
-                            _swlog('idx_regime_snapshot', _re)
-                    # <<< IDXREGIME END (snapshot)
+                    if _w.get('ok') and _nm.startswith(('trend_sector_','trend_concept_','trend_parent_')):
+                        kind=_nm.split('_')[1]
+                        p=_w.get('payload') or {}
+                        if p.get('view_stamp')!=_trend_stamp(kind):
+                            _w={'ok':False,'name':_nm,'error':'板块批次已更新'}
                     self._json(_w)
 
             elif path == '/api/archive/scans':
                 """v2.323: 竞价打板归档清单（按日汇总 or 逐次明细）"""
                 _md = (qs.get('mode', 'auction') or 'auction').strip()
                 # v2.450: 竞价选股读自己的存档目录(与打板的 scan/ 同级、不同名)
-                _sd = (_arc.SCAN2_DIR if _md == 'auction2' else _arc.SCAN_DIR)
+                _sd = (_arc.W2SPRE_DIR if _md == 'w2spre' else _arc.SCAN2_DIR if _md == 'auction2' else _arc.SCAN_DIR)
                 if (qs.get('by', '') or '') == 'day':
                     self._json({'ok': True, 'days': _arc.scan_days(_md, scan_dir=_sd)})
                 else:
@@ -7697,7 +7874,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 """v2.323: 读一份竞价打板归档（file=裸文件名）"""
                 # v2.450: 竞价选股的存档在另一个目录 —— 必须按 mode 选对目录,
                 #   否则读 scan/ 会拿到打板那份(mode='auction')的票, 张冠李戴。
-                _sd2 = (_arc.SCAN2_DIR
+                _sd2 = (_arc.W2SPRE_DIR if (qs.get('mode', '') or '').strip() == 'w2spre' else _arc.SCAN2_DIR
                         if (qs.get('mode', '') or '').strip() == 'auction2'
                         else _arc.SCAN_DIR)
                 self._json(_arc.load_scan(qs.get('file', ''), scan_dir=_sd2) or
@@ -7731,6 +7908,13 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     traceback.print_exc()
                     self._json({'ok': False, 'error': '%s: %s' % (type(_e).__name__, _e)})
 
+            elif path == '/api/w2spre/history':
+                try:
+                    from quant_terminal import w2spre_hist
+                    self._json(w2spre_hist.stats(want_rows=qs.get('rows', '1') != '0'))
+                except Exception as exc:
+                    _swlog('w2spre_history', exc)
+                    self._json({'ok': False, 'error': '读取转强预判战绩失败'})
             elif path == '/api/auction2/history':
                 """v2.464 (2026-12-12 用户 m33714): 竞价转强 · 历史战绩统计。
 
@@ -7781,10 +7965,10 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                   concept_rank{leading,lagging} / industry_rank{leading,lagging}
                 参数: force=1 清缓存（60 秒 TTL）
                 """
-                if qs.get('force', '0') == '1':
-                    _bov.invalidate()
-                _snap = _bov.snapshot(force=False)
-                _arc.save_window('market_overview', _snap)   # v2.323 落盘存档
+                _f=qs.get('force','0')=='1'
+                _snap=_bov.snapshot(force=_f)
+                if _snap.get('ok') and (not _cc.session() or _snap.get('final_close')):
+                    _arc.save_window('market_overview', _snap,force=_f)
                 self._json(_snap)
 
             elif path == '/api/monitor':
@@ -7857,7 +8041,16 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                             _dd = int(_d)
                         except ValueError:
                             _dd = 250
-                    if _w == 'states':
+                    if _w == 'panel':
+                        _k='industry' if qs.get('kind')=='industry' else 'concept'
+                        _batch=_rg.panel(_dd,_k,force=_f)
+                        if _batch.get('complete'):
+                            _days=_batch['history']['days']
+                            for _num,_part in [('phase_sum_%d'%_days,'summary'),('phase_segs_%d'%_days,'phases'),
+                                               ('regime_%d'%_days,'history'),('phase_ml_%d_%s'%(_days,_k),'mainline')]:
+                                _arc.save_window(_num,_batch[_part],force=_f)
+                        self._json(_batch)
+                    elif _w == 'states':
                         self._json(_rg.states(250, force=_f))
                     elif _w == 'coverage':
                         self._json(_rg.coverage(force=_f))
@@ -7890,7 +8083,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                             _t = 10
                         _mld = _rg.mainline(_dd, kind=_k, top=_t, force=_f)
                         try:
-                            _arc.save_window('phase_ml_%d_%s' % (_dd, _k), _mld, force=_f)
+                            if _t==10:
+                                _arc.save_window('phase_ml_%d_%s' % (_dd, _k), _mld, force=_f)
                         except Exception as _ae:
                             _swlog('arc_phase_ml', _ae)
                         self._json(_mld)
@@ -7898,7 +8092,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                         _hd = _rg.history(_dd, force=_f)
                         # v2.326: 市场环境(也是情绪周期页的 history)落档 —— 冷算 12 秒, 不能干等
                         try:
-                            _arc.save_window('regime_%d' % _dd, _hd, force=_f)
+                            if _hd.get('complete'):
+                                _arc.save_window('regime_%d' % _dd, _hd, force=_f)
                         except Exception as _ae:
                             _swlog('arc_regime', _ae)
                         self._json(_hd)
@@ -7928,7 +8123,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     days = _brt.DAYS_DEF
                 if qs.get('force', '0') == '1':
                     _brt.invalidate()
-                self._json(_brt.rotation(kind, level, days, force=False))
+                self._json(_brt.rotation(kind, level, days, force=qs.get('force','0')=='1'))
 
             elif path == '/api/yuntu':
                 """v2.353 (2026-11-20 用户 m36569): 大盘云图 —— 面积成比例的方块树图。
@@ -7948,7 +8143,9 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     _yk = 'industry'
                 if qs.get('force', '0') == '1':
                     _yt.invalidate(_yk)
-                _yd = _yt.build(_yk)
+                if qs.get('force','0')=='1':
+                    _brd.invalidate()
+                _yd = _yt.build(_yk,force=qs.get('force','0')=='1')
                 # v2.357 (用户 m37552): 每次构建成功都落一份存档 —— 以前只有启动预热
                 # 写一次, 之后 60 秒 TTL 重算出来的新数据从不落盘, 前端打开读到的
                 # 永远是开机那一刻的旧图。save_window 自带去重(内容没变不写盘)。
@@ -8612,113 +8809,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 self._json(_tail(data))
 
             elif path == '/api/sim/state':
-                account = SimAccount()
-                # v2.437: 当日盈亏 08:00 才换日 (0 点归零会让凌晨看不到刚收盘那天的盈亏)
-                today = _sim_effective_date()
-                # 今日买卖记录 (回放记录带 bt_date, 天然被排除)
-                buy_today = {}
-                sell_recs = {}
-                for rec in account.records:
-                    if rec.get('time', '')[:10] != today:
-                        continue
-                    c = rec.get('code')
-                    if not c:
-                        continue
-                    if rec.get('action') in ('买入', '加仓'):
-                        bi = buy_today.setdefault(c, {'shares': 0, 'amount': 0.0, 'fee': 0.0})
-                        bi['shares'] += rec.get('shares', 0)
-                        bi['amount'] += rec.get('price', 0) * rec.get('shares', 0)
-                        bi['fee'] += rec.get('fee', 0)
-                    elif rec.get('action') == '卖出':
-                        sell_recs.setdefault(c, []).append(rec)
-                buy_today = {c: {'shares': bi['shares'],
-                                 'avg': round(bi['amount'] / bi['shares'], 3),
-                                 'fee': bi['fee']}
-                             for c, bi in buy_today.items() if bi['shares'] > 0}
-                # 现价/昨收: 持仓+今日卖出 一并拉; 昨收优先用本地K线最后一根<今日的收盘
-                # (v2.32: 新浪昨收盘后15:00会滚动成今日收盘, 盘后看当日盈亏会全变0)
-                prices = {}
-                prev_closes = {}
-                need = {p['code'] for p in account.positions} | set(sell_recs.keys())
-                if need:
-                    sina_codes = [c.lower() for c in sorted(need)]
-                    rt = fetch_sina(sina_codes)
-                    for c in sorted(need):
-                        q = rt.get(c.lower(), {})
-                        px = q.get('price', 0)
-                        if px <= 0:
-                            pos = account._find_pos(c)
-                            px = pos['avg_cost'] if pos else sell_recs[c][-1].get('price', 0)
-                        prices[c] = round(px, 2)
-                        pcv = 0.0
-                        kl = load_csv_kline(c)
-                        if kl:
-                            for bar in reversed(kl):
-                                if bar['date'] < today:
-                                    pcv = bar['close']
-                                    break
-                        if pcv <= 0:
-                            pcv = q.get('prev_close', 0)
-                        prev_closes[c] = round(pcv, 2) if pcv > 0 else round(px, 2)
-                # v2.32 (2026-09-01) 当日盈亏服务端权威计算 (同花顺口径):
-                #   今日买入部分按买入均价起算(买入后当天涨幅), 跨夜持仓按昨收;
-                #   今日卖出部分计入 (先冲减今日买入, 余量按昨收) — 卖出后当日盈亏不清零
-                day_pnl = 0.0
-                day_pnl_by_code = {}
-                avail_by_code = {}
-                for p in account.positions:
-                    c = p['code']
-                    # v2.458 (2026-12-09 用户 m29508): T+1 可用股数 (持仓 − 今日买入), 前端「可用」列
-                    avail_by_code[c] = _sim_available(account, c, today)
-                    px = prices.get(c, p['avg_cost'])
-                    pcv = prev_closes.get(c, px)
-                    bi = buy_today.get(c)
-                    b_sh = bi['shares'] if bi else 0
-                    b_avg = bi['avg'] if bi else 0.0
-                    b_fee = bi['fee'] if bi else 0.0
-                    s_sh = sum(r.get('shares', 0) for r in sell_recs.get(c, []))
-                    rt_sh = min(b_sh, s_sh)            # 同花顺口径: 先算今日买入后卖出的
-                    pos_from_buy = max(0, b_sh - s_sh)  # 持仓中今日买入未卖部分
-                    pos_from_prev = p['shares'] - pos_from_buy
-                    pnl = 0.0
-                    if pos_from_buy > 0: pnl += (px - b_avg) * pos_from_buy
-                    if pos_from_prev > 0: pnl += (px - pcv) * pos_from_prev
-                    if c in sell_recs:
-                        sell_amt = sum(r.get('price', 0) * r.get('shares', 0) for r in sell_recs[c])
-                        sell_fee = sum(r.get('fee', 0) for r in sell_recs[c])
-                        pnl += sell_amt - b_avg * rt_sh - pcv * (s_sh - rt_sh) - sell_fee
-                    day_pnl += pnl - b_fee           # 今日买入手续费计入当日亏损
-                    day_pnl_by_code[c] = round(pnl - b_fee, 2)
-                # 今日卖出且已清仓的股票: 直接按卖出记录算 (无持仓行)
-                for c, recs in sell_recs.items():
-                    if c in day_pnl_by_code:
-                        continue
-                    px = prices.get(c, 0)
-                    pcv = prev_closes.get(c, px)
-                    bi = buy_today.get(c)
-                    b_avg = bi['avg'] if bi else 0.0
-                    b_sh = bi['shares'] if bi else 0
-                    b_fee = bi['fee'] if bi else 0.0
-                    s_sh = sum(r.get('shares', 0) for r in recs)
-                    rt_sh = min(b_sh, s_sh)
-                    sell_amt = sum(r.get('price', 0) * r.get('shares', 0) for r in recs)
-                    sell_fee = sum(r.get('fee', 0) for r in recs)
-                    pnl = sell_amt - b_avg * rt_sh - pcv * (s_sh - rt_sh) - sell_fee - b_fee
-                    day_pnl += pnl
-                    day_pnl_by_code[c] = round(pnl, 2)
-                state = account.to_dict()
-                # v2.458: 每个持仓挂 available (T+1 可用股数)。用浅拷贝, 绝不污染
-                #   account.positions 本体 —— 否则下一次 save() 会把 available 写进 sim_state.json。
-                state['positions'] = [dict(p, available=avail_by_code.get(p['code'], 0))
-                                      for p in account.positions]
-                state['holdings_value'] = round(account.holdings_value(prices), 2)
-                state['nav'] = round(account.nav(prices), 2)
-                state['prices'] = prices
-                state['prev_closes'] = prev_closes
-                state['buy_today'] = buy_today
-                state['day_pnl_total'] = round(day_pnl, 2)
-                state['day_pnl_by_code'] = day_pnl_by_code
-                self._json(state)
+                self._serve_account()
 
             elif path == '/api/sim/history':
                 # v2.65 (2026-09-09): 模拟盘历史收益 (逐日净值+基准, 落盘 sim_hist.json 增量结算)
@@ -8820,6 +8911,129 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 self._json({'error': str(e)})
             except Exception:
                 pass
+
+    def _serve_account(self, listing=None):
+        with ACCOUNT_LOCK:
+            account = SimAccount()
+        # v2.437: 当日盈亏 08:00 才换日 (0 点归零会让凌晨看不到刚收盘那天的盈亏)
+        today = _sim_effective_date()
+        # 今日买卖记录 (回放记录带 bt_date, 天然被排除)
+        buy_today = {}
+        sell_recs = {}
+        for rec in account.records:
+            if rec.get('time', '')[:10] != today:
+                continue
+            c = rec.get('code')
+            if not c:
+                continue
+            if rec.get('action') in ('买入', '加仓'):
+                bi = buy_today.setdefault(c, {'shares': 0, 'amount': 0.0, 'fee': 0.0})
+                bi['shares'] += rec.get('shares', 0)
+                bi['amount'] += rec.get('price', 0) * rec.get('shares', 0)
+                bi['fee'] += rec.get('fee', 0)
+            elif rec.get('action') == '卖出':
+                sell_recs.setdefault(c, []).append(rec)
+        buy_today = {c: {'shares': bi['shares'],
+                         'avg': round(bi['amount'] / bi['shares'], 3),
+                         'fee': bi['fee']}
+                     for c, bi in buy_today.items() if bi['shares'] > 0}
+        # 现价/昨收: 持仓+今日卖出 一并拉; 昨收优先用本地K线最后一根<今日的收盘
+        # (v2.32: 新浪昨收盘后15:00会滚动成今日收盘, 盘后看当日盈亏会全变0)
+        prices = {}
+        prev_closes = {}
+        need = {p['code'] for p in account.positions} | set(sell_recs.keys())
+        symbols = [_sc_of(c) for c in sorted(need)]
+        if listing is not None:
+            symbols = list(dict.fromkeys(listing+symbols))
+            rt = ds.quote_batch(symbols)
+        else:
+            rt = fetch_sina(symbols) if symbols else {}
+        if need:
+            for c in sorted(need):
+                q = rt.get(_sc_of(c), {})
+                px = q.get('price', 0)
+                if px <= 0:
+                    pos = account._find_pos(c)
+                    px = pos['avg_cost'] if pos else sell_recs[c][-1].get('price', 0)
+                prices[c] = round(px, 2)
+                pcv = _px_prev(c,today) if listing is not None else 0.0
+                if listing is None:
+                    for bar in reversed(load_csv_kline(c) or []):
+                        if bar['date'] < today:
+                            pcv = bar['close']
+                            break
+                if pcv <= 0:
+                    pcv = q.get('prev_close', 0)
+                prev_closes[c] = round(pcv, 2) if pcv > 0 else round(px, 2)
+        # v2.32 (2026-09-01) 当日盈亏服务端权威计算 (同花顺口径):
+        #   今日买入部分按买入均价起算(买入后当天涨幅), 跨夜持仓按昨收;
+        #   今日卖出部分计入 (先冲减今日买入, 余量按昨收) — 卖出后当日盈亏不清零
+        day_pnl = 0.0
+        day_pnl_by_code = {}
+        avail_by_code = {}
+        for p in account.positions:
+            c = p['code']
+            # v2.458 (2026-12-09 用户 m29508): T+1 可用股数 (持仓 − 今日买入), 前端「可用」列
+            avail_by_code[c] = _sim_available(account, c, today)
+            px = prices.get(c, p['avg_cost'])
+            pcv = prev_closes.get(c, px)
+            bi = buy_today.get(c)
+            b_sh = bi['shares'] if bi else 0
+            b_avg = bi['avg'] if bi else 0.0
+            b_fee = bi['fee'] if bi else 0.0
+            s_sh = sum(r.get('shares', 0) for r in sell_recs.get(c, []))
+            rt_sh = min(b_sh, s_sh)            # 同花顺口径: 先算今日买入后卖出的
+            pos_from_buy = max(0, b_sh - s_sh)  # 持仓中今日买入未卖部分
+            pos_from_prev = p['shares'] - pos_from_buy
+            pnl = 0.0
+            if pos_from_buy > 0: pnl += (px - b_avg) * pos_from_buy
+            if pos_from_prev > 0: pnl += (px - pcv) * pos_from_prev
+            if c in sell_recs:
+                sell_amt = sum(r.get('price', 0) * r.get('shares', 0) for r in sell_recs[c])
+                sell_fee = sum(r.get('fee', 0) for r in sell_recs[c])
+                pnl += sell_amt - b_avg * rt_sh - pcv * (s_sh - rt_sh) - sell_fee
+            day_pnl += pnl - b_fee           # 今日买入手续费计入当日亏损
+            day_pnl_by_code[c] = round(pnl - b_fee, 2)
+        # 今日卖出且已清仓的股票: 直接按卖出记录算 (无持仓行)
+        for c, recs in sell_recs.items():
+            if c in day_pnl_by_code:
+                continue
+            px = prices.get(c, 0)
+            pcv = prev_closes.get(c, px)
+            bi = buy_today.get(c)
+            b_avg = bi['avg'] if bi else 0.0
+            b_sh = bi['shares'] if bi else 0
+            b_fee = bi['fee'] if bi else 0.0
+            s_sh = sum(r.get('shares', 0) for r in recs)
+            rt_sh = min(b_sh, s_sh)
+            sell_amt = sum(r.get('price', 0) * r.get('shares', 0) for r in recs)
+            sell_fee = sum(r.get('fee', 0) for r in recs)
+            pnl = sell_amt - b_avg * rt_sh - pcv * (s_sh - rt_sh) - sell_fee - b_fee
+            day_pnl += pnl
+            day_pnl_by_code[c] = round(pnl, 2)
+        state = account.to_dict()
+        # v2.458: 每个持仓挂 available (T+1 可用股数)。用浅拷贝, 绝不污染
+        #   account.positions 本体 —— 否则下一次 save() 会把 available 写进 sim_state.json。
+        state['positions'] = [dict(p, available=avail_by_code.get(p['code'], 0))
+                              for p in account.positions]
+        state['holdings_value'] = round(account.holdings_value(prices), 2)
+        state['nav'] = round(account.nav(prices), 2)
+        state['prices'] = prices
+        state['prev_closes'] = prev_closes
+        state['buy_today'] = buy_today
+        state['day_pnl_total'] = round(day_pnl, 2)
+        state['day_pnl_by_code'] = day_pnl_by_code
+        if listing is None:
+            self._json(state)
+            return
+        missing = [c[2:] for c in symbols if c not in rt]
+        # 行情不全时不把成本价当作最新价，也不伪造盈亏。
+        unavailable = [p['code'] for p in account.positions if _sc_of(p['code']) not in rt]
+        public = {sc[2:]:dict(price=q['price'],open=q.get('open') or 0,change_pct=q.get('change_pct',0),
+                  vol=float(q.get('volume') or 0)/100.0) for sc,q in rt.items()}
+        self._json(dict(prices=public, missing=missing, token=_share_quotes(rt),
+                        sim=state if not unavailable else None, missing_holds=unavailable,
+                        requested=len(symbols)))
 
     def _read_json_body(self) -> dict:
         """读取POST请求体 JSON"""
@@ -8991,6 +9205,15 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             #      强拉会把改动冲掉（这个仓库没有备份机制）。
             # v2.386 (2026-11-25 用户 m04205): 「数据同步」—— 只拉行情数据, 不动代码。
             #   与「更新版本」分工: 那个是代码+数据整仓更新, 这个是纯数据增量。
+            if path == '/api/quotes/batch':
+                body = self._read_json_body()
+                codes = body.get('codes') if isinstance(body,dict) else None
+                if not isinstance(codes,list) or len(codes)>10000:
+                    self._json({'error':'股票列表无效或过长'})
+                    return
+                symbols = list(dict.fromkeys(_qc_sym(p) for p in map(_qc_pre,codes) if p))
+                self._serve_account(symbols)
+                return
             if path == '/api/version/data_sync':
                 self._json(_do_data_sync())
                 return
@@ -9118,7 +9341,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     self._json({'ok': False, 'error': 'payload 为空或不是 JSON'})
                     return
                 try:
-                    _p = _arc.save_window('mtx_watch', _pl, force=True)
+                    _p = _arc.save_window('mtx_watch', _pl)
                     self._json({'ok': True, 'saved': bool(_p), 'path': _p})
                 except Exception as _e:
                     self._json({'ok': False, 'error': str(_e)[:200]})
@@ -9274,6 +9497,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 mode = str(body.get('mode', ''))
                 pool = body.get('pool', 'auto')
                 prices = body.get('prices') or {}
+                if mode == 'w2spre':
+                    pool = 'auto'
                 if mode not in SCAN_MODES or pool not in ('auto', 'file'):
                     self._json({'ok': False, 'msg': 'bad mode/pool'}); return
                 if not isinstance(prices, dict) or len(prices) > 1000:
@@ -10080,6 +10305,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 finally:
                     # v2.132: 市值两列变了 → /api/mcap 的 5 分钟缓存必须作废, 否则悬停/排序还是旧值
                     try:
+                        _cc.dirty()
                         mcap.invalidate()
                     except Exception as _e:
                         _swlog('mcap_invalidate2', _e)
@@ -10260,7 +10486,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     if len(tail) > 1 and tail[-2]['close'] else 0),
         })
 
-    def _serve_kline(self, code, limit='', mode='', asrc='', bsrc=''):
+    def _serve_kline(self, code, limit='', mode='', asrc='', bsrc='', quote_id=''):
         """K线数据 + MAs + 关键点标注
 
         v2.244: limit 非空 ⇒ 只回最后 N 根（悬停浮窗用），跳过 MA/ATR/画线那套重计算。
@@ -10291,7 +10517,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
         # Sina API 需要小写前缀 (北交所用 bj)
         sina_code = ('bj' if prefix == 'BZ' else prefix.lower()) + num
 
-        data = load_csv_kline(full_code)
+        data = _chart_bars(full_code)
         if not data:
             self._json({'error': f'无K线数据: {full_code}'})
             return
@@ -10305,7 +10531,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
         today_str = datetime.now().strftime('%Y-%m-%d')
         stock_name = ''
         try:
-            q = fetch_sina([sina_code])
+            q = _chart_quotes(sina_code, quote_id)
             if q and sina_code in q and q[sina_code].get('price', 0) > 0:
                 qd = q[sina_code]
                 stock_name = qd.get('name', '')
@@ -10488,7 +10714,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
 
         self._json(result)
 
-    def _serve_stock_detail(self, code):
+    def _serve_stock_detail(self, code, quote_id=''):
         """单只股票完整四模块分析"""
         # v2.34c 指数防御: 指数代码当个股查会错名 (sh000001→sz000001平安银行等), 前端已走概况卡片, 这里兜底
         if _is_idx_like(code):
@@ -10504,7 +10730,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
         sina_code = ('bj' if prefix == 'BZ' else prefix.lower()) + num
 
         # 取实时价
-        rt = fetch_sina([sina_code]).get(sina_code, {})
+        rt = _chart_quotes(sina_code,quote_id).get(sina_code, {})
         price = rt.get('price', 0)
         change_pct = rt.get('change_pct', 0)
 
@@ -10657,6 +10883,13 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             out.update(_mh_of(out))
             return out
         # <<< AUCTION2 END
+        if r.get('mode') == 'w2spre':
+            out = dict(r)
+            out.setdefault('cons_score', r.get('vr5', 0))
+            out.setdefault('cons_rec', '转强预判')
+            out.update(_m4_flat(r))
+            out.update(_mh_of(out))
+            return out
         # >>> REBOUND BEGIN
         if r.get('mode') == 'rebound':
             # 超跌反弹 (2026-11-07): 本模式的行**没有 consensus 结构** (rebound_scan 产出),
@@ -11272,6 +11505,19 @@ if __name__ == '__main__':
             _ln = '4'
         if _ln not in ('3', '4', '5', '6'):
             _ln = '4'
+        # v2.474: 跨进程防重 —— 同一天自动竞价只允许发起一次
+        #   2026-12-15 09:25:47/48 竞价转强跑了两次（两个扫描互相顶掉，QQ 推送也被跳过）。
+        try:
+            _gf = os.path.join(str(BASE_DIR), 'quant_terminal',
+                               'auction2_auto_%s.lock' % datetime.now().strftime('%Y%m%d'))
+            _fd = os.open(_gf, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(_fd, str(os.getpid()).encode('ascii'))
+            os.close(_fd)
+        except FileExistsError:
+            return {'ok': True, 'mode': 'auction2', 'lines': _ln, 'pool': 'auto',
+                    'note': '今日自动竞价已发起过，本次跳过'}
+        except Exception:
+            pass
         # >>> AUCTION2 BEGIN (v2.473 2026-12-14 用户 m39151: 顺序对调)
         #   先跑「竞价转强」, 跑完后(在 run_scan_async 末尾)推 QQ 群 + 链式起「竞价打板」。
         #   ★ 链式不再用独立守护线程轮询 SCAN_STATE['running'] —— 那个方案会踩
@@ -11340,6 +11586,8 @@ if __name__ == '__main__':
             time.sleep(2.0)      # 让 serve_forever 先起来, 别跟启动抢 IO
         except Exception:
             return
+        if _cc.session():
+            _steps=[v for v in _steps if v[2] in (_pw_idx,_pw_lhb)]
         for _nm, _gap, _fn in _steps:
             _t = time.time()
             try:
@@ -11353,7 +11601,6 @@ if __name__ == '__main__':
                 break
 
     def _pw_overview():
-        _bov.invalidate()
         d = _bov.snapshot(force=False)
         # v2.323: 预热顺手落一份存档 —— 下次启动前端点开「市场总览」直接读盘秒显
         try:
@@ -11363,7 +11610,6 @@ if __name__ == '__main__':
         return '%s 只 / %s' % (d.get('n_stock'), d.get('date'))
 
     def _pw_board_ind():
-        _brd.invalidate()
         _brd.rank('industry', 2, 'heat')      # 内部会把 _facts() 填进缓存
         try:
             from quant_terminal import kzz as _kzz2
@@ -11484,14 +11730,7 @@ if __name__ == '__main__':
         #   两步也一起做, 否则窗口打开时那两列仍然是冷的。
         _ok = 0
         for _ln in ('3', '4', '5', '6'):
-            _pd2 = pt.parent_trend(_ln, False)
-            _idx_pct_attach(_pd2.get('rows'))
-            _top5_attach(_pd2.get('rows'), _ln, None)
-            # v2.324 (用户 m22862): 预热顺手落档 —— 反正 4 档都算过了
-            try:
-                _arc.save_window('trend_parent_' + _ln, _pd2, force=True)
-            except Exception:
-                pass
+            _pd2 = _read_parent(_ln)
             _ok += 1
         return '%d 档' % _ok
 

@@ -131,6 +131,7 @@ def _files():
     return sorted(out)
 
 
+from quant_terminal import close_cache as _cc
 def _fingerprint(paths):
     parts = []
     for p in paths:
@@ -138,7 +139,7 @@ def _fingerprint(paths):
             st = os.stat(p)
         except Exception:
             continue
-        parts.append('%s|%d|%d' % (os.path.basename(p), st.st_size, int(st.st_mtime)))
+        parts.append('%s|%d|%d' % (os.path.basename(p), st.st_size, st.st_mtime_ns))
     return ';'.join(parts)
 
 
@@ -340,11 +341,17 @@ def build_records(force=False):
     paths = _files()
     ppaths = _pad_files()
     key = _fingerprint(paths) + ' || ' + _fingerprint(ppaths) + ' || ' + ('1' if PAD_SUPPLEMENT else '0')
+    key=_cc.digest((key,_cc.stamp('daily','index','maps'),_cc.session()))
     now = datetime.datetime.now().timestamp()
     if (not force) and _CACHE['key'] == key and _CACHE['recs'] \
-            and (now - _CACHE['at']) < _TTL:
+            and (_cc.session() or (now - _CACHE['at']) < _TTL):
         return _CACHE['recs'], _CACHE['meta']
 
+    if not force and _cc.session():
+        saved=_cc.get('auction_hist2',key)
+        if saved and saved.get('recs') and saved.get('meta'):
+            _CACHE.update(key=key,at=now,recs=saved['recs'],meta=saved['meta'])
+            return saved['recs'],saved['meta']
     recs = []
     drop = {'无K线': 0, 'K线无决策日': 0, '历史不足21根': 0, '昨收不符': 0,
             '一字板(买不进)': 0, '非弱转强(旧存档残留)': 0, '昨VR5 未达 1.2': 0}
@@ -417,6 +424,8 @@ def build_records(force=False):
         'pad_drop': pad_drop,
         'n_all': len(recs),
     }
+    if _cc.session() and recs:
+        _cc.put('auction_hist2',key,dict(recs=recs,meta=meta))
     _CACHE.update({'key': key, 'at': now, 'recs': recs, 'meta': meta})
     return recs, meta
 

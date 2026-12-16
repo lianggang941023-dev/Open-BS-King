@@ -4163,6 +4163,7 @@ class QuantEngine:
 # 共用同一 key 互相污染 (预热线程概念覆盖行业缓存, 行业面板显示概念名, 医药商业"消失")
 _SECTOR_MA_CACHE: Dict = {}
 _SECTOR_MA_TTL_RT = 60
+_MA_SOURCES = {}
 _SECTOR_MA_TTL = 3600
 
 
@@ -4187,7 +4188,7 @@ def _sector_ma_cache_get(kind, ma_periods, realtime_prices):
     key = (kind, ma_periods, _rt_slot(realtime_prices))
     ttl = _SECTOR_MA_TTL_RT if realtime_prices else _SECTOR_MA_TTL
     ent = _SECTOR_MA_CACHE.get(key)
-    if ent and _t.time() - ent[0] < ttl:
+    if ent and _t.time() - ent[0] < ttl and _MA_SOURCES.get(key)==_cc.stamp('daily','sector','maps','trend'):
         return ent[1]
     return None
 
@@ -4195,6 +4196,7 @@ def _sector_ma_cache_get(kind, ma_periods, realtime_prices):
 def _sector_ma_cache_set(kind, ma_periods, realtime_prices, result):
     import time as _t
     key = (kind, ma_periods, _rt_slot(realtime_prices))
+    _MA_SOURCES[key]=_cc.stamp('daily','sector','maps','trend')
     _SECTOR_MA_CACHE[key] = (_t.time(), result)
     # v2.89: 算完顺手落盘 (同一份结果, 下钻直接读, 别再全表重算一遍)
     _persist_slot(_trend_key(ma_periods), kind, result, bool(realtime_prices))
@@ -4681,7 +4683,7 @@ def analyze_sector_ma(ind_map: Dict, ma_periods=(5, 10, 21, 55),
             if not os.path.exists(fpath): continue
             try:
                 # v2.470 (P0-06): as_of 下推到读取层，读完就在里面过滤，保证满 250 根
-                tail = _read_csv_tail(fpath, 250, as_of=as_of or '')
+                tail = _batch_tail(fpath,as_of)
                 if as_of:  # v2.61 回填: 截到截止日 (删尾行不删头, 序列仍满窗)
                     tail = [r for r in tail if r['date'] <= as_of]
                 # v2.152: 先叠临时快照 (11:35 未写盘的那份), 再做新鲜度判定 ——
@@ -5142,10 +5144,15 @@ def _ma_roll_slot(kind: str, lines: str, results: List[Dict],
     if (not _d) and cur and base is cur and cur.get('deltas'):
         _d = dict(cur.get('deltas') or {})
     new_cur = {'date': today, 'ts': now_ts, 'rows': _sanitize_ma_rows(results),
+               'view_source':_cc.ui_version(),
                'deltas': _d}
     slot['cur'] = new_cur
     return new_cur
 
+
+def baseline_matches(kind,lines):
+    slot=((_load_ma_baseline().get(kind) or {}).get(lines) or {}).get('cur') or {}
+    return slot.get('view_source')==_cc.ui_version()
 
 def ma_baseline_snapshot(kind: str, lines: str):
     """server 读盘路径: 返回 (cur.date, cur.rows, cur.deltas, cur.ts); 无 cur → (None, None, {}, None)
@@ -5172,7 +5179,38 @@ def ma_baseline_deltas(kind: str, lines: str, results: List[Dict]):
     return cur.get('date'), _ma_deltas(cur, results)
 
 
-def refresh_trend_data_file(rt: Optional[Dict] = None, persist_ma: bool = False) -> Dict:
+from quant_terminal import close_cache as _cc
+
+# 仅限本次批处理。四档共享原始尾窗，实时覆盖只替换各自的列表元素。
+_MA_BATCH = threading.local()
+_MA_RUN_LOCK = threading.Lock()
+
+def _batch_tail(path, as_of):
+    cache = getattr(_MA_BATCH,'tails',None)
+    if cache is None or as_of:
+        return _read_csv_tail(path,250,as_of=as_of or '')
+    if path not in cache:
+        raw=_read_csv_tail(path,250,as_of='')
+        cache[path]=raw
+    return list(cache[path])
+
+
+def refresh_trend_data_file(rt=None,persist_ma=False):
+    with _MA_RUN_LOCK:
+        _MA_BATCH.tails={}
+        try:
+            version=_cc.ui_version()
+            data=_refresh_trend_data_file(rt,persist_ma)
+            if (_cc.session() and not rt and len(data.get('lines',{}))==len(LINES_MAP)
+                    and all(x.get('sector') and x.get('concept') for x in data['lines'].values())
+                    and version==_cc.ui_version()):
+                _cc.put('trend_ready',version,dict(file=_cc.stat(TREND_DATA_FILE)))
+            return data
+        finally:
+            del _MA_BATCH.tails
+
+
+def _refresh_trend_data_file(rt: Optional[Dict] = None, persist_ma: bool = False) -> Dict:
     """全量重算4档行业/概念趋势并落盘 (手动"更新板块"/服务器重启预热时调用)
     rt: 盘中实时价快照 (可选, 传了则盘中口径重算)
     persist_ma: v2.61 — 仅"更新板块" force 传 True: 循环内顺带滚动双槽基线
@@ -5620,7 +5658,7 @@ def analyze_concept_ma(con_map: Dict, ma_periods=(5, 10, 21, 55),
             fpath = os.path.join(KLINE_DIR, f'{_px(c)}.csv')
             if os.path.exists(fpath):
                 # v2.470 (P0-06): 同上，as_of 下推到读取层
-                t = _read_csv_tail(fpath, 250, as_of=as_of or '')
+                t = _batch_tail(fpath,as_of)
                 if as_of:  # v2.61 回填: 预载阶段统一截断 (355概念共享, 只截一次)
                     t = [r for r in t if r['date'] <= as_of]
                 # v2.152: 预载阶段就叠上临时快照 —— 355 个概念共享同一份 tail,

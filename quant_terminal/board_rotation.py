@@ -164,6 +164,10 @@ def _pct_by_date(rows, dates):
     return m
 
 
+from quant_terminal import close_cache as _cc
+
+_ROT = threading.Lock()
+_CLOSES = {}
 def rotation(kind='industry', level=2, days=DAYS_DEF, force=False):
     """板块涨幅轮动矩阵。
 
@@ -184,25 +188,33 @@ def rotation(kind='industry', level=2, days=DAYS_DEF, force=False):
         days = DAYS_DEF
     days = max(DAYS_MIN, min(DAYS_MAX, days))
 
-    im, cm = _maps()
-    if not im:
-        return {'ok': False, 'error': '行业/概念映射读不到', 'dates': [], 'columns': {}, 'count': 0}
+    with _ROT:
+        key=_cc.stamp('daily','maps',check=force)
+        ck=(kind,level,days,key)
+        name='rotate_%s_%s_%s' % (kind,level,days)
+        if not force:
+            got=_CACHE.get(ck)
+            if got:
+                return got[1]
+            disk=_cc.get(name,key)
+            if disk and disk.get('ok') and disk.get('dates'):
+                disk["columns"]={date:[tuple(x) for x in items] for date,items in disk["columns"].items()}
+                return disk
+        im,cm=_maps()
+        if not im:
+            return {'ok':False,'error':'行业/概念映射读不到','dates':[],'columns':{},'count':0}
+        sk=(days,_cc.stamp('daily'))
+        if force or sk not in _CLOSES:
+            _CLOSES.clear()
+            _CLOSES[sk]=_stock_closes(days+5)
+        closes,latest=_CLOSES[sk]
+        if not closes:
+            _CLOSES.clear()
+            return {'ok':False,'error':'本地 K 线读不到','dates':[],'columns':{},'count':0}
+        return _matrix(kind,level,days,im,cm,closes,latest,t0,ck,name)
 
-    # 需要多少个交易日：多读 5 根余量（停牌票的尾巴会短）
-    closes, latest = _stock_closes(days + 5)
-    if not closes:
-        return {'ok': False, 'error': '本地 K 线读不到', 'dates': [], 'columns': {}, 'count': 0}
 
-    sig = (len(closes), latest)
-    ck = (kind, level, days, sig)
-    now = time.time()
-    if not force:
-        with _LOCK:
-            got = _CACHE.get(ck)
-        if got and (now - got[0]) < _CACHE_TTL:
-            return got[1]
-
-    # 交易日列表 = 取所有票日期并集的最后 days 个
+def _matrix(kind,level,days,im,cm,closes,latest,t0,ck,name):
     alld = set()
     for rows in closes.values():
         alld.add(rows[-1][0])
@@ -287,8 +299,12 @@ def rotation(kind='industry', level=2, days=DAYS_DEF, force=False):
         'latest': latest,
         'elapsed': round(time.time() - t0, 2),
     }
-    with _LOCK:
-        _CACHE[ck] = (now, payload)
+    if ck[-1] == _cc.stamp('daily','maps',check=True) and keep:
+        with _LOCK:
+            if len(_CACHE)>24:
+                _CACHE.clear()
+            _CACHE[ck] = (time.time(),payload)
+        _cc.put(name,ck[-1],payload)
     return payload
 
 

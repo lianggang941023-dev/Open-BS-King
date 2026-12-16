@@ -224,6 +224,7 @@ def _realtime_quotes():
 
 
 # ---------------------------------------------------------------- 全市场事实表
+from quant_terminal import close_cache as _cc
 def _facts():
     """全市场个股事实表 {6位码: {...}} —— 120 秒缓存
 
@@ -234,20 +235,15 @@ def _facts():
     with _LOCK:
         now = time.time()
         d = kline_dir()
-        # 缓存 key: 目录里最新一个 CSV 的 mtime —— 15:31 写盘后自然失效
-        key = ''
-        try:
-            newest = 0.0
-            for fn in os.listdir(d):
-                if fn.endswith('.csv'):
-                    mt = os.path.getmtime(os.path.join(d, fn))
-                    if mt > newest:
-                        newest = mt
-            key = '%.0f' % newest
-        except OSError:
-            key = ''
-        if _CACHE['facts'] and now - _CACHE['ts'] < _TTL and key and key == _CACHE['key']:
+        key = _cc.version('daily','maps')
+        close = _cc.session()
+        if _CACHE['facts'] and key == _CACHE['key'] and (now-_CACHE['ts'] < _TTL or _CACHE.get('final')):
             return _CACHE['facts']
+        if close and not _CACHE.pop('force',False):
+            saved = _cc.get('board_facts',key)
+            if saved and saved.get('facts') and saved.get('date')==close:
+                _CACHE.update(saved,ts=now)
+                return _CACHE['facts']
 
         try:
             from quant_terminal import engine as E
@@ -307,6 +303,12 @@ def _facts():
                            'date': max((f['date'] for f in facts.values()), default=''),
                            'qdate': max((q.get('qdate') or '' for q in rt.values()), default=''),
                            'src': ('realtime' if rt else 'csv')})
+            final = bool(close and _CACHE['date']==close and _CACHE['qdate']==close and
+                         sum(q.get('qdate')==close for q in rt.values()) >= .9*len(facts)
+                         and len(facts)>=.9*len(codes))
+            _CACHE['final']=final
+            if final and key==_cc.version('daily','maps',check=True):
+                _cc.put('board_facts',key,_CACHE)
         return facts
 
 
@@ -320,6 +322,7 @@ def invalidate():
     with _LOCK:
         _CACHE['ts'] = 0.0
         _CACHE['key'] = ''
+        _CACHE['force'] = True
     _RT['ts'] = 0.0
 
 

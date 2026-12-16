@@ -402,6 +402,8 @@ def _limit_block():
                      'stocks': sorted(tiers[b], key=_stk_key)}
                     for b in sorted(tiers.keys(), reverse=True)]
     out['sealed_ready'] = up_n > 0
+    out['fallback'] = any(_fl.last_fetch(api,date).get('ok') is False
+                          for api in (_fl.POOL_UP,_fl.POOL_DOWN,_fl.POOL_BREAK))
     return out
 
 
@@ -475,17 +477,24 @@ def _index_avg():
 
 
 # ---------------------------------------------------------------- 主装配
-def _build():
+from quant_terminal import close_cache as _cc
+_BUILD_LOCK = threading.Lock()
+def _build(force=False):
     d = kline_dir()
     try:
         files = [fn for fn in os.listdir(d) if fn.endswith('.csv')]
     except Exception:
         files = []
-    facts = []
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        for r in ex.map(_facts_one, files):
-            if r:
-                facts.append(r)
+    dep = _cc.stamp('daily')
+    facts = None if force else _cc.get('overview_daily',dep)
+    if not facts:
+        facts = []
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for r in ex.map(_facts_one, files):
+                if r:
+                    facts.append(r)
+        if facts and len(facts)>=.90*len(files) and dep==_cc.stamp('daily',check=True):
+            _cc.put('overview_daily',dep,facts)
     if not facts:
         return {'ok': False, 'error': '\u65e0\u672c\u5730 K \u7ebf'}
 
@@ -632,6 +641,8 @@ def _build():
         'date': date,
         'n_stock': n,
         'n_realtime': len(rt),
+        'same_day_quotes': sum(v.get('qdate') == date for v in rt.values()),
+        'same_day_files': sum(f['date']==date for f in facts),
         'breadth': {
             'total': n, 'up': up, 'down': down, 'flat': flat,
             'up_pct': round(up_pct, 1), 'down_pct': round(down_pct, 1),
@@ -672,22 +683,56 @@ def _build():
     }
 
 
+def _full(d):
+    lim = d.get('limit') or {}
+    n = d.get('n_stock') or 0
+    return bool(d.get('ok') and n and _cc.valid_close(d.get('date'))
+                and d.get('same_day_quotes',0) >= .90*n and d.get('same_day_files',0) >= .90*n
+                and not lim.get('errors') and not lim.get('fallback') and lim.get('date')==d.get('date')
+                and lim.get('sealed_ready') and d.get('industry_rank',{}).get('leading')
+                and d.get('concept_rank',{}).get('leading'))
+
+
+def _key():
+    session=_cc.session()
+    pools=tuple(_cc.stat(p) for p in sorted((_cc.K/'fuyao_cache').glob(
+        'pool_*_'+session.replace('-','')+'.json'))) if session else ()
+    return _cc.digest((_cc.version('daily','index','maps'),pools))
+
+
 def snapshot(force=False):
-    now = time.time()
-    with _LOCK:
-        c = _CACHE.get('snap')
-        if not force and c and (now - c['ts']) < _TTL:
-            return c['d']
-    t0 = time.time()
-    try:
-        d = _build()
-    except Exception as e:
-        d = {'ok': False, 'error': '%s: %s' % (type(e).__name__, e)}
-    d['elapsed'] = round(time.time() - t0, 2)
-    d['ts'] = time.strftime('%H:%M:%S')
-    with _LOCK:
-        _CACHE['snap'] = {'ts': time.time(), 'd': d}
-    return d
+    started=time.monotonic()
+    with _BUILD_LOCK:
+        if force:
+            _cc.dirty()
+        key=_key()
+        c=_CACHE.get('snap')
+        if c and c.get('key')==key and (not force or c['done']>=started):
+            if c.get('final') or time.time()-c['ts'] < (180 if _cc.session() else _TTL):
+                return c['d']
+        if not force and _cc.session():
+            d=_cc.get('overview',key)
+            if d and _full(d):
+                _CACHE['snap']=dict(key=key,ts=time.time(),d=d,final=True,done=time.monotonic())
+                return d
+        if force:
+            from quant_terminal import board_rank
+            board_rank.invalidate()
+        dep=_cc.version('daily','index','maps')
+        t0=time.time()
+        try:
+            d=_build(force)
+        except Exception as e:
+            return {'ok':False,'error':str(e)}
+        d.update(elapsed=round(time.time()-t0,2),ts=time.strftime('%H:%M:%S'))
+        if d.get('ok') and dep==_cc.version('daily','index','maps',check=True):
+            key=_key()
+            final=_full(d)
+            d['final_close']=final
+            if final:
+                _cc.put('overview',key,d)
+            _CACHE['snap']=dict(key=key,ts=time.time(),d=d,final=final,done=time.monotonic())
+        return d
 
 
 def invalidate():

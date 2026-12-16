@@ -110,6 +110,7 @@ def _sack(name, codes, fx, with_stock=True):
     return node
 
 
+from quant_terminal import close_cache as _cc
 def _bucket():
     """缓存时间片（60 秒一格）—— _facts() 有自己的 1800 秒 + 目录 mtime key，
     _realtime_quotes() 有自己的 60 秒 TTL；这里只做「一屏内不重复构建」。"""
@@ -126,7 +127,12 @@ def build(kind='industry', force=False):
     """
     if kind not in KINDS:
         kind = 'industry'
-    key = '%s|%s' % (kind, _bucket())
+    day=_cc.session()
+    key = '%s|%s|%s' % (kind, day or _bucket(),_cc.stamp('daily','maps'))
+    if day and not force:
+        data=_cc.get('yuntu_'+kind,key)
+        if data and data.get('g'):
+            return data
     with _LOCK:
         c = _CACHE.get(kind)
         if (not force) and c and c['key'] == key and time.time() - c['ts'] < _TTL:
@@ -208,7 +214,9 @@ def build(kind='industry', force=False):
     except StopIteration:
         pass
     try:
-        rq = BR._realtime_quotes()
+        rq = {} if day and BR._CACHE.get('final') else BR._realtime_quotes()
+        if day and BR._CACHE.get('final'):
+            d.update(src=BR._CACHE['src'],qdate=BR._CACHE['qdate'],date=BR._CACHE['date'])
         if rq:
             d['src'] = 'realtime'
             d['qdate'] = next(iter(rq.values())).get('qdate') or ''
@@ -217,6 +225,8 @@ def build(kind='industry', force=False):
 
     with _LOCK:
         _CACHE[kind] = {'ts': time.time(), 'key': key, 'd': d}
+    if day and BR._CACHE.get('final') and d.get('g') and BR._CACHE.get('key')==_cc.version('daily','maps'):
+        _cc.put('yuntu_'+kind,key,d)
     return d
 
 

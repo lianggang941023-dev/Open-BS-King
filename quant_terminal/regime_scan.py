@@ -68,7 +68,22 @@ _CACHE_FILE = os.path.join(ROOT, 'kline_data', 'regime_cache.json')
 _CACHE_VER = 3   # v2.317: 跨停牌断连板改了口径 ⇒ 老缓存(ver 2)作废, 否则读到旧 max_consecutive
 
 _C = {'ts': 0.0, 'rows': None}
-_LOCK = threading.Lock()
+from quant_terminal import close_cache as _cc
+_LOCK = threading.RLock()
+_SERIES = {}
+def _serial(fn):
+    from functools import wraps
+    @wraps(fn)
+    def call(*args, **kw):
+        start=time.time_ns()
+        with _LOCK:
+            if fn.__name__=='panel' and kw.get('force') and args:
+                span=max(250,min(1000,int(args[0])))
+                if _SERIES.get(span,{}).get('build',0) >= start:
+                    kw['force']=False
+            return fn(*args,**kw)
+    return call
+
 
 
 # ── 基础设施 ──────────────────────────────────────────────────
@@ -407,6 +422,8 @@ def _compute(days):
             r.setdefault('phase_label', '')
             r.setdefault('phase_day', 0)
         print('[regime_scan] classify_phase_series failed: %s' % _e)
+    _C['coverage_ok'] = bool(out and out[-1]['date'] == cal[-1] and
+                             acc[cal[-1]]['n'] >= .9 * max(a['n'] for a in acc.values()))
     _C['lu_by_day'] = lu_by_day
     return out
 
@@ -442,33 +459,63 @@ def _save_disk(rows, latest):
 
 
 def _ensure(days, force=False):
-    """取 rows（升序）。缓存够用就直接切，不够就重算。"""
+    # 不从 1000 日阶段结果切 250 日。EMA 和连续天数依赖区间起点。
+    span = max(days, DAYS_DEF)
     with _LOCK:
-        now = time.time()
-        rows = _C.get('rows')
-        if rows is None:
-            disk = _load_disk()
-            if disk and not force and (now - float(disk.get('ts') or 0)) < _CACHE_TTL:
-                rows = disk['rows']
-                _C['rows'] = rows
-                _C['ts'] = float(disk.get('ts') or now)
-                # v2.312: 主线排行要的 lu_by_day 也在磁盘缓存里, 一起接住
-                if isinstance(disk.get('lu'), dict) and disk['lu']:
-                    _C['lu_by_day'] = disk['lu']
-        if rows is not None and not force and (now - _C['ts']) < _CACHE_TTL \
-                and len(rows) >= days:
-            return rows[-days:]
-        rows = _compute(max(days, DAYS_DEF))
-        if not rows:
-            rows = (_C.get('rows') or [])
-            return rows[-days:] if rows else []
-        _C['rows'] = rows
-        _C['ts'] = now
-        _save_disk(rows, rows[-1]['date'])
-        return rows[-days:]
+        if force:
+            _cc.dirty()
+        key = _cc.stamp('daily','index')
+        name = 'regime_%d' % span
+        batch = _SERIES.get(span)
+        if not force and (not batch or batch['key'] != key):
+            batch = _cc.get(name, key) if span in (250,500,1000) else None
+        if force or not batch or not batch.get('rows') or not isinstance(batch.get('lu'),dict):
+            _C['coverage_ok'] = False
+            rows = _compute(span)
+            if not rows:
+                raise RuntimeError('本地K线或指数不可用，保留上一份存档')
+            if key != _cc.stamp('daily','index',check=True):
+                raise RuntimeError('日线正在更新，请稍后刷新')
+            batch = dict(key=key,rows=rows,lu=_C['lu_by_day'],build=time.time_ns(),
+                         good=_C['coverage_ok'])
+            if batch['good'] and span in (250,500,1000):
+                _cc.put(name,key,batch)
+            _ML.clear()
+        if span not in _SERIES and len(_SERIES) >= 6:
+            _SERIES.pop(next((n for n in _SERIES if n not in (250,500,1000)),next(iter(_SERIES))))
+        _SERIES[span] = batch
+        _C.update(rows=batch['rows'], lu_by_day=batch['lu'], ts=time.time(),
+                  build=batch['build'], coverage_ok=batch['good'], key=batch['key'])
+        return batch['rows'][-days:]
 
 
-# ── 对外接口（对齐 TSP /api/regime 的三个只读端点） ──────────
+@_serial
+def panel(days,kind='concept',force=False):
+    d=max(DAYS_MIN,min(DAYS_MAX,int(days)))
+    kind='industry' if kind=='industry' else 'concept'
+    _ensure(d, force)
+    ident=_C['build']
+    maps=_cc.stamp('maps')
+    name='phase_%d_%s'%(d,kind)
+    token=_cc.digest((ident,maps))
+    if not force and d in (250,500,1000):
+        hit=_cc.get(name,token)
+        if hit and hit.get('summary') and hit.get('history') and hit.get('phases') and hit.get('mainline'):
+            return hit
+    summary=phase_summary(d)
+    segments=phases(d)
+    hist=history(d)
+    ml=mainline(d,kind=kind)
+    if ident != _C['build'] or maps != _cc.stamp('maps'):
+        raise RuntimeError('批次变化，请重新打开情绪周期')
+    out=dict(ok=True,summary=summary,phases=segments,history=hist,mainline=ml,
+                build=str(ident),complete=_C['coverage_ok'])
+    if out['complete'] and ml.get('rows') and d in (250,500,1000):
+        _cc.put(name,token,out)
+    return out
+
+
+@_serial
 def history(days=DAYS_DEF, force=False):
     try:
         d = int(days)
@@ -477,7 +524,7 @@ def history(days=DAYS_DEF, force=False):
     d = max(DAYS_MIN, min(DAYS_MAX, d))
     t0 = time.time()
     rows = _ensure(d, force)
-    return {'ok': True, 'rows': rows, 'total': len(rows), 'days': d,
+    return {'ok': True, 'rows': rows, 'total': len(rows), 'days': d, 'complete': _C['coverage_ok'],
             'elapsed': round(time.time() - t0, 2)}
 
 
@@ -516,6 +563,7 @@ def coverage(force=False):
 
 
 # ── v2.312 情绪周期 / 主线排行（用户 m18508） ────────────────
+@_serial
 def phases(days=DAYS_DEF, force=False, top=3):
     """阶段段列表 —— 对齐 TSP `/api/regime/phases`。"""
     d = max(DAYS_MIN, min(DAYS_MAX, int(days or DAYS_DEF)))
@@ -526,6 +574,7 @@ def phases(days=DAYS_DEF, force=False, top=3):
             'rows': len(rows), 'days': d}
 
 
+@_serial
 def phase_summary(days=DAYS_DEF, force=False):
     """情绪周期「阶段概览 + 阶段规律」要的一块数据。
 
@@ -614,18 +663,15 @@ def _drivers(rows, last, rp):
 
 def _mainline_rows(days, force=False, kind='concept'):
     """主线排行（当日现算，缓存按 (kind, days) 存内存 + 磁盘）。"""
-    key = 'ml:%s:%d' % (kind, int(days))
+    rows = _ensure(days, force)
+    lu = _C.get('lu_by_day') or {}
+    key = (kind, int(days), _C['build'], _cc.stamp('maps'))
     now = time.time()
     hit = _ML.get(key)
-    if hit and not force and (now - hit[0]) < _CACHE_TTL:
+    if hit and not force:
         return hit[1]
-    lu = _C.get('lu_by_day') or {}
-    if not lu:
-        disk = _load_disk()
-        if isinstance(disk, dict) and isinstance(disk.get('lu'), dict):
-            lu = disk['lu']
-            _C['lu_by_day'] = lu
-    rows = _ensure(days, force)
+    if len(_ML) > 16:
+        _ML.clear()
     if not lu or not rows:
         return []
     use = set(r['date'] for r in rows)
@@ -656,6 +702,7 @@ def _mainline_rows(days, force=False, kind='concept'):
 _ML = {}
 
 
+@_serial
 def mainline(days=DAYS_DEF, kind='concept', top=10, force=False):
     """主线排行 —— 对齐 TSP `/api/regime/mainline`。"""
     d = max(DAYS_MIN, min(DAYS_MAX, int(days or DAYS_DEF)))
@@ -671,6 +718,8 @@ def mainline(days=DAYS_DEF, kind='concept', top=10, force=False):
 
 def invalidate():
     with _LOCK:
+        _SERIES.clear()
+        _cc.dirty()
         _C['rows'] = None
         _C['ts'] = 0.0
         _C.pop('lu_by_day', None)

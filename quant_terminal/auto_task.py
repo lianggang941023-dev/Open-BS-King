@@ -29,6 +29,8 @@ from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, 'auto_task_state.json')
+_SCHED_LOCK_PATH = os.path.join(HERE, 'auto_task.lock')   # v2.474: 跨进程调度器单例锁
+_SCHED_LOCK_FH = [None]
 
 PAGE_ALIVE_SEC = 30        # 页面心跳超过这么久没动静 = 终端关了
 TICK_SEC = 20              # 每 20 秒醒一次 —— 60 秒容差 ⇒ 最多漏 20 秒也来得及
@@ -578,6 +580,28 @@ def _loop():
         time.sleep(TICK_SEC)
 
 
+def _acquire_sched_lock():
+    """v2.474: 跨进程文件锁 —— 防止多个 8799 server 进程各跑一个调度器
+    （2026-12-15 09:25:47/48 竞价转强被触发两遍的根因）。锁随进程退出自动释放。"""
+    if os.name != 'nt':
+        return True
+    fh = None
+    try:
+        import msvcrt
+        fh = open(_SCHED_LOCK_PATH, 'a+b')
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        _SCHED_LOCK_FH[0] = fh
+        return True
+    except Exception:
+        try:
+            if fh is not None:
+                fh.close()
+        except Exception:
+            pass
+        return False
+
+
 def start():
     """由 server.py 在启动时调用一次（幂等）"""
     if os.name != 'nt':
@@ -588,6 +612,9 @@ def start():
     with _LOCK:
         if _started[0]:
             return THREAD[0]
+        if not _acquire_sched_lock():
+            print('[auto_task] 已有另一个 8799 进程在跑调度器，本进程不再重复启动')
+            return None
         _started[0] = True
         _load_state()
         th = threading.Thread(target=_loop, name='auto-task', daemon=True)

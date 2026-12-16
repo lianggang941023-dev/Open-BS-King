@@ -704,10 +704,64 @@ def is_holiday():
     return ls != now.strftime('%Y-%m-%d')
 
 
-def _fetch_sina(codes: list) -> dict:
+def _quick_get(url, timeout, headers=None):
+    # 手动刷价单次直连，异常交由原备用行情源处理。慢请求不再重复等待系统代理。
+    import requests
+    with requests.Session() as client:
+        client.trust_env = False
+        response = client.get(url, timeout=(1.2, 1.8), headers=headers)
+        response.raise_for_status()
+        return response
+
+
+def quote_batch(symbols):
+    """列表与模拟持仓一次取价。按原口径返回股，只有未返回有效报价的代码才补取。"""
+    import math
+    from concurrent.futures import ThreadPoolExecutor
+    symbols = list(dict.fromkeys(symbols))
+    if not symbols:
+        return {}
+    cfg = get('online', 'realtime', {})
+    providers = list(dict.fromkeys((cfg.get('primary','sina'),cfg.get('backup','tencent'))))
+    step = min(batch_cap(src) for src in providers)
+    def one(part):
+        result = {}
+        for source in providers:
+            left = [sc for sc in part if sc not in result]
+            if not left:
+                break
+            try:
+                get_prices = {'sina': _fetch_sina, 'tencent': _fetch_tencent}[source]
+                rows = get_prices(left, fast=True)
+                for sc in left:
+                    row = rows.get(sc) or {}
+                    px = row.get('price') or 0
+                    if px > 0 and math.isfinite(px):
+                        result[sc] = row
+            except Exception:
+                continue
+        return result
+    parts = [symbols[i:i+step] for i in range(0,len(symbols),step)]
+    if len(parts) == 1:
+        out = one(parts[0])
+    else:
+        out = {}
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for rows in pool.map(one,parts):
+                out.update(rows)
+    # 不为已有名称的列表额外请求简称。只复用已缓存名称。
+    names = _NAME_CACHE.get('map') or {}
+    for sc,row in out.items():
+        if names.get(sc):
+            row['name'] = names[sc]
+    _note_qdate(out)
+    return out
+
+
+def _fetch_sina(codes: list, *, fast=False) -> dict:
     """新浪实时 (hq.sinajs.cn 批量, 必带 Referer) → {sc: {...}}"""
     url = get('online', 'realtime', {}).get('sina_url', '').format(codes=','.join(codes))
-    resp = _req_get(url, timeout=8, headers={'Referer': 'https://finance.sina.com.cn'})
+    resp = (_quick_get if fast else _req_get)(url, timeout=8, headers={'Referer': 'https://finance.sina.com.cn'})
     resp.encoding = 'gbk'
     results = {}
     for line in resp.text.strip().split('\n'):
@@ -757,10 +811,10 @@ def _fetch_sina(codes: list) -> dict:
     return results
 
 
-def _fetch_tencent(codes: list) -> dict:
+def _fetch_tencent(codes: list, *, fast=False) -> dict:
     """腾讯实时 (qt.gtimg.cn, 字段~分隔) → {sc: {...}} 与新浪同结构"""
     url = get('online', 'realtime', {}).get('tencent_url', '').format(codes=','.join(codes))
-    resp = _req_get(url, timeout=8)
+    resp = (_quick_get if fast else _req_get)(url, timeout=8)
     resp.encoding = 'gbk'
     results = {}
     for line in resp.text.strip().split('\n'):
@@ -868,6 +922,7 @@ def fetch_realtime(codes: list, batch_size: int = 0) -> dict:
         for i in range(0, len(uniq), chunk):
             part = uniq[i:i + chunk]
             tried += 1
+            got = {}
             try:
                 got = _fetch_sina(part) if provider == 'sina' else _fetch_tencent(part)
                 if got:

@@ -19,7 +19,7 @@ function extract(name){
 const functions=`bareCode dtlIsIndexCode dtlNameOf chartCanBuy syncChartControls chartStatus
   beginChart commitChart loadKline loadSectorKline pickIndex showMaMembers viewCached
   applyTierFilter simAdd klineSimBuy stopIntraday switchChart loadIntraday
-  cancelStockSearch searchStockInput reselectByCode klRightInset klDensityMarkData`;
+  cancelStockSearch searchStockInput reselectByCode klRightInset klDensityMarkData scanStamp485`;
 const page=new vm.Script(functions.split(/\s+/).map(extract).join('\n'));
 const day=name=>({name,dates:['2026-12-11'],ohlc:[[10,11,9,12]],last_close:11});
 function scene(){
