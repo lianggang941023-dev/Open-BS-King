@@ -1,6 +1,6 @@
 {
- "fetched_at": "2026-12-11 11:36:04",
- "elapsed_s": 58.4,
+ "fetched_at": "2026-12-16 11:35:46",
+ "elapsed_s": 42.8,
  "counts": {
   "industry": 320,
   "cn_concept": 390,
@@ -10,5 +10,5 @@
  "index_total": 848,
  "members_ok": 848,
  "members_fail": {},
- "stocks_union": 5587
+ "stocks_union": 5588
 }
