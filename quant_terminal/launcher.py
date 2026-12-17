@@ -63,7 +63,7 @@ EDGE_PATHS = [
     os.path.expandvars(r'%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe'),
 ]
 
-APP_TITLE_KEY = 'BS King'          # 应用窗口标题里必然含这个
+APP_TITLE_KEY = 'BS King量化看盘选股终端'
 
 # ---------------------------------------------------------------- 日志
 
@@ -187,7 +187,7 @@ def find_app_window():
                 return True
             buf = ctypes.create_unicode_buffer(n + 1)
             user32.GetWindowTextW(hwnd, buf, n + 1)
-            if APP_TITLE_KEY not in buf.value:
+            if buf.value != APP_TITLE_KEY:
                 return True
             # 别把自己(启动动画标题也叫 BS King)当成应用窗口
             try:
@@ -201,7 +201,7 @@ def find_app_window():
             try:
                 rc = wintypes.RECT()
                 user32.GetWindowRect(hwnd, ctypes.byref(rc))
-                if (rc.right - rc.left) < 300 or (rc.bottom - rc.top) < 200:
+                if not user32.IsIconic(hwnd) and ((rc.right - rc.left) < 300 or (rc.bottom - rc.top) < 200):
                     return True
             except Exception:
                 pass
@@ -218,7 +218,11 @@ def focus_window(hwnd):
     try:
         import ctypes
         user32 = ctypes.windll.user32
-        user32.ShowWindow(hwnd, 9)          # SW_RESTORE
+        hwnd = ctypes.c_void_p(hwnd)
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)  # 先恢复，保留原生全屏
+        if not user32.IsZoomed(hwnd) and user32.GetWindowLongW(hwnd, -16) & 0x00C00000 == 0x00C00000:
+            user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE，仅普通带标题栏窗口
         user32.SetForegroundWindow(hwnd)
         return True
     except Exception:

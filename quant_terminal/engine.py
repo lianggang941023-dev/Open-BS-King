@@ -5816,7 +5816,8 @@ def index_hist_recent(n: int = 5) -> Dict[str, List[Dict]]:
         _open = _now.weekday() < 5 and (_now.hour * 100 + _now.minute) >= 930
         _today = _now.strftime('%Y-%m-%d')
         for code in MarketSentiment.INDEX_MAP:      # 前向引用: 调用时类已定义
-            rows = get_index_bars(code, need=n + 60, with_live=True)
+            # 只展示锚点之前的日线，不能为了随后丢弃的今日行情去逐个拉实时 K。
+            rows = read_index_daily(code, n + 60) or []
             # v2.454 (用户 m26227): 881157 证券的 sector 库只有 1243 根(2021-10-25 起),
             #   不是 n+60=65 不够, 而是**全部够用** —— 但 overseas 那些短序列(<65根)会被
             #   这里 continue 掉。sector 的行数远够, 无需特判。
@@ -5842,6 +5843,57 @@ def index_hist_recent(n: int = 5) -> Dict[str, List[Dict]]:
     return out
 
 
+_OV_LOCK = threading.Lock()
+_OV_CACHE = {'at': 0.0, 'busy': False, 'data': {}}
+
+
+def _top_overseas(codes):
+    """盘中海外源独立刷新，慢请求永不阻塞国内指数。失败留空，不用旧价冒充实时。"""
+    def refresh():
+        data = {}
+        try:
+            from quant_terminal import overseas_index
+            data = overseas_index.snapshots(codes)
+        except Exception:
+            pass
+        finally:
+            with _OV_LOCK:
+                _OV_CACHE.update(data=data, at=time.monotonic(), busy=False)
+
+    with _OV_LOCK:
+        age = time.monotonic() - _OV_CACHE['at']
+        if not _OV_CACHE['busy'] and (not _OV_CACHE['at'] or age >= 6):
+            _OV_CACHE['busy'] = True
+            try:
+                threading.Thread(target=refresh, daemon=True, name='overseas-refresh').start()
+            except RuntimeError:
+                _OV_CACHE['busy'] = False
+        return _OV_CACHE['data'] if age < 15 else {}
+
+
+def _top_regime_rows(code, quote):
+    """盘中顶栏只用本地日线和本轮同日快照，不对每只 ETF 发起全历史回补。"""
+    rows = read_index_daily(code, 60) or []
+    if not rows or _idxr.src_of(code) in ('sector', 'overseas'):
+        return rows
+    today = datetime.now().strftime('%Y-%m-%d')
+    if _idxr.src_of(code) == 'ths':
+        live = _live_index_bar(code)
+    else:
+        price = quote.get('price') or 0
+        high, low = quote.get('high') or 0, quote.get('low') or 0
+        if quote.get('qdate') != today or not 0 < low <= price <= high:
+            return rows if rows[-1]['date'] == today else []
+        live = dict(date=today, high=high, low=low, close=price, open=quote.get('open'),
+                    volume=(quote.get('volume') or 0) / 100)
+    if live and live['date'] == today:
+        if rows[-1]['date'] == today:
+            rows[-1] = live
+        elif rows[-1]['date'] < today:
+            rows.append(live)
+    return rows
+
+
 class MarketSentiment:
     """市场情绪量化"""
 
@@ -5857,30 +5909,41 @@ class MarketSentiment:
 
     def __init__(self):
         self.index_data = {}
+        self._top_quotes = None
 
     # 指数趋势判别缓存 (60秒): sentiment 每次 fetch 调用 classify_index_regime 2次,
     # 6个腾讯K线串行请求走代理慢, 缓存避免重复拉取 (2026-08-04)
     _regime_cache = {'ts': 0.0, 'data': None}
 
+    _top_cache = {'ts': 0.0, 'data': None}
+
     def classify_index_regime(self) -> Dict[str, Dict]:
         import time as _t
-        if _t.time() - self._regime_cache['ts'] < 60 and self._regime_cache['data']:
-            return self._regime_cache['data']
+        cache = self._top_cache if self._top_quotes is not None else self._regime_cache
+        if _t.time() - cache['ts'] < 60 and cache['data']:
+            return cache['data']
         regimes = {}
         try:
             for sina_code, name in self.INDEX_MAP.items():
                 # v2.57 (2026-09-05): 读本地指数日K (缺失自动回补; 盘中当日live合并, 不再每60s
                 # 串行拉 7×60 根腾讯K线 — 本地化后零联网, 60s类级缓存语义不变)
                 # v2.70 (2026-09-12): 判定式抽到 _regime_from_rows, 与 index_hist_recent 共用同一实现
-                rows = get_index_bars(sina_code, need=60, with_live=True)
+                if self._top_quotes is not None:
+                    try:
+                        rows = _top_regime_rows(sina_code, self._top_quotes.get(sina_code) or {})
+                    except Exception:
+                        continue
+                else:
+                    rows = get_index_bars(sina_code, need=60, with_live=True)
                 d = _regime_from_rows(rows)
                 if not d: continue
                 regimes[sina_code] = dict(d, name=name)
         except Exception: pass
-        self._regime_cache.update({'ts': _t.time(), 'data': regimes})
+        cache.update({'ts': _t.time(), 'data': regimes})
         return regimes
 
-    def fetch(self) -> Dict:
+    def fetch(self, *, top=False) -> Dict:
+        self._top_quotes = {} if top else None
         # v1 数据源设置 (2026-08-29): 统一走 ds.fetch_realtime (主备切换, 指数/个股同源)
         # v2.360 (用户 m38512): 登记表全集。tencent 通路走 ds.fetch_realtime;
         #   ths 通路(同花顺全A) ds 没有 provider, 单独补 —— 否则顶栏那格永远空。
@@ -5894,7 +5957,9 @@ class MarketSentiment:
         _local_codes = [c for c in codes
                         if _idxr.src_of(c) not in ('overseas', 'sector')]
         try:
-            q = ds.fetch_realtime(_local_codes)
+            q = ds.quote_batch(_local_codes) if top else ds.fetch_realtime(_local_codes)
+            if top:
+                self._top_quotes = q
             for code, v in q.items():
                 if code.startswith('_') or code in self.index_data:
                     continue
@@ -5923,6 +5988,8 @@ class MarketSentiment:
                 }
             except Exception:
                 pass
+        if top:
+            overseas = _top_overseas([c for c in codes if _idxr.src_of(c) == 'overseas'])
         # v2.409 (用户 m11025): 海外指数补实时价 —— 走东财 push2 快照。
         #   失败不抛(海外休市/接口抖动都正常), 拿不到就留空, 顶栏只显示本地日K末根。
         for _c in codes:
@@ -5930,8 +5997,8 @@ class MarketSentiment:
                 continue
             try:
                 from quant_terminal import overseas_index as _ovq
-                _sq = _ovq.snapshot(_c)
-                if not _sq.get('ok'):
+                _sq = (overseas.get(_c) or {}) if top else _ovq.snapshot(_c)
+                if not _sq.get('ok') or not _sq.get('price') or _sq.get('pct') is None:
                     continue
                 self.index_data[_c] = {
                     'name': _sq.get('name') or _idxr.name_of(_c),
@@ -6018,15 +6085,15 @@ class MarketSentiment:
         level = '火爆' if score >= 70 else ('活跃' if score >= 50 else ('偏弱' if score >= 35 else ('低迷' if score >= 20 else '冰点')))
         # 大盘MA21状态 (用于买入分级硬门槛)
         index_ma21_status = {}
+        regimes = self.classify_index_regime()
         for sina_code in ['sh000001', 'sz399001']:
-            reg = self.classify_index_regime().get(sina_code, {})
+            reg = regimes.get(sina_code, {})
             index_ma21_status[sina_code] = {
                 'above_ma21': reg.get('close_vs_ma21', -999) > -0.5,  # 允许0.5%容错
                 'regime': reg.get('regime', ''),
             }
         # v2.31 (2026-09-01): 大盘沪深勾选下线 — 前端不再有勾选框,
         # 降级判定改由后端按指数趋势计算 (上证/深证成指=上升趋势→对应市场牌放行)
-        regimes = self.classify_index_regime()
         tier_flags = {
             'sh': regimes.get('sh000001', {}).get('regime') == '上升趋势',
             'sz': regimes.get('sz399001', {}).get('regime') == '上升趋势',

@@ -1161,43 +1161,35 @@ def fetch_holder_num(code: str) -> Dict:
     }}
 
 
-def get_realtime_prices_cached(max_age: int = 60) -> Dict:
-    """全市场成分股实时价 (新浪批量), 60秒缓存 — 盘中趋势模块用
-    2026-08-16: 并发去重 — 原ts在全部爬完后才写入, 并发请求(板块面板同时loadSectorMA+ConceptMA)各自起整轮爬取
-    → 线程无上限膨胀+页面数分钟不出数据. 现先占位ts标记"爬取中", 后来请求共享同一轮结果"""
-    now = time.time()
-    if now - RT_CACHE['ts'] < max_age and RT_CACHE['prices']:
-        return RT_CACHE['prices']
-    if not is_trading_time():
-        return None  # 非交易时段用收盘数据
-    if RT_CACHE['ts'] > now:
-        # 已有其他线程在爬 (占位ts在未来): 等待共享结果, 最多15秒
-        deadline = time.time() + 15
-        while time.time() < deadline:
-            if RT_CACHE['prices']:
-                return RT_CACHE['prices']
-            time.sleep(0.3)
-        return None  # 当前轮超时, 前端走收盘口径兜底
-    RT_CACHE['ts'] = now + max_age  # 占位: 标记爬取中
-    prices = {}
-    try:
-        ind_map, con_map = load_industry_concept_maps()
-        codes = set(ind_map.keys()) | set(con_map.keys())
-        sina_codes = [_sc_of(c) for c in codes if c.isdigit()]
-        for i in range(0, len(sina_codes), 50):
-            batch = sina_codes[i:i + 50]
-            q = fetch_sina(batch)
-            for sc, d in q.items():
-                px = d.get('price', 0)
-                if px > 0:
-                    prices[sc[2:]] = px
-        RT_CACHE['ts'] = now
-        RT_CACHE['prices'] = prices
-    except Exception:
-        RT_CACHE['ts'] = 0  # 失败复位, 下次请求重新爬
-        return None
-    return prices
+_RT_REFRESH = threading.Lock()
 
+
+def get_realtime_prices_cached(max_age: int = 60) -> Dict:
+    """同一轮只取一次。时间戳始终是完成时刻，失败和冷启动不冒充命中。"""
+    if not is_trading_time():
+        return None
+    if RT_CACHE['prices'] and time.time() - RT_CACHE['ts'] < max_age:
+        return RT_CACHE['prices']
+    if not _RT_REFRESH.acquire(timeout=15):
+        return None
+    try:
+        if RT_CACHE['prices'] and time.time() - RT_CACHE['ts'] < max_age:
+            return RT_CACHE['prices']
+        ind_map, con_map = load_industry_concept_maps()
+        codes = set(ind_map) | set(con_map)
+        symbols = [_sc_of(c) for c in codes if c.isdigit()]
+        # 沿用列表行情的主备补漏、按源容量分批与最多三路并发，避免逐组查询简称。
+        quotes = ds.quote_batch(symbols)
+        prices = {sc[2:]: q['price'] for sc, q in quotes.items() if q.get('price', 0) > 0}
+        if not prices:
+            return None
+        RT_CACHE.update(prices=prices, ts=time.time())
+        return prices
+    except Exception as exc:
+        _swlog('rt_batch', exc)
+        return None
+    finally:
+        _RT_REFRESH.release()
 
 
 def notify_sse(event_type: str, data: dict):
@@ -5277,7 +5269,7 @@ def _ai_t_news(kw='', limit=12):
                                               for k in ks[:8]))
         b = ai_news.body_of(it.get('id')) or ''
         if b:
-            out.append('   正文: ' + re.sub(r'\s+', ' ', b)[:200])
+            out.append('   正文: ' + ai_news._excerpt(b, 260))
     if kw and not hits:
         out.append('⚠️ 没搜到「%s」, 上面给的是池子里最新的几条。**如实告诉用户没搜到**, '
                    '并说明这里只有终端已拉取的最新约 200 条 (约一两天), **不是全网搜索**。'
@@ -6109,6 +6101,49 @@ def get_kline_status():
 
 # 指数缓存 (2026-08-06): 盘中10秒(实时) / 盘后1小时(收盘价不变不重复拉)
 INDEX_CACHE = {'ts': 0, 'data': {}}
+_INDEX_REFRESH = threading.Lock()
+_SENTIMENT_REFRESH = threading.Lock()
+_SENTIMENT_CACHE = {'until': 0, 'data': None}
+
+
+def _sentiment_snapshot():
+    # 多个页面/同列窗口在慢请求期间共用同一结果。完成后短暂复用，不延长正常 5s 轮询。
+    with _SENTIMENT_REFRESH:
+        if time.monotonic() < _SENTIMENT_CACHE['until']:
+            return _SENTIMENT_CACHE['data']
+        # v2.62: 盘中每分钟拉一次两市分钟成交额并落盘 (内部节流, 首启整窗刷新, 异步不阻塞响应)
+        # v2.63: 情绪分日度落盘; 盘后且成交额已结算 → 直接定稿
+        # (成交额 complete 后情绪分不再变, 不必等 /api/status 的补算)
+        # v2.119: 同 /api/status —— 冷启动时 is_holiday() 手里没日期, 先补一次取数。
+        #   这里**不重排** ensure()/fetch() 的先后: fetch() 里的 turnover.context()
+        #   依赖 ensure() 已经跑过, 换序会改 vol_status 的取值。
+        #   只在 LAST_SESSION 还空着时补 —— 正常路径下它是热的, 一行都不执行。
+        if not ds.last_session(None):
+            get_market_indices()
+        _ph = get_trading_status()
+        turnover.ensure(_ph)
+        turnover.capture_bj(_ph)     # v2.64 方案A: 同上, 两条路径任一被轮询都能采到
+        _s = MarketSentiment().fetch(top=_ph in ('MORNING', 'AFTERNOON'))
+        macro_daily.record(senti=_s, final=(
+            _ph == 'POST_MARKET' and bool((_s.get('turnover') or {}).get('settled'))))
+        _s['macro_hist'] = macro_daily.view()
+        # v2.70 (2026-09-12): 顶栏七大指数悬停浮窗 — 前5交易日逐日 收盘/涨跌幅/趋势档位
+        # (本地指数日K现算, 60秒类级缓存; 与 index_regimes 同一套判定式)
+        _s['index_hist'] = index_hist_recent()
+        # v2.454 (用户 m26227): 券商启动信号 —— 顶栏那格换成「证券」时,
+        #   前端要判断是否把「证券」二字换成「券商启动」并染彩色。
+        #   口径 D(用户拍板, 后面可能改): 涨幅 ≥2% 且 同期量比 ≥2.0(分母=前10交易日均量)。
+        #   🔴 engine.broker_signal() 永不抛异常, 内部已带 40 秒缓存(顶栏轮询周期内不重算)
+        #      + 5分钟K 10 分钟缓存(748KB/次, 盘中绝不能每 tick 重拉)。
+        #   🔴 前端只在「那格真的选了 881157」时才用这个字段, 所以这里无条件带上也没开销。
+        try:
+            from quant_terminal import engine as _Eb
+            _s['broker'] = _Eb.broker_signal('881157')
+        except Exception as _e:
+            _swlog('broker_signal', _e)
+            _s['broker'] = {'ok': False, 'hit': False, 'reason': str(_e)[:120]}
+        _SENTIMENT_CACHE.update(until=time.monotonic()+1.5, data=_s)
+        return _s
 
 
 def get_market_indices():
@@ -6126,10 +6161,13 @@ def get_market_indices():
     if now - INDEX_CACHE['ts'] < ttl and INDEX_CACHE['data']:
         return INDEX_CACHE['data']
     # v2.117: 名字表已提到模块级 INDEX_NAMES (AI 工具要共用同一份, 见文件头)
-    data = fetch_sina(list(INDEX_NAMES.keys()))
-    INDEX_CACHE['ts'] = now
-    INDEX_CACHE['data'] = data
-    return data
+    with _INDEX_REFRESH:
+        if time.time() - INDEX_CACHE['ts'] < ttl and INDEX_CACHE['data']:
+            return INDEX_CACHE['data']
+        data = ds.quote_batch(list(INDEX_NAMES))
+        if data:
+            INDEX_CACHE.update(data=data, ts=time.time())
+        return data
 
 
 # ============================================================
@@ -6266,6 +6304,10 @@ def _news_fetch():
             seen_t[tk] = it
             items.append(it)
     items.sort(key=lambda x: -x['t'])
+    try:
+        ai_news.remember_news(items)
+    except Exception:
+        pass  # 新闻历史不可用时不影响正常展示
     return items[:NEWS_RET_MAX], warn
 
 
@@ -6288,7 +6330,7 @@ def _news_attach_imp(resp):
         sc = {}          # v2.124: 判定挂了**不该把正文一起拖下水** —— 降级成"没判定"
     for it in ((resp or {}).get('items') or []):
         try:
-            r = sc.get(str(it.get('id') or ''))
+            r = ai_news.current_label(it, sc)
         except Exception:
             r = None
         it['imp'] = ({'i': r.get('i'), 'd': r.get('d'), 's': r.get('s'),
@@ -6505,6 +6547,10 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/views/ping':
                 auto_task.touch_heartbeat(qs.get('lines',''))
                 self._json(dict(ok=True,session=_cc.session()))
+            elif path == '/api/health' or (path == '/api/status' and self.headers.get('User-Agent') == 'watchdog'):
+                # 兼容已常驻的旧看门狗。探活绝不联网，也不冒充页面心跳。
+                self.send_header('Cache-Control', 'no-store')
+                self._json({'ok': True, 'pid': os.getpid()})
             elif path == '/api/status':
                 # v2.152: 「终端开着」的唯一判据 —— 自动任务只在这一行被
                 #   走过 PAGEC_ALIVE 秒内才认为页面还开着 (用户定案: 没开就不触发)。
@@ -7345,38 +7391,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 self._json({'ok': True, 'msg': '指数日K同步已启动'})
 
             elif path == '/api/sentiment':
-                # v2.62: 盘中每分钟拉一次两市分钟成交额并落盘 (内部节流, 首启整窗刷新, 异步不阻塞响应)
-                # v2.63: 情绪分日度落盘; 盘后且成交额已结算 → 直接定稿
-                # (成交额 complete 后情绪分不再变, 不必等 /api/status 的补算)
-                # v2.119: 同 /api/status —— 冷启动时 is_holiday() 手里没日期, 先补一次取数。
-                #   这里**不重排** ensure()/fetch() 的先后: fetch() 里的 turnover.context()
-                #   依赖 ensure() 已经跑过, 换序会改 vol_status 的取值。
-                #   只在 LAST_SESSION 还空着时补 —— 正常路径下它是热的, 一行都不执行。
-                if not ds.last_session(None):
-                    get_market_indices()
-                _ph = get_trading_status()
-                turnover.ensure(_ph)
-                turnover.capture_bj(_ph)     # v2.64 方案A: 同上, 两条路径任一被轮询都能采到
-                _s = MarketSentiment().fetch()
-                macro_daily.record(senti=_s, final=(
-                    _ph == 'POST_MARKET' and bool((_s.get('turnover') or {}).get('settled'))))
-                _s['macro_hist'] = macro_daily.view()
-                # v2.70 (2026-09-12): 顶栏七大指数悬停浮窗 — 前5交易日逐日 收盘/涨跌幅/趋势档位
-                # (本地指数日K现算, 60秒类级缓存; 与 index_regimes 同一套判定式)
-                _s['index_hist'] = index_hist_recent()
-                # v2.454 (用户 m26227): 券商启动信号 —— 顶栏那格换成「证券」时,
-                #   前端要判断是否把「证券」二字换成「券商启动」并染彩色。
-                #   口径 D(用户拍板, 后面可能改): 涨幅 ≥2% 且 同期量比 ≥2.0(分母=前10交易日均量)。
-                #   🔴 engine.broker_signal() 永不抛异常, 内部已带 40 秒缓存(顶栏轮询周期内不重算)
-                #      + 5分钟K 10 分钟缓存(748KB/次, 盘中绝不能每 tick 重拉)。
-                #   🔴 前端只在「那格真的选了 881157」时才用这个字段, 所以这里无条件带上也没开销。
-                try:
-                    from quant_terminal import engine as _Eb
-                    _s['broker'] = _Eb.broker_signal('881157')
-                except Exception as _e:
-                    _swlog('broker_signal', _e)
-                    _s['broker'] = {'ok': False, 'hit': False, 'reason': str(_e)[:120]}
-                self._json(_s)
+                self._json(_sentiment_snapshot())
 
             elif path == '/api/kline/status':
                 self._json(get_kline_status())
@@ -11422,7 +11437,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.send_header('Cache-Control', 'no-cache')
-        self.send_header('Connection', 'keep-alive')
+        self.send_header('Connection', 'close')
+        self.close_connection = True
         self.send_header('Access-Control-Allow-Origin', '*')
         self.end_headers()
 
@@ -11443,10 +11459,17 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.flush()
 
             while True:
-                msg = q.get(timeout=30)
+                try:
+                    msg = q.get(timeout=10)
+                except queue.Empty:
+                    if not SCAN_STATE['running']:
+                        break
+                    msg = ': scanning\n\n'
                 self.wfile.write(msg.encode())
                 self.wfile.flush()
-        except (queue.Empty, BrokenPipeError, ConnectionResetError):
+                if msg.startswith(('event: done\n', 'event: error\n')):
+                    break
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
             pass
         finally:
             with SSE_LOCK:
@@ -11466,7 +11489,8 @@ if __name__ == '__main__':
     print(f'  => 旧终端 8788 不受影响')
     print('=' * 55)
     # v2.4: 启动即后台预热四档均线缓存 (2026-08-05, 打开终端全档位秒切换)
-    threading.Thread(target=_prewarm_all_lines, daemon=True).start()
+    # 盘中启动时上级行业由 _pw_parent 一并预热，不再同时强制算两遍。
+    threading.Thread(target=_prewarm_all_lines, kwargs={'skip_parent': _in_session_window()}, daemon=True).start()
     # v2.57: 指数日K每日自动落盘 guard (300s tick; QT_NO_IDX_GUARD=1 停用)
     if IDX_GUARD_ON:
         threading.Thread(target=_index_guard_loop, daemon=True).start()

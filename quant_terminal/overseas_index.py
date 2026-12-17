@@ -128,23 +128,13 @@ def _http(url, ref, timeout=None, enc='utf-8'):
     #      `RemoteDisconnected: Remote end closed connection without response`,
     #      恢复双栈解析立刻 0.09~0.15 秒拿到 JSON; 强制 IPv6 也正常)。
     #     所以这里要**临时恢复双栈解析**, 请求完再装回去 —— 不能只挂空 ProxyHandler 就完事。
-    import socket as _sk
-    _saved = _sk.getaddrinfo
     try:
-        try:
-            from quant_terminal import netv4 as _n4
-        except Exception:
-            try:
-                import netv4 as _n4
-            except Exception:
-                _n4 = None
-        if _n4 is not None and _n4.is_installed():
-            _sk.getaddrinfo = _n4._orig_getaddrinfo
-        _op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        r = _op.open(req, timeout=timeout or _TIMEOUT)
-    finally:
-        _sk.getaddrinfo = _saved
-    raw = r.read()
+        from quant_terminal import net, netv4
+    except ImportError:
+        import net, netv4
+    with netv4.dual_stack():
+        with net._direct_opener().open(req, timeout=timeout or _TIMEOUT) as r:
+            raw = r.read()
     if (r.headers.get('Content-Encoding') or '').lower() == 'gzip':
         import gzip
         raw = gzip.decompress(raw)

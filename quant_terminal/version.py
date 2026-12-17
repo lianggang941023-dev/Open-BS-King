@@ -71,7 +71,9 @@ _last = {'ts': 0.0, 'data': None}
 #   修改时间 ⇒ 我改完任何一个文件, 设置窗口立刻是新号, 不需要谁记得改 VERSION。
 # 性能: 缓存按「文件名+大小+mtime」签名失效, os.stat 二十几个文件 ≈ 0.2ms;
 #   只有真的有文件变动时才去读文本(约 3.5 MB, 30ms)。
-_VER_MARK = re.compile(r'v(\d+)\.(\d{3})([a-z])?')
+# v3 起小版本不再固定三位（v3.5），同时兼容旧 v2.NNN；限定大版本 2/3，
+# 避免误抓行业口径 v5.0、数据口径 v4.0 之类的非版本号。
+_VER_MARK = re.compile(r'v(?:2\.\d{3}|3\.\d{1,2}(?:\.\d+)?)(?:[a-z])?')
 _CS = {'sig': None, 'd': None}
 
 
@@ -205,7 +207,7 @@ def current():
 def _vtuple(v):
     """'v2.340' → (2, 340, 0, 0)；'v2.340a' → (2, 340, 1, 0)；'v2.340b' → (2, 340, 2, 0)
 
-    第四位留给以后可能出现的 c/d。解析失败返回 None（调用方据此判「不比较」，
+    v3 起第三位是数字修订号、第四位是字母后缀。解析失败返回 None（调用方据此判「不比较」，
     绝不把解析失败当成「已是最新」—— 那会让人以为检查成功了）。"""
     try:
         s = str(v).strip().lstrip('vV')
@@ -216,6 +218,11 @@ def _vtuple(v):
         parts = s.split('.')
         major = int(parts[0])
         minor = int(parts[1]) if len(parts) > 1 else 0
+        if major >= 3:
+            revision = int(parts[2]) if len(parts) == 3 else 0
+            if len(parts) > 3:
+                return None
+            return (major, minor, revision, patch)
         return (major, minor, patch, 0)
     except Exception:
         return None

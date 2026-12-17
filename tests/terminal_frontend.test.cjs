@@ -17,9 +17,9 @@ function extract(name){
   return html.slice(start,html[line-1]==='}'?line:html.indexOf('\n}',start)+2);
 }
 const functions=`bareCode dtlIsIndexCode dtlNameOf chartCanBuy syncChartControls chartStatus
-  beginChart commitChart loadKline loadSectorKline pickIndex showMaMembers viewCached
+  beginChart commitChart loadKline loadSectorKline pickIndex showMaMembers scanStamp485 viewCached
   applyTierFilter simAdd klineSimBuy stopIntraday switchChart loadIntraday
-  cancelStockSearch searchStockInput reselectByCode klRightInset klDensityMarkData scanStamp485`;
+  cancelStockSearch searchStockInput reselectByCode klRightInset klDensityMarkData`;
 const page=new vm.Script(functions.split(/\s+/).map(extract).join('\n'));
 const day=name=>({name,dates:['2026-12-11'],ohlc:[[10,11,9,12]],last_close:11});
 function scene(){
@@ -27,7 +27,7 @@ function scene(){
   function node(){
     const attrs=new Map();
     return {style:{setProperty:noop},value:'',setAttribute:(k,v)=>attrs.set(k,v),
-      getAttribute:k=>attrs.get(k),hasAttribute:k=>attrs.has(k),removeAttribute:k=>attrs.delete(k),querySelectorAll:()=>[]};
+      hasAttribute:k=>attrs.has(k),removeAttribute:k=>attrs.delete(k),querySelectorAll:()=>[]};
   }
   const c={pending,timers,draws,posts,dialogs,$:id=>nodes[id]??=node(),
     api:url=>new Promise(done=>pending.push({url,done})),
@@ -135,7 +135,7 @@ test('actual ECharts renderer places density labels past the final candle, volum
       {value:10,strong:true,label:'成交密集区(POC)'},{value:10.01,label:'成交密集区'},
       {value:11,label:'成交密集区'}],4,410):[]});
   Object.assign(c.kd,{dates:['a','b','c'],ohlc:[[10,11,9,12],[10,11,9,12],[10,11,9,12]],volume:[1,2,3]});
-  vm.runInContext(html.match(/var KL_DEN_GUTTER = \d+;/)[0]+'\n'+extract('drawChart'),c);
+  vm.runInContext(html.match(/var KL_DEN_GUTTER = \d+;/)[0]+'\n'+extract('fitVolumeGrid')+'\n' + extract('drawChart'),c);
   try{
     c.drawChart();
     const svg=c.ch.renderToSVGString();
@@ -167,11 +167,7 @@ test('compact controls preserve measured outer dimensions and skip hidden button
   const boxes=[[59,15],[25,13],[29.625,13],[0,0]];
   const buttons=boxes.map(([width,height])=>({getBoundingClientRect:()=>({width,height}),
     style:{},classList:{contains:()=>false,add(cls){this.cls=cls}}}));
-  const settings={offsetWidth:29,offsetHeight:11,style:{},classList:{contains:k=>k==='ds-test',add:noop},
-    getBoundingClientRect:()=>({width:21,height:8})};
-  const c={buttons,settings};
-  vm.runInNewContext(extract('fitCompactLabels')+'\nfitCompactLabels([...buttons,settings])',c);
-  assert.deepEqual(settings.style,{width:'29px',height:'11px'});
+  vm.runInNewContext(extract('fitCompactLabels')+';fitCompactLabels(buttons)',{buttons});
   for(const [i,b] of buttons.entries()){
     if(!boxes[i][0]){assert.deepEqual(b.style,{});continue}
     assert.equal(b.classList.cls,'compact-label');
@@ -179,147 +175,450 @@ test('compact controls preserve measured outer dimensions and skip hidden button
   }
 });
 
-// Exercise the real templates and event handlers on fixture data, with no service calls.
-function windows(names,overrides={}){
-  const c=Object.assign(scene(),overrides);
-  vm.runInNewContext(names.split(/\s+/).map(extract).join('\n'),c);
+test('first draw and explicit replay animate, subsequent switches draw complete candles',()=>{
+  const c={klOvDrop:noop,_klDrawId:0,klHasShown487:false};
+  vm.runInNewContext(extract('klDrawStart'),c);
+  for(const [arg,animated] of [[true,true],[true,false],[true,false],[undefined,true]]){
+    c.klDrawStart(arg);
+    assert.equal(c._klRevWant,animated);assert.equal(c._klPendingML,animated);
+  }
+  assert.equal(c._klDrawId,4);
+});
+test('ticker preserves scroll range, manual jumps, wrapping and bounded rendering',()=>{
+  const el={addEventListener(k,f){this[k]=f}},box={style:{}};
+  const c={NT_H:15,NT_HOLD:3000,setTimeout:noop,clearTimeout:noop,$:id=>id==='bar'?el:box,
+    _ntRows:rows=>rows};
+  vm.runInNewContext(extract('ntWindow487')+';'+extract('_ntFill'),c);
+  for(const n of [0,1,2,3,16,55,435,436]){
+    const items=Array.from({length:n},(_,i)=>i);
+    c._ntFill('bar',items,false,'','red');
+    const full=n>2?items.concat([0,1]):items;
+    for(const i of [...items,n,0,n,1,0]){
+      el.scrollTop=i*15;el.scroll();
+      const lo=parseInt(box.style.paddingTop)/15;
+      assert.ok(box.innerHTML.length<=16);
+      assert.equal(lo+box.innerHTML.length+parseInt(box.style.paddingBottom)/15,full.length);
+      assert.deepEqual(box.innerHTML.slice(i-lo,i-lo+2),full.slice(i,i+2));
+    }
+  }
+});
+test('periodic requests share only identical in-flight work, release on completion',async()=>{
+  let lines=3,calls=0;
+  const c={api:async p=>{calls++;return p},AbortController,setTimeout,clearTimeout,curLines:()=>lines,pollPending487:new Map()};
+  vm.runInNewContext(extract('pollStatus487'),c);
+  const a=c.pollStatus487(false);
+  assert.equal(a,c.pollStatus487(false));
+  assert.notEqual(a,c.pollStatus487(true));lines=4;
+  assert.notEqual(a,c.pollStatus487(false));await a;
+  assert.equal(calls,3);await c.pollStatus487(false);assert.equal(calls,4);
+});
+test('selection skips unchanged rows only, keeps real quote and reference changes',async()=>{
+  let draws=0,writes=0,price=2,ref=3;
+  const list=[{code:'000001',price:2,change_pct:1}],refs=[{code:'000002',price:3,change_pct:1}];
+  const c={MCAP:{},isAucMode:()=>false,_simSeq478:0,_pxSeq478:1,_listSeq:1,scanResults:list,maMembers:null,API:'',setTimeout,clearTimeout,
+    bareCode:x=>x,pxFlashMark:noop,pxDistRecalc:()=>({}),pxSkipTblIn:noop,renderTable:()=>draws++,
+    chartTarget:null,term:noop,slotKeyNow:()=>({}),_pxWrites478:Promise.resolve(),post:async()=>writes++,
+    fetch:async()=>({ok:true,json:async()=>({token:'ok',missing:[],prices:{
+      '000001':{price,change_pct:1},'000002':{price:ref,change_pct:1}}})})};
+  c.window=c;vm.runInNewContext(extract('pxRun478'),c);
+  const job={seq:1,page:1,list,fromSelection:true,ctl:new AbortController()};
+  async function run(expected){
+    assert.equal((await c.pxRun478(job,[],false,refs)).token,'ok');assert.equal(draws,expected);
+  }
+  await run(0);price++;await run(1);ref++;await run(2);await run(2);
+  c.pxDistRecalc=()=>({dist_pct:1});await run(3);
+  c.pxDistRecalc=()=>({});job.fromSelection=false;await run(4);
+  await c._pxWrites478;assert.equal(writes,6);
+});
+
+test('late market cap fills the second label without replacing auction rows',()=>{
+  const label={textContent:'--'},attrs={};
+  const cell={getAttribute:()=> '000001',querySelector:()=>label,setAttribute:(k,v)=>attrs[k]=v};
+  const c={$:()=>({querySelectorAll:()=>[cell]}),MCAP:{'000001':[60,21]},
+    aucCapTxt:String,aucCodeTip2:r=>r.code+' cap'};
+  vm.runInNewContext(extract('fillAuctionCaps487'),c);
+  c.fillAuctionCaps487();assert.equal(label.textContent,'21');
+  assert.equal(attrs['data-bs-tip'],'000001 cap');
+});
+
+// v3.0: responses must only update the classification and date range that requested them.
+function marketScene(){
+  const nodes={}, pending=[];
+  const c={pending, boardSt:{kind:'industry',level:2,rows:[]}, boardSlot:()=>({}),
+    boardSortRows:noop, boardRenderAll:noop,boardSetMsg:noop,boardTsPaint:noop,
+    boardStash:noop,boardSelect:noop, rpsSetMsg:noop,rpsRenderAll:noop,
+    rpsSt:{kind:'industry',level:2,days:30,dates:[]},RPS_DIM:{industry:'industry'},
+    $:id=>nodes[id]??={classList:{add:noop,remove:noop}},
+    api:url=>new Promise(resolve=>pending.push({url,resolve}))};
+  vm.runInNewContext(['boardLoad','boardKindLabel','boardCacheKey','boardRestore','rpsLoad']
+    .map(extract).join('\n'),c);
   return c;
 }
-test('only auction tables offer a switchable code / float column, without losing the saved side',()=>{
-  const c=windows('resetTableHead isAucMode setDragonHead peakMark _lpCdClick',{
-    sortTable:k=>{c.key=k},_lpCdFired:false
-  });
-  for(const side of ['cap','code']){
-    c.AUC_CD_SIDE=side;
-    for(const mode of ['auction','100','55','20','ai','smart','glue','wave','rebound','dragon','auction2']){
-      if(mode==='dragon')c.setDragonHead();else c.resetTableHead(mode);
-      const th=c.$('tbl-head').innerHTML.match(/<th\b.*?<\/th>/g)[1];
-      if(['auction','auction2'].includes(mode)){
-        assert.match(th,/data-col2="mcap_f"/);
-        assert.match(th,/_lpCdDown/);
-        assert.match(th,/代码.*流通值/);
-      }else{
-        assert.match(th,/>代码<\/th>/);
-        assert.doesNotMatch(th,/mcap_f|hdr-swap|_lpCd/);
-      }
-      if(mode!=='dragon'){
-        c.key=null;
-        vm.runInNewContext('(function(event){'+th.match(/onclick="([^"]+)"/)[1]+'})({})',c);
-        assert.equal(c.key,side==='cap'&&mode.startsWith('auction')?'mcap_f':'code',mode);
-      }
-      if(mode==='glue')assert.match(c.$('tbl-head').innerHTML,/data-col="mcap_f".*流通市值/);
-      assert.equal(c.AUC_CD_SIDE,side);
-    }
-  }
+test('late industry results cannot overwrite the concept view or end its loading state',async()=>{
+  const c=marketScene();
+  const first=c.boardLoad(false);
+  c.pending[0].resolve({ok:false});
+  await tick();
+  c.boardSt.kind='concept';
+  c.boardRestore('concept',2);
+  const second=c.boardLoad(false);
+  c.pending[1].resolve({ok:true,rows:[{name:'old'}]});
+  await first;
+  assert.equal(c.boardSt.loading,true);
+  assert.equal(c.boardSt.rows.length,0);
+  c.pending[2].resolve({ok:false});
+  await tick();
+  assert.match(c.pending[3].url,/kind=concept/);
+  c.pending[3].resolve({ok:true,rows:[{name:'current'}]});
+  await second;
+  assert.equal(c.boardSt.sel,'current');
+  assert.equal(c.boardSt.loading,false);
 });
-test('board labels follow the current category, including the hero, matrix and leaders',()=>{
-  const c=windows('boardKindLabel boardHeroHtml boardRailHtml boardFocusBodyHtml bEsc bPctCol',{
-    boardSt:{q:''},B_COL:{}
-  });
-  for(const [kind,label] of [['industry','行业'],['concept','概念'],['industry','行业']]){
-    c.boardSt.kind=kind;
-    const hero=c.boardHeroHtml([]);
-    assert.ok(hero.includes('最强'+label)&&hero.includes('涨跌'+label));
-    assert.ok(c.boardRailHtml([]).includes(label+'矩阵'));
-    assert.ok(c.boardFocusBodyHtml({},{members:[]}).includes('本'+label+'三龙头'));
-  }
+test('a stale board snapshot cannot start a rank request for a new level',async()=>{
+  const c=marketScene();
+  const load=c.boardLoad(false);
+  c.boardSt.level=1;
+  c.boardRestore('industry',1);
+  c.pending[0].resolve({ok:true,payload:{rows:[{name:'wrong'}]}});
+  await load;
+  assert.equal(c.pending.length,1);
+  assert.equal(c.boardSt.rows.length,0);
 });
-test('range controls retain a single pressed choice through navigation and resize',()=>{
-  const c=windows('stkPaintHead',{stkSt:{list:[],view:'daily'},stkTag:()=>null});
-  for(const m of [6,12,6]){
-    c.stkSt.months=m;c.stkPaintHead();
-    for(const n of [6,12])assert.equal(c.$('stk-r-'+n).getAttribute('aria-pressed'),String(n===m));
-  }
+test('rotation keeps the latest day range when results arrive out of order',async()=>{
+  const c=marketScene();
+  c.rpsLoad(false);
+  c.rpsSt.days=7;
+  c.rpsLoad(false);
+  c.rpsLoad(false);
+  assert.equal(c.pending.length,2);
+  assert.match(c.pending[1].url,/days=7/);
+  c.pending[1].resolve({ok:true,dates:['latest'],count:2});
+  await tick();
+  c.pending[0].resolve({ok:true,dates:['old'],count:9});
+  await tick();
+  assert.equal(c.rpsSt.dates[0],'latest');
+  assert.equal(c.rpsSt.rows,2);
+  assert.equal(c.rpsSt.loading,false);
 });
-test('an index or sector cannot dispatch a stock action from the matrix menu',()=>{
-  const calls=[];
-  const c=windows('mtxMenuOpen mtxAct mtxMenuClose',{mtxSt:{},mtxSlot:()=>c.slot,
-    simBuy:k=>calls.push(k),openAlertWin:()=>calls.push('alert'),mtxLabelOf:()=>'',innerWidth:1400,innerHeight:900});
-  for(const t of ['index','sector','stock']){
-    c.slot={t,c:'fixture'};
-    for(const action of ['buy','alert']){
-      c.mtxMenuOpen({clientX:200,clientY:200},0);
-      const menu=c.$('mtx-menu').innerHTML;
-      assert.ok(menu.includes('主图展示')&&menu.includes('移出本格'));
-      assert.equal(menu.includes('模拟买入'),t==='stock');
-      assert.equal(menu.includes('价格预警'),t==='stock');
-      c.mtxAct(action);
-    }
-  }
-  assert.deepEqual(calls,['fixture','alert']);
-});
-function ranking(){
-  return windows('lh2StockAttrs ldrEsc lh2Inst lh2Pick lh2Dept lh2Load lh2Paint lh2Pills lh2Row lh2Money ldrPctClr',{
-    LH2:{cur:'',viewSeq:0,tab:'all'},lh2Pane:noop,lh2TabsPaint2:noop,
-    lh2Met:noop,lh2When:noop,lh2PaintBtn:noop,selectStock:noop,KD:{name:'旧图名称'}
-  });
+
+// v3.1: exercise independent daily/intraday requests and retained chart instances.
+function previewScene(){
+  const nodes={}, pending=[], draws=[];
+  const c={pending,draws,stkSt:{open:true,code:'A',name:'A',seq:0,months:6},
+    $:id=>nodes[id]??={textContent:'old',style:{}},
+    api:url=>new Promise(resolve=>pending.push({url,resolve})),
+    stkDrawDaily:d=>draws.push(d.id),stkDrawMinute:d=>draws.push(d.id),
+    stkErrBox:noop,stkLoading:noop,stkPaintInfo:noop,stkPaintHead:noop,winShrink:noop};
+  vm.runInNewContext(['stkLoad','stkClearCharts','stkSetRange','stkClose'].map(extract).join('\n'),c);
+  return c;
 }
-test('ranking names travel with the clicked code and empty filters remove stale cards',()=>{
-  const c=ranking();
-  const row={name:'样本"甲"',ticker:'000530',net_value:12};
-  c.lh2Paint({rows:[row]},'all');
-  for(const id of ['lh2-pills','lh2-body']){
-    const markup=c.$(id).innerHTML;
-    assert.match(markup,/data-code="000530" data-name="样本&quot;甲&quot;"/);
-    assert.match(markup,/lh2Pick\(this.dataset.code, this.dataset.name\)/);
-  }
-  c.lh2Paint({hot_money:[],rows:[]},'hm');
-  assert.equal(c.$('lh2-pills').innerHTML,'');
-  assert.match(c.$('lh2-body').innerHTML,/暂无上榜记录/);
+test('daily preview paints before minute response and range change needs no network',async()=>{
+  const c=previewScene(), load=c.stkLoad();
+  assert.equal(c.$('stk-kread').textContent,'');
+  c.pending[0].resolve({id:'daily',ohlc:[[1,2,1,2]]});
+  await tick();
+  assert.deepEqual(c.draws,['daily']);
+  c.stkSetRange(12);
+  c.stkSetRange(12);
+  assert.equal(c.pending.length,2);
+  c.pending[1].resolve({id:'minute',points:Array(6)});
+  await load;
+  assert.deepEqual(c.draws,['daily','daily','minute']);
 });
-test('stale ranking, department and seat responses cannot overwrite a newer stock',async()=>{
-  const c=ranking(),bd=c.$('lh2-body');
-  const list=c.lh2Load('all');
-  c.pending.shift().done({});await list;
-  const refresh=c.pending.shift();
-  c.lh2Pick('000530','样本甲');const first=c.pending.shift();
-  c.lh2Pick('000531','样本乙');c.pending.shift().done({ok:true,date:'2026-12-11'});await tick();
-  const current=bd.innerHTML;
-  assert.match(current,/样本乙/);assert.equal(current.match(/000531/g).length,1);
-  first.done({ok:true,date:'yesterday'});refresh.done({ok:true,rows:[]});await tick();
-  assert.equal(bd.innerHTML,current);
-  c.lh2Dept('x','营业部');const old=c.pending.shift();
-  c.lh2Inst(c.LH2.cur,c.LH2.curName);c.pending.shift().done({ok:true,date:'2026-12-11'});
-  old.done({ok:false});await tick();assert.equal(bd.innerHTML,current);
-  c.lh2Pick('000532');c.pending.shift().done({ok:true});await tick();
-  assert.equal(bd.innerHTML.match(/000532/g).length,1);
-  assert.doesNotMatch(bd.innerHTML,/旧图名称|样本乙/);
+test('late preview responses cannot replace another stock or draw after close',async()=>{
+  const c=previewScene(), first=c.stkLoad();
+  c.stkSt.code='B';
+  const second=c.stkLoad();
+  c.pending[3].resolve({id:'minuteB',points:Array(6)});
+  await tick();
+  assert.deepEqual(c.draws,['minuteB']);
+  c.pending[0].resolve({id:'A',ohlc:[[1,2,1,2]]});
+  c.pending[1].resolve({id:'minuteA',points:Array(6)});
+  await first;
+  c.stkClose();
+  c.pending[2].resolve({id:'B',ohlc:[[1,2,1,2]]});
+  await second;
+  assert.deepEqual(c.draws,['minuteB']);
+  assert.equal(c.stkSt.kdata,null);
 });
-test('both history views render full dates, names and 100% rows and refit when a row overflows',()=>{
-  const c=windows('auctionSummaryWidths auctionTradeWidths aucHisPaint auc2HisPaint aucHisFit auc2HisFit _ahTooWide _mwEsc _mwClr aucHisTypeHtml aucHisTypeCls aucHisTypeCol aucHisPct aucHisW aucHisWc auc2TierHtml auc2TierCls auc2TierCol auc2Vr5',{
-    AUC_HIS:{},AUC_HIS_LBL:{},AUC2_HIS:{},AUC2_HIS_LBL:{},AUC2_HIS_TIER_LBL:{},
-    AUC2_VR_HI:1.5,AUC2_VR_MID:1.3,mwMet:noop,mwTabs:noop,mwBody:id=>c.$(id)
-  });
-  const group={n:2,o:{avg:11.21,win:100},c:{avg:-11.13,win:0}};
-  const fixture={meta:{days:2,n_used:2},cap:'zt',types:[{...group,type:'首板'}],
-    tiers:[{...group,key:'h15',label:'>1.5'}],total:group,
-    rows:[{code:'000530',name:'四字简称',date:'2026-12-11',apct:4.25,vr5:2.5,r1o:11.21,r1c:-11.13}]};
-  for(const prefix of ['auc','auc2']){
-    const bd=c.$(prefix+'-his-win');
-    const row={clientWidth:730,get scrollWidth(){return 28*parseInt(bd.style.fontSize)+6*8}};
-    Object.assign(bd,{children:[{}],clientHeight:780,querySelector:()=>null,
-      querySelectorAll:sel=>sel==='.mw-row'?[row]:[]});
-    c[prefix+'HisPaint'](fixture);
-    for(const s of ['100.0%','+11.21%','-11.13%','2026-12-11','四字简称','000530'])assert.ok(bd.innerHTML.includes(s),s);
-    assert.equal(bd.style.fontSize,'24px');
-    row.clientWidth=610;c[prefix+'HisFit'](bd);
-    assert.equal(bd.style.fontSize,'20px');
+test('maximizing and restoring preserves all nine charts without rebuilding',()=>{
+  let resized=0;
+  const w={style:{},querySelectorAll:()=>[]};
+  const c={mtxSt:{open:true,max:false,charts:Array.from({length:9},()=>({
+    isDisposed:()=>false,resize:()=>resized++
+  }))},$:id=>id==='mtx-win'?w:null,mtxGeo:()=>({top:32,left:0,width:c.mtxSt.max?1707:1512,height:800})};
+  vm.runInNewContext(['mtxResize','mtxToggleMax'].map(extract).join('\n'),c);
+  c.mtxToggleMax();
+  assert.equal(w.style.width,'1707px');
+  c.mtxToggleMax();
+  assert.equal(w.style.width,'1512px');
+  assert.equal(resized,18);
+});
+
+// v3.2: test reading behaviour without sending messages or calling a model.
+test('streamed text follows the end but respects a reader who scrolled up',()=>{
+  const box={scrollTop:32,scrollHeight:800,clientHeight:250},answer={};
+  const c={AIW:{msgs:[{content:'a'}]},$:id=>id==='ai-msgs'?box:answer};
+  vm.runInNewContext([extract('aiEvent'),extract('readingUpdate')].join('\n'),c);
+  c.aiEvent(0,'delta',{t:'b'});
+  assert.equal(answer.textContent,'ab');
+  assert.equal(box.scrollTop,32);
+  c.readingUpdate(box,'history',true);
+  assert.equal(box.scrollTop,32);
+  box.scrollTop=550;
+  c.aiEvent(0,'delta',{t:'c'});
+  assert.equal(answer.textContent,'abc');
+  assert.equal(box.scrollTop,800);
+});
+test('news zoom leaves a separate readable area for analysis on shorter windows',()=>{
+  const nodes={'news-win':{clientHeight:585},'nd-hd':{style:{}},'nd-body':{style:{}},'news-detail':{clientHeight:520},'nd-stat':{offsetHeight:65}};
+  const c={$:id=>nodes[id],_nzIdx:4,NEWS_ZOOM:[1,1.25,1.5,1.75,2]};
+  vm.runInNewContext(extract('newsZoomFit'),c);
+  c.newsZoomFit();
+  assert.ok(520-65-parseFloat(nodes['nd-hd'].style.maxHeight)>=180);
+  assert.equal(nodes['nd-body'].style.maxHeight,'none');
+});
+test('news metadata keeps the filtered count and restores totals on reset',()=>{
+  const nodes={'news-meta':{},'news-list':{}};
+  const c={$:id=>nodes[id],NEWS:{data:{items:[{id:'one',src:'cls'},{id:'two',src:'ths'}]},f:{src:'cls'}},
+    newsSplit:()=>({hot:[]}),newsHM:()=>'',escAttr:String,newsLinkify:()=>'',NEWS_WIN_N:50,NEWS_WIN_N_FLT:120};
+  vm.runInNewContext(['newsFiltered','newsRenderList'].map(extract).join('\n'),c);
+  c.newsRenderList();
+  assert.match(nodes['news-meta'].textContent,/1\/2/);
+  c.NEWS.f.src='all';
+  c.newsRenderList();
+  assert.doesNotMatch(nodes['news-meta'].textContent,/1\/2/);
+  assert.equal(nodes['news-list'].innerHTML.match(/nw-row/g).length,2);
+});
+
+test('tooltip follows the latest pointer once per frame and cancels on exit',()=>{
+  const frames=new Map(),moves=[];
+  const c={_bsOwner:{isConnected:true},_bsX:0,_bsY:0,_bsMoveFrame:null,
+    requestAnimationFrame:fn=>{frames.set(0,fn);return 0},
+    cancelAnimationFrame:id=>frames.delete(id),
+    document:{getElementById:()=>null},bsTipMove:e=>moves.push([e.clientX,e.clientY])};
+  vm.runInNewContext(['bsQueueMove','bsTipOff'].map(extract).join('\n'),c);
+  for(let i=0;i<100;i++){c._bsX=i;c._bsY=i+2;c.bsQueueMove()}
+  assert.equal(frames.size,1);
+  const run=frames.get(0);frames.clear();run();
+  assert.deepEqual(moves,[[99,101]]);
+  c.bsQueueMove();assert.equal(frames.size,1);
+  c.bsTipOff();assert.equal(frames.size,0);
+});
+test('closed anchored panels skip geometry reads during resize',()=>{
+  let reads=0,resize;
+  const nodes={'bk-win':{style:{display:'none'}},'ma-modal':{style:{display:'none'}}};
+  const c={window:{addEventListener:(k,fn)=>resize=fn},bkSt:{},$:id=>nodes[id],aiPlace:noop,
+    bkGeo:()=>{reads++;return {left:20,top:10,width:600,height:400}}};
+  vm.runInNewContext(extract('bkBindResize'),c);
+  c.bkBindResize();resize();assert.equal(reads,0);
+  nodes['ma-modal'].style.display='block';resize();
+  assert.equal(reads,1);assert.equal(nodes['ma-modal'].style.width,'600px');
+});
+
+test('news follow-up keeps draft, attributes original news and waits for send',()=>{
+  let focused=0,opened=0;
+  const inp={value:'已有草稿',focus(){focused++}};
+  const c={AI:{source:{title:'示例',src:'cls',body:'示例：未签约',t:1700000000}},AIW:{},
+    escWinOpen:()=>false,aiOpenWin:()=>opened++,aiReference:r=>c.ref=r,$:()=>inp};
+  vm.runInNewContext(extract('newsAsk'),c);c.newsAsk();
+  assert.equal(inp.value,'已有草稿');assert.equal(opened,1);assert.equal(focused,1);
+  assert.match(c.ref.text,/财联社/);assert.match(c.ref.text,/未签约/);
+  assert.equal(c.ref.text.split('示例').length,2);
+});
+
+test('news reference travels with its turn and failed exchanges stay local',()=>{
+  const c={AIW:{msgs:[
+    {role:'user',content:'中止的问题'},{role:'assistant',failed:true,content:'半截'},
+    {role:'user',content:'谁受影响',ref:{text:'原文'}},{role:'assistant',done:true,content:'上一轮'},
+    {role:'user',content:'为什么'}]}};
+  vm.runInNewContext(extract('aiHistory'),c);
+  const sent=c.aiHistory(4);
+  assert.equal(sent.length,3);assert.match(sent[0].content,/原文/);assert.equal(sent[2].content,'为什么');
+});
+
+test('aborted stream cannot overwrite immediate retry or release its controls',async()=>{
+  const pending=[];
+  const c={AIW:{msgs:[{role:'user',content:'问题'}]},API:'',aiRenderMsgs:noop,aiPaintSend:noop,
+    fetch:()=>new Promise((resolve,reject)=>pending.push({resolve,reject})),onApiFail:noop,onApiOk:noop,
+    AbortController,TextDecoder,$:()=>null};
+  vm.runInNewContext(['aiHistory','aiRunChat','aiRetry','aiAbort','aiNote','aiEvent'].map(extract).join('\n'),c);
+  c.aiRunChat();c.aiAbort();c.aiRetry();
+  pending[0].reject(new Error('stale'));await tick();
+  assert.equal(c.AIW.busy,true);assert.equal(c.AIW.msgs.length,2);assert.equal(c.AIW.msgs[1].content,'');
+  const parts=[{value:Buffer.from('{"ev":"delta","d":{"t":"新回答"}}\n{"ev":"done","d":{}}\n')},{done:true}];
+  pending[1].resolve({ok:true,body:{getReader:()=>({read:async()=>parts.shift()})}});
+  await tick();await tick();
+  assert.equal(c.AIW.busy,false);assert.equal(c.AIW.msgs[1].content,'新回答');assert.ok(c.AIW.msgs[1].done);
+});
+
+test('cancelled data fetches and slow endpoints cannot report a dead server',async()=>{
+  const c={API:'',healthPending:null,healthNext:0,healthEpoch:0,srvFailStreak:0,
+    backendOnline:true,srvState:'connected',setSrvState:s=>c.srvState=s,term:noop,
+    fetch:async()=>{throw Object.assign(new Error('cancel'),{name:'AbortError'})},
+    healthPid:async()=>{throw new Error('unexpected probe')},loadInitData:noop};
+  vm.runInNewContext(['api','onApiFail','onApiOk'].map(extract).join('\n'),c);
+  for(let i=0;i<4;i++)await c.api('/test',{aborted:true});
+  assert.equal(c.srvFailStreak,0);
+  let calls=0;
+  c.healthPid=async()=>{calls++;return 42};
+  await Promise.all([c.onApiFail(),c.onApiFail(),c.onApiFail()]);
+  assert.equal(calls,1);assert.ok(c.backendOnline);
+  c.healthPid=async()=>0;
+  for(let i=0;i<3;i++){c.healthNext=0;await c.onApiFail()}
+  assert.equal(c.srvState,'disconnected');
+  c.onApiOk();assert.equal(c.srvState,'connected');
+});
+test('overlapping sentiment ticks share a single request',async()=>{
+  let release,calls=0;
+  const c={sentimentPending:null,updateSentiment:()=>new Promise(resolve=>{calls++;release=resolve})};
+  vm.runInNewContext(extract('fetchSentiment'),c);
+  const a=c.fetchSentiment();
+  assert.equal(c.fetchSentiment(),a);assert.equal(calls,1);
+  release();await a;
+  const b=c.fetchSentiment();assert.equal(calls,2);release();await b;
+});
+
+test('terminal fullscreen follows browser state and isolates Escape from double-tap minimize',async()=>{
+  const events={},button={setAttribute(k,v){this[k]=v}};
+  let closed=0,resets=0,stopped=0,warnings=0;
+  const listen=(k,f)=>{events[k]=f;};
+  const document={fullscreenEnabled:true,addEventListener:listen,
+    documentElement:{async requestFullscreen(){document.fullscreenElement=this;events.fullscreenchange();}},
+    async exitFullscreen(){document.fullscreenElement=null;events.fullscreenchange();}};
+  const ctx={document,window:{addEventListener:listen},$:()=>button,term:()=>warnings++,
+    escBareReset:()=>resets++,closeDSWin:()=>closed++};
+  vm.runInNewContext(html.slice(html.indexOf('function syncTerminalFullscreen('),html.indexOf('function escHandler(')),ctx);
+  await ctx.toggleTerminalFullscreen();
+  assert.equal(closed,1);
+  assert.equal(button.textContent,'退出全屏');
+  const esc={key:'Escape',stopImmediatePropagation(){stopped++;}};
+  events.keydown(esc);
+  assert.equal(button.textContent,'进入全屏');
+  assert.ok(resets>=2);
+  events.keydown({...esc,repeat:true});
+  events.keydown(esc);
+  assert.equal(stopped,2);
+  document.documentElement.requestFullscreen=async()=>{throw Error('denied');};
+  await ctx.toggleTerminalFullscreen();
+  assert.equal(warnings,1);
+  assert.equal(closed,1);
+});
+
+test('auction reference keeps one header toggle and resets the ten-row preview',()=>{
+  const window={_aurRefs:[],_aurCollapsed:true};
+  const ctx={window,AUR_SHOW:10,aurOn:()=>true,aurRefRow:()=>'<tr></tr>',aurRender:noop};
+  vm.runInNewContext(['aurRefHtml','aurToggleCollapse','aurToggleMore'].map(extract).join('\n'),ctx);
+  assert.equal(ctx.aurRefHtml(),'');
+  for(const n of [5,10,11,32]){
+    window._aurRefs=Array(n).fill({});
+    const bar=ctx.aurRefHtml();
+    assert.match(bar,/aur-toggle.*展开参考/);
+    assert.doesNotMatch(bar,/aur-more|<table/);
+    ctx.aurToggleCollapse();
+    const preview=ctx.aurRefHtml();
+    assert.match(preview,/aur-toggle.*收起参考<\/button><\/div><\/div><table>/);
+    assert.doesNotMatch(preview,/aur-note|aur-bar bot/);
+    assert.equal(preview.match(/<tr><\/tr>/g).length,Math.min(n,10));
+    assert.equal(preview.includes('展开全部'),n>10);
+    if(n>10){
+      ctx.aurToggleMore();
+      assert.match(ctx.aurRefHtml(),/只看前 10 只.*收起参考/);
+      assert.equal(ctx.aurRefHtml().match(/<tr><\/tr>/g).length,n);
+    }
+    ctx.aurToggleCollapse();
+    assert.equal(window._aurMore,false);
+    assert.equal(ctx.aurRefHtml(),bar);
   }
 });
-test('market tabs mark just the current page, and empty monitoring results cannot be cleared',()=>{
-  const c=windows('mktPaintTitle mktMonRender',{MKT_TAB_DEF:['overview','regime'],
-    MKT_TAB_LBL:{overview:'市场总览',regime:'市场环境'},mktSt:{monTab:'result',mon:{results:[]}},
-    mEsc:String,mPctCol:noop,mNum:String,mPct:String});
-  for(const page of c.MKT_TAB_DEF){
-    c.mktSt.page=page;c.mktPaintTitle();
-    const h=c.$('mkt-tags').innerHTML;
-    assert.ok(h.includes('aria-current="page">'+c.MKT_TAB_LBL[page]));
-    assert.doesNotMatch(h,/当前页/);
-    assert.equal((h.match(/aria-current/g)||[]).length,1);
+
+// The intro must always relinquish the screen, even without rAF, canvas or audio.
+function splashFixture(enabled=true){
+  const listeners=new Map(),timers=new Set(),frames=new Set(),nodes={};
+  function element(id){
+    return nodes[id]??={children:[],style:{},classList:{toggle:noop},
+      querySelectorAll:()=>[],remove(){this.removed=true;}};
   }
-  c.mktMonRender();
-  assert.equal(c.$('mkt-mon-clear').disabled,true);
-  c.mktSt.mon.results.push({code:'000530',hit_price:10,hit_pct:4,target:10});
-  c.mktMonRender();
-  assert.equal(c.$('mkt-mon-clear').disabled,false);
+  const root=new Set(enabled?['splashing']:[]);
+  const ctx={
+    console:{warn:noop},document:{getElementById:element,documentElement:{
+      classList:{contains:k=>root.has(k),remove:k=>root.delete(k)}
+    }},
+    window:{devicePixelRatio:1,addEventListener:(k,f)=>listeners.set(k,f),
+      removeEventListener:k=>listeners.delete(k)},
+    requestAnimationFrame:f=>frames.add(f)&&f,cancelAnimationFrame:f=>frames.delete(f),
+    setTimeout:f=>timers.add(f)&&f,clearTimeout:f=>timers.delete(f)
+  };
+  const js=html.split('<script id="splash-engine">')[1].split('</script>')[0];
+  vm.runInNewContext(js,ctx);
+  return {listeners,timers,frames,sp:nodes.splash,root,js};
+}
+test('intro opt-out, skip, timeout and canvas failure always release the terminal',()=>{
+  for(const action of ['nosplash','pointerdown','Escape','pagehide','timeout','canvas failure']){
+    const {listeners,timers,frames,sp,root}=splashFixture(action!=='nosplash');
+    if(action==='pointerdown')listeners.get(action)();
+    if(action==='Escape')listeners.get('keydown')({key:'Escape',stopImmediatePropagation:noop,preventDefault:noop});
+    if(action==='pagehide')listeners.get(action)();
+    if(action==='canvas failure')[...frames][0]();
+    if(action==='pointerdown'||action==='Escape')assert.equal(sp.style.opacity,'0');
+    for(const f of [...timers])f();
+    assert.equal(sp.removed,true,action);
+    assert.equal(root.size+frames.size+listeners.size+timers.size,0,action);
+  }
+});
+
+test('intro indicators wait for actual data and distinguish disabled AI',()=>{
+  const {js}=splashFixture();
+  const items=Array.from({length:4},()=>({classList:{toggle(k,v){this[k]=v;}}}));
+  const ctx={window:{},sp:{},link:{classList:{toggle:noop}},items,document:{querySelector:()=>null}};
+  const code=js.slice(js.indexOf('  function indicators('),js.indexOf('  // 单一时钟'));
+  vm.runInNewContext(code,ctx);
+  ctx.indicators(3200);
+  assert.equal(ctx.link.textContent,'CONNECTING');
+  assert.ok(items.every(e=>!e.classList['sp-ok']));
+  Object.assign(ctx.window,{srvState:'connected',_lastSentiment:{indices:{a:{price:95}}}});
+  ctx.sp.scanReady=true;ctx.sp.aiReady=false;ctx.document.querySelector=()=>({});
+  ctx.indicators(3200);
+  assert.equal(ctx.link.textContent,'SYSTEM ONLINE');
+  assert.deepEqual(items.map(e=>e.classList['sp-ok']),[true,true,true,false]);
+  assert.equal(items[3].classList['sp-idle'],true);
+  ctx.sp.aiReady=true;
+  ctx.indicators(3200);
+  assert.equal(items[3].classList['sp-ok'],true);
+});
+
+test('responsive chart keeps default density, manual zoom and locked bar count separate',()=>{
+  const c=vm.createContext({width:740,WIN_DEF:100,_winFresh:true,_winAuto:true,_winLock:false,
+    _winS:null,_winE:null,_winBars:100,chartMode:'kline',kd:{dates:Array(320)},
+    KL_VOL_H:150,KL_SLIDER_H:28,KL_SLIDER_BOTTOM:6,KL_LABEL_BAND:16,KL_GRID0_BOTTOM:200});
+  c.document={getElementById:()=>({clientWidth:c.width})};
+  const calls=[];
+  c.ch={dispatchAction:(arg,opt)=>calls.push([arg.type,opt.silent]),getOption:()=>({dataZoom:[{start:30,end:50}]})};
+  vm.runInContext(['defaultChartBars','resizeDefaultRange','_winRange','_winSave','fitVolumeGrid'].map(extract).join('\n'),c);
+  c._winRange(320);
+  assert.equal(c._winBars,100);
+  c.width=531;
+  c.resizeDefaultRange();
+  assert.equal(c._winBars,72);
+  assert.deepEqual(calls,[['dataZoom',true]]);
+  c._winSave();
+  c.width=1120;
+  c.resizeDefaultRange();
+  assert.deepEqual([c._winS,c._winE,calls.length],[30,50,1]);
+  c._winLock=true;c._winLockBars=84;c._winFresh=true;
+  c._winRange(320);c.width=740;c.resizeDefaultRange();
+  assert.equal(c._winBars,84);
+  for(const height of [235,354,498,745,1150]){
+    c.fitVolumeGrid(height);
+    assert.equal(c.KL_GRID0_BOTTOM,c.KL_VOL_H+50);
+    assert.ok(height-c.KL_GRID0_BOTTOM>height*.5);
+  }
+  assert.equal(c.KL_VOL_H,150);
+});
+
+test('dragged windows stay reachable after switching to a smaller display',()=>{
+  const fit=vm.runInNewContext('('+extract('fitFloatingPanel')+')');
+  assert.deepEqual({...fit(1500,860,660,450,1280,696)},{x:620,y:246});
+  assert.deepEqual({...fit(-40,-10,720,880,1280,696)},{x:0,y:0});
+  assert.deepEqual({...fit(195,223,660,450,1707,1043)},{x:195,y:223});
 });

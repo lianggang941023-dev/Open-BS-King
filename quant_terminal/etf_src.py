@@ -175,7 +175,11 @@ def _short6(code):
 def _get(url, headers, timeout=_TIMEOUT):
     """直连（不走系统代理 —— 用户梯子常开，走代理打东财会 502）。"""
     try:
-        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            from quant_terminal import net
+        except ImportError:
+            import net
+        op = net._direct_opener()
         req = urllib.request.Request(url, headers=headers)
         return op.open(req, timeout=timeout).read()
     except Exception as e:

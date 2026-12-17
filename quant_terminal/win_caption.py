@@ -70,6 +70,10 @@ def _load():
     u.DrawMenuBar.argtypes = [wintypes.HWND]
     u.DrawMenuBar.restype = wintypes.BOOL
 
+    u.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    u.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.LONG]
+    u.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    u.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
     _u32 = u
     _ready = True
     return u
@@ -202,6 +206,36 @@ def restore_once(hwnd):
 
 
 # ---------------------------------------------------------------- 守护线程
+WS_CAPTION = 0x00C00000
+WS_MINIMIZE = 0x20000000
+WS_MAXIMIZE = 0x01000000
+WS_MAXIMIZEBOX = 0x00010000
+
+
+def enforce_maximized(hwnd):
+    # 仅管理独立 Chromium 应用窗口。原生全屏会移除标题栏，最小化时不可抢回前台。
+    import ctypes
+    u = _load()
+    style = u.GetWindowLongW(hwnd, -16)
+    if style & WS_MINIMIZE or style & WS_CAPTION != WS_CAPTION or not u.IsWindowVisible(hwnd):
+        return
+    if style & WS_MAXIMIZE and not style & WS_MAXIMIZEBOX:
+        return
+    name = ctypes.create_unicode_buffer(80)
+    u.GetClassNameW(hwnd, name, len(name))
+    if name.value != 'Chrome_WidgetWin_1':
+        return
+    title = ctypes.create_unicode_buffer(len(TARGET_TITLE) + 2)
+    u.GetWindowTextW(hwnd, title, len(title))
+    if title.value != TARGET_TITLE:
+        return
+    if not style & WS_MAXIMIZE:
+        # Chrome 自绘的还原按钮、双击标题栏、贴靠均走这里兜底。
+        u.PostMessageW(hwnd, 0x0112, 0xF030, 0)  # WM_SYSCOMMAND / SC_MAXIMIZE
+    elif style & WS_MAXIMIZEBOX:
+        u.SetWindowLongW(hwnd, -16, style & ~WS_MAXIMIZEBOX)
+
+
 def start_guard():
     """起后台线程周期复查并清空; 非 Windows 直接返回 None。"""
     if os.name != 'nt':
@@ -215,9 +249,18 @@ def start_guard():
     def _loop():
         _load()                      # 先绑一次, 失败直接退出线程 (不影响 server)
         first = True
+        windows = []
+        next_scan = 0
         while True:
             try:
-                for h in find_windows():
+                scan = time.monotonic() >= next_scan
+                if scan:
+                    windows = find_windows()
+                    next_scan = time.monotonic() + TICK_SEC
+                for h in windows:
+                    enforce_maximized(h)
+                    if not scan:
+                        continue
                     r = strip_once(h)
                     if r:
                         print(f'[caption-guard] 标题栏系统菜单已清空: hwnd={h} 删除 {r} 项'
@@ -225,7 +268,7 @@ def start_guard():
                         first = False
             except Exception:
                 pass
-            time.sleep(TICK_SEC)
+            time.sleep(min(0.12, TICK_SEC) if windows else TICK_SEC)
 
     t = threading.Thread(target=_loop, name='caption-guard', daemon=True)
     t.start()

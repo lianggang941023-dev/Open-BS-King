@@ -31,7 +31,25 @@ _orig_getaddrinfo = socket.getaddrinfo
 _INSTALLED = False
 
 
+from contextvars import ContextVar
+from contextlib import contextmanager
+
+_dual = ContextVar('quote_dual_stack', default=False)
+
+
+@contextmanager
+def dual_stack():
+    # 只放宽当前请求，不能临时改进程级的 socket.getaddrinfo。
+    token = _dual.set(True)
+    try:
+        yield
+    finally:
+        _dual.reset(token)
+
+
 def _v4_only(host, port, family=0, type=0, proto=0, flags=0):
+    if _dual.get():
+        return _orig_getaddrinfo(host, port, family, type, proto, flags)
     return _orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
 
 

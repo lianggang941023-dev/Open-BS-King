@@ -73,7 +73,11 @@ def _fetch_jsonp(url, timeout=_TIMEOUT):
 
     走直连 opener（用户的系统代理常开，requests/urllib 默认读注册表会 502）。
     """
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        from quant_terminal import net
+    except ImportError:
+        import net
+    opener = net._direct_opener()
     try:
         req = urllib.request.Request(url, headers=_HDR)
         with opener.open(req, timeout=timeout) as r:

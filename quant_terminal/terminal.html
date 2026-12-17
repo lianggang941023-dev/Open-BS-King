@@ -292,8 +292,8 @@ body{background:var(--bg0);color:var(--tx1);font-family:var(--mono);font-size:va
 #news-tick-r{border-left:1px solid var(--bd);border-right:1px solid transparent}
 .news-tick .nt-row{font-size:11px;line-height:15px;height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:5px;margin:0}
 .news-tick .nt-empty{font-size:11px;line-height:15px;color:var(--tx3);padding-top:8px;text-align:center}
-.news-tick::-webkit-scrollbar{width:3px}
-.news-tick::-webkit-scrollbar-thumb{background:var(--bd2);border-radius:2px}
+#news-tick-l,#news-tick-r{scrollbar-width:none}
+#news-tick-l::-webkit-scrollbar,#news-tick-r::-webkit-scrollbar{display:none}
 
 /* ===== v2.148 (2026-10-18): 新闻「要闻」浮窗 =====
    从底部**左侧**跑马灯 (#news-tick-l) 上沿往上弹, 宽度与它等宽, 高度随内容。
@@ -428,9 +428,7 @@ a.news-k:hover{color:var(--gold);border-bottom-color:var(--gold)}
    账: 92÷13≈7 行 → 276÷15=18 行 ⇒ 绝大多数正文一屏到底, 不用框内滚 (overflow 仍留着兜底)。
    ⚠️ font-size 必须**显式写在这** —— 它是 #news-detail(9px) 的子元素, 写这层才不会动到
       标题(10px)/meta(8px)/分析区(继承 9px)。用户已确认分析区让位没关系。 */
-/* ⚠ v2.195: max-height 留 552px 只是**无 JS 时的兜底**; 真正生效的是 newsZoomFit() 写的
-   内联值 —— 空间够时就是 552×系数, 空间不够时正文让到 6 成、AI 区保底 3 行。
-   纯 CSS 等比 (552×2=1104px) 在 2 档会把 #nd-ai 压成 0 高, 分析结果整块消失。 */
+/* v3.2 正文和标题共用滚动容器，552px 仅用于脚本执行前。 */
 #nd-body{display:none;margin-top:3px;padding:3px 5px;background:transparent;border-radius:3px;
          color:var(--tx1);font-size:calc(22px*var(--nfs,1));line-height:calc(30px*var(--nfs,1));
          white-space:pre-wrap;word-break:break-all;
@@ -476,6 +474,9 @@ a.news-k:hover{color:var(--gold);border-bottom-color:var(--gold)}
 
 /* 全局暗色滚动条 (覆盖所有面板, 含内联overflow的模拟交易等) */
 ::-webkit-scrollbar{width:4px;height:4px}
+/* 只隐藏左栏趋势列表的滚动条，保留原生 overflow-y:auto。 */
+#sector-ma,#concept-ma{scrollbar-width:none}
+#sector-ma::-webkit-scrollbar,#concept-ma::-webkit-scrollbar{display:none}
 ::-webkit-scrollbar-thumb{background:var(--tx3);border-radius:2px}
 ::-webkit-scrollbar-thumb:hover{background:var(--tx2)}
 ::-webkit-scrollbar-track{background:transparent}
@@ -513,7 +514,7 @@ a.news-k:hover{color:var(--gold);border-bottom-color:var(--gold)}
 #row-sub{position:fixed;display:none;z-index:10102;background:var(--win-glass);border:1px solid var(--bd2);
   border-radius:4px;box-shadow:0 6px 20px rgba(0,0,0,.55);padding:3px 0;min-width:104px;font-size:11px}
 #row-sub .rm-item{padding:5px 12px;cursor:pointer;color:var(--tx0);white-space:nowrap}
-#row-sub .rm-item:hover{background:rgba(240,192,64,.14)}
+
 /* 长按拖动换位：可拖的格子给个抓手光标 + 拖起来的那个跟着鼠标 */
 .mtx-pane[data-slot]{cursor:default}
 .mtx-drag{position:fixed;z-index:10150;pointer-events:none;border:1px solid var(--gold);
@@ -808,7 +809,7 @@ body:not(.hdr-sec) #result-table td.sec-cell .hdr-swap>i:nth-child(2){opacity:0}
 html[data-theme="light"] #result-table tr.sel td{background-color:rgba(0,122,174,.13)}
 /* v2.488 中间选股表格。只调整绘制样式，保持表头吸顶、列宽及信号动画。 */
 #result-table{
-  --rt-head:#262a32;--rt-label:#c1cad7;--rt-rule:#3c4552;
+  --rt-head:#242426;--rt-label:#d4d4d8;--rt-rule:#343436;
   --rt-band:rgba(155,185,224,.039);--rt-line:rgba(179,198,222,.026);
   --rt-over:rgba(130,181,224,.105);--rt-sel:rgba(16,190,213,.155);
   --rt-focus:rgba(16,190,213,.215);
@@ -825,7 +826,8 @@ html[data-theme="light"] #result-table{
   box-shadow:inset 0 -1px var(--rt-rule);
 }
 #result-table #tbl-head th:not(:hover){color:var(--rt-label)}
-#result-table #tbl-head th:hover{color:var(--cyan);background-image:linear-gradient(transparent,rgba(42,180,214,.12))}
+#result-table #tbl-head th:hover{color:var(--cyan);background-color:#2c2c2f}
+html[data-theme="light"] #result-table #tbl-head th:hover{background-color:var(--rt-head);background-image:linear-gradient(transparent,rgba(42,180,214,.12))}
 #result-table #tbl-body tr[data-code] > td{
   border-bottom-color:var(--rt-line);transition:background-color 90ms ease-out;
 }
@@ -892,9 +894,14 @@ html[data-theme="light"] #result-table{
 #aur-ref-box{flex-shrink:0}
 #aur-ref-box .aur-bar{display:flex;align-items:center;gap:8px;padding:3px 6px;font-size:9px}
 #aur-ref-box .aur-bar.top{border-bottom:1px solid var(--purple)}
-#aur-ref-box .aur-bar.bot{border-bottom:1px dashed var(--purple)}
+#tbl-wrap:has(#aur-ref-box>.aur-bar){scrollbar-gutter:stable}
+#aur-ref-box .aur-bar.top{position:sticky;top:0;z-index:5;background:var(--bg1)}
+#aur-ref-box .aur-actions{margin-left:auto;display:flex;gap:6px;align-items:center}
+#aur-ref-box .aur-actions button{white-space:nowrap;font-size:9px;padding:2px 10px;border-radius:6px}
+#aur-ref-box .aur-toggle{width:100px;color:var(--purple);border-color:var(--purple)}
+#aur-ref-box .aur-more{color:var(--cyan);border-color:var(--cyan)}
 #aur-ref-box .aur-tag{color:var(--purple);font-weight:700}
-#aur-ref-box .aur-note{color:var(--tx3)}
+#aur-ref-box table{border-bottom:1px dashed var(--purple)}
 #aur-ref-box table{width:100%;border-collapse:collapse}
 #aur-ref-box th{font-size:9px;font-weight:normal;color:var(--tx2);padding:2px 0;text-align:center;white-space:nowrap;border-bottom:1px solid var(--bd2)}
 #aur-ref-box td{font-size:9px;text-align:center;padding:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1202,10 +1209,14 @@ html[data-theme="light"] #pnl-left{
   border-color:var(--sl-edge);background:linear-gradient(var(--sl-soft),transparent),var(--bg2);
   box-shadow:none;color:var(--tx1);
 }
+/* 石墨色只在左栏模块标题生效，保留其他区域和浅色主题。 */
+html:not([data-theme="light"]) #pnl-left .pnl-hd.modbtn{
+  --sl-head:#202022;--sl-edge:#303032;--module-hover:#28282b;--module-tint:none;
+}
 #pnl-left > .modbtn:is(#mkt-hd,#yt-hd,#ldr-hd,#lhb-hd,#sim-hd,#board-hd-ind,#board-hd-con){
   position:relative;padding-right:21px;border-bottom-color:var(--sl-edge);
   background-color:var(--sl-head);
-  background-image:linear-gradient(90deg,color-mix(in srgb,var(--hd-c,transparent) 5%,transparent),transparent 68%);
+  background-image:var(--module-tint,linear-gradient(90deg,color-mix(in srgb,var(--hd-c,transparent) 5%,transparent),transparent 68%));
 }
 #pnl-left > .modbtn:is(#mkt-hd,#yt-hd,#ldr-hd,#lhb-hd,#sim-hd,#board-hd-ind,#board-hd-con)::after{
   content:"";position:absolute;right:9px;top:50%;width:4px;height:4px;pointer-events:none;
@@ -1213,7 +1224,7 @@ html[data-theme="light"] #pnl-left{
   opacity:.55;transition:opacity .1s,border-color .1s;
 }
 #pnl-left > .modbtn:is(#mkt-hd,#yt-hd,#ldr-hd,#lhb-hd,#sim-hd,#board-hd-ind,#board-hd-con):hover{
-  background-color:var(--bg3);
+  background-color:var(--module-hover,var(--bg3));
 }
 #pnl-left > .modbtn:is(:hover,.hd-on)::after{opacity:1;border-color:var(--hd-c,var(--cyan))}
 #pnl-left #sim-hd-pnl{letter-spacing:0;font-variant-numeric:tabular-nums}
@@ -1221,7 +1232,7 @@ html[data-theme="light"] #pnl-left{
 #pnl-left :is(#sma-pnl-hd,#cma-hd,#sect-hd){
   background-color:var(--sl-head);border-bottom-color:var(--sl-edge);
 }
-#pnl-left :is(#sma-pnl-hd,#cma-hd,#sect-hd):hover{background-color:var(--bg3)}
+#pnl-left :is(#sma-pnl-hd,#cma-hd,#sect-hd):hover{background-color:var(--module-hover,var(--bg3))}
 #pnl-left :is(#sma-time,#cma-time,#sect-time){
   color:var(--sl-ink)!important;letter-spacing:0;font-variant-numeric:tabular-nums;
 }
@@ -1315,6 +1326,647 @@ html[data-theme="light"] #hd{
   #hd #idx-bar .idx .price,#hd #idx-bar .idx small:first-of-type{min-width:0}
   #hd #idx-bar .idx small:last-child{font-size:8px}
 }
+/* v3.5 新闻追问与回答恢复 */
+#news-win #btn-news-ask,.chat-retry{color:var(--cyan);border-color:var(--bd2);padding:2px 8px;font-size:11px;white-space:nowrap}
+#ai-ref:not([hidden]){display:flex;align-items:center;gap:6px;padding:4px 7px;margin-bottom:5px;border-left:2px solid var(--cyan);background:var(--bg2);font-size:11px;color:var(--tx1)}
+#ai-ref span,.chat-source{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
+#ai-ref span{flex:1}
+.chat-source{display:block;color:var(--cyan);font-size:11px;margin-bottom:4px}
+.chat-retry{margin-top:6px}
+#nd-earlier{margin-top:6px;color:var(--tx2);font-size:calc(12px * var(--nfs,1));line-height:1.6}
+#nd-earlier summary{cursor:pointer;color:var(--cyan)}
+#nd-earlier div{white-space:pre-wrap;overflow-wrap:anywhere;padding:5px 8px;background:var(--bg2);border-radius:5px}
+#nd-ai .nd-proof{color:var(--cyan)}
+#nd-ai .nd-risk{color:var(--gold)}
+
+/* v3.4 通用提示与个股右键菜单 */
+html :is(#row-menu,#row-sub,#bs-tip){
+  background:var(--win)!important;border-radius:8px!important;border:1px solid var(--bd2)!important;
+  box-shadow:0 6px 20px var(--sh-lg)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important
+}
+html #bs-tip{padding:6px 10px;font-size:11px;width:max-content;max-width:min(360px,calc(100vw - 12px))}
+html :is(#row-menu,#row-sub){padding:4px!important;font-size:11px!important}
+#row-menu #row-menu-title{font-size:10px!important;color:var(--tx1)!important;padding:4px 8px 6px!important;margin-bottom:3px!important}
+:is(#row-menu,#row-sub) .rm-item{padding:6px 9px!important;border-radius:5px}
+:is(#row-menu,#row-sub) .rm-item:hover{background:color-mix(in srgb,var(--gold) 13%,var(--win));color:var(--gold)!important}
+#row-sub .rm-item{text-align:center;font-variant-numeric:tabular-nums}
+#row-menu:has(+ #row-sub .rm-item:hover) [data-act="mtx"]{color:var(--gold)!important}
+
+/* v3.3 设置、模拟盘、收益日历和价格预警 */
+html :is(#ds-win,#sim-win,#hist-win,#alert-win){
+  --tx3:var(--tx2);max-width:calc(100vw - 16px);font-variant-numeric:tabular-nums;
+  background:var(--win)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  border-radius:10px!important;border:1px solid var(--bd2)!important;box-shadow:0 12px 36px var(--sh-lg)!important
+}
+:is(#ds-win,#sim-win,#hist-win)>div:first-child{
+  height:32px;box-sizing:border-box;padding:4px 11px!important;
+  background:linear-gradient(100deg,color-mix(in srgb,var(--gold) 6%,var(--bg2)),var(--bg2) 55%)!important
+}
+:is(#ds-win,#sim-win,#hist-win)>div:first-child>span:first-child,#alert-win>div:first-child>span:first-child{
+  font-size:12px!important;font-weight:600
+}
+#ds-win-sub,#hist-sub,#sim-win-nav{font-size:10px!important;font-weight:400}
+#ds-win-body{max-height:calc(100vh - 50px)!important}
+#ds-win-content{padding:4px 14px 12px!important;font-size:11px!important}
+#ds-win-content .prefs-section{
+  margin:10px 0 2px!important;padding:5px 8px!important;border-left:2px solid var(--gold);
+  background:linear-gradient(90deg,color-mix(in srgb,var(--gold) 7%,var(--win)),transparent);
+  border-radius:2px 5px 5px 2px
+}
+#ds-win-content .prefs-row{padding:5px 3px!important;flex-wrap:wrap}
+#ds-win-content .prefs-row:focus-within,#ds-win-content .prefs-row:hover,#sim-records>div:hover{background:var(--bg2)}
+#ds-win-content .prefs-row>span:first-child{color:var(--tx1)!important}
+#ds-win-content .prefs-row>span:nth-child(2){min-width:min(250px,100%)!important;overflow-wrap:anywhere}
+#ds-win-content [id^="ds-st-"]{font-size:10px!important;overflow-wrap:anywhere}
+#ds-win-content .prefs-row :is(input:not([type=checkbox]),select){
+  max-width:100%;min-height:23px;font-size:10px!important;border:1px solid var(--bd2);
+  background:var(--bg1);color:var(--tx0);padding:2px 5px;border-radius:5px
+}
+#ds-win-content :is(input,select):focus,#alert-win #alert-px:focus{
+  outline:2px solid color-mix(in srgb,var(--cyan) 22%,transparent);border-color:var(--cyan)!important
+}
+#ds-win-content .btn,#sim-panel #sim-positions+.sim-actions .btn,#alert-win .btn{
+  min-height:23px;font-size:10px!important;padding-inline:9px!important
+}
+#ds-win-content .prefs-row .ds-test{min-width:44px}
+#ds-win-content .prefs-actions{flex-wrap:wrap;padding:10px 0 4px!important}
+#ds-win-content .prefs-actions .go,#alert-win .alert-confirm{
+  background:color-mix(in srgb,var(--gold) 14%,var(--bg2))!important;border-color:var(--gold)!important;color:var(--gold)!important
+}
+#ds-win-content .prefs-actions .go:hover,#alert-win .alert-confirm:hover{background:var(--gold)!important;color:var(--bg1)!important}
+
+#sim-win #sim-panel{display:flex;flex-wrap:wrap;gap:6px;max-height:none!important;padding:10px!important}
+#sim-panel>.mk-row{
+  flex:1 1 auto;flex-direction:column;align-items:flex-start;gap:3px;padding:6px 8px;
+  background:var(--bg2);border:1px solid var(--bd);border-radius:6px;height:auto
+}
+#sim-panel>.mk-row:first-child{background:color-mix(in srgb,var(--gold) 7%,var(--bg2))}
+#sim-panel>.mk-row .lbl{font-size:10px;color:var(--tx2)}
+#sim-panel>.mk-row .val{font-size:12px;line-height:16px;font-weight:600}
+#sim-panel>div:not(.mk-row){flex:0 0 100%;min-width:0}
+#sim-panel>.sim-actions{gap:6px!important}
+#sim-panel #sim-triggers:empty{display:none}
+#sim-win-records{padding:5px 10px!important}
+#sim-rec-tog{min-height:24px}
+#sim-records>div:nth-child(even){background:color-mix(in srgb,var(--bg2) 52%,transparent)}
+#hist-sum{padding:7px 10px!important;background:var(--bg1)}
+#hist-body .btn{min-height:21px;font-size:10px!important}
+#hist-body .hcal-v{min-width:30px}
+#hist-body .hcal-v.on{background:color-mix(in srgb,var(--gold) 15%,var(--bg2))!important;color:var(--gold)!important;border-color:var(--gold)!important}
+#hist-cal :is(.c,.m){border-radius:5px}
+#hist-cal :is(.c:not(.out),.m):hover{box-shadow:inset 0 0 0 1px var(--tx2)}
+#hist-cal :is(.h,.d,.k,.p),#hist-cal-note,#hist-cur-note{font-size:10px!important}
+#hist-cal .h{padding:3px 0}
+#alert-win{width:308px!important;padding:12px!important}
+#alert-win>div:first-child{border-bottom:1px solid var(--bd);padding-bottom:8px;margin-bottom:10px!important}
+#alert-win #alert-who,#alert-win label{font-size:11px!important}
+#alert-win #alert-px{height:30px;padding:4px 8px!important;font-size:14px!important}
+#alert-win #alert-rep{accent-color:var(--gold);margin:0}
+#alert-win>div:nth-child(3){margin:9px 0 12px!important}
+#alert-win .btn{min-width:56px;min-height:25px;font-size:11px!important}
+#alert-win #alert-hit{font-size:10px!important}
+
+/* v3.2 新闻阅读和对话。保留红金标题、正文五档字号和底栏滚动几何。 */
+#news-win #news-list{
+  padding:2px 7px 8px!important;font-size:11px!important;scrollbar-gutter:stable;
+  font-variant-numeric:tabular-nums;overscroll-behavior:contain
+}
+#news-win .nw-row{
+  padding:4px 6px;gap:7px;line-height:1.55;
+  border-bottom:1px solid color-mix(in srgb,var(--bd2) 45%,transparent)
+}
+#news-win .nw-row:nth-child(even){background:color-mix(in srgb,var(--tx1) 3%,transparent)}
+#news-win .nw-row:hover{background:color-mix(in srgb,var(--cyan) 7%,var(--win));box-shadow:inset 2px 0 var(--cyan)}
+#news-win .nw-row .nw-t{color:var(--tx2);font:600 11px/1.4 Consolas,monospace;min-width:5ch}
+#news-win .nw-row .nw-s{
+  font-size:10px;line-height:14px;border-radius:4px;padding:0 4px;
+  --tx3:var(--tx2);border-color:color-mix(in srgb,currentColor 38%,transparent)!important;
+  background:color-mix(in srgb,currentColor 7%,transparent)
+}
+#news-win .nw-row .nw-b{word-break:normal;overflow-wrap:anywhere}
+#news-win .nw-row .nw-s~.nw-s{order:1}
+#news-win .nw-row .nw-s~.nw-s+.nw-s{margin-left:-4px}
+#news-win .nw-row:hover .nw-t{color:var(--tx0)}
+#news-list .nt-empty{padding:28px 10px;color:var(--tx2);text-align:center}
+#news-win #btn-news-back{font-size:11px;border-radius:4px;padding:3px 6px;background:var(--bg3);white-space:nowrap}
+#news-detail{overflow:hidden}
+#news-detail #nd-hd{
+  padding:9px 13px 8px;background:var(--win);border-bottom-color:var(--bd);
+  max-height:65%;overflow-y:auto;overscroll-behavior:contain
+}
+#news-detail :is(#nd-title,#nd-body,#nd-ai){word-break:normal;overflow-wrap:anywhere}
+#nd-title{font-weight:600;text-wrap:pretty}
+#nd-meta{color:var(--tx2);margin:4px 0 0;line-height:1.4;font-variant-numeric:tabular-nums}
+#news-detail #nd-body{padding:6px 0 0;margin-top:6px;border-top:1px solid var(--bd);border-radius:0;color:var(--tx0)}
+#news-detail #nd-stat{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere;
+  padding:6px 13px;line-height:1.4;color:var(--tx2);background:var(--bg2);
+  border-bottom-color:var(--bd);max-height:22%;overflow:auto
+}
+#nd-stat::before{content:"AI 分析";color:var(--cyan);font-weight:600}
+#news-detail #nd-ai{padding:9px 13px 16px;overscroll-behavior:contain}
+#news-detail .nd-k{letter-spacing:.03em}
+/* 对话 */
+html #ai-win{
+  background:var(--win)!important;backdrop-filter:none;-webkit-backdrop-filter:none;
+  border-radius:10px!important;border:1px solid var(--bd2)!important;box-shadow:0 12px 36px var(--sh-lg)!important
+}
+#ai-win .chat-bar{
+  display:flex;align-items:center;gap:8px;min-height:33px;padding:4px 9px 4px 12px;
+  background:linear-gradient(100deg,color-mix(in srgb,var(--cyan) 6%,var(--bg2)),var(--bg2) 52%);
+  border-bottom:1px solid var(--bd);flex:none
+}
+.chat-bar .frame-title{display:flex;align-items:center;gap:7px;color:var(--tx0);font-weight:600;font-size:13px;--frame-accent:var(--cyan)}
+#ai-win #btn-ai-pos{width:26px;height:22px;align-items:center;border-radius:5px!important}
+#ai-win .win-close{display:grid;place-items:center;width:23px;height:23px;font-size:12px!important;border-radius:5px}
+#ai-win .win-close:hover{background:color-mix(in srgb,var(--red) 12%,transparent)}
+#ai-win #ai-msgs{
+  padding:12px 14px!important;font-size:13px!important;line-height:1.7;color:var(--tx0);
+  overscroll-behavior:contain;scrollbar-gutter:stable
+}
+#ai-msgs .chat-intro{margin:10px auto;max-width:46em;padding:14px 16px;border:1px solid var(--bd);border-radius:8px;background:var(--bg2);color:var(--tx1)}
+.chat-intro strong{display:block;color:var(--tx0);font-size:14px;margin-bottom:5px}
+.chat-intro small{display:block;color:var(--tx2);margin-top:9px;font-size:12px}
+#ai-msgs .chat-question{display:flex;justify-content:flex-end;margin:5px 0 12px}
+.chat-question>div{
+  max-width:86%;padding:7px 11px;border-radius:8px 8px 2px 8px;
+  background:color-mix(in srgb,var(--cyan) 9%,var(--win));
+  border:1px solid color-mix(in srgb,var(--cyan) 25%,var(--bd))
+}
+.chat-answer{margin:0 0 18px;padding:0 4px}
+.chat-answer::before{content:"AI";display:block;font:700 11px/1.6 var(--mono);color:var(--cyan);margin-bottom:3px}
+.chat-question>div,.chat-copy{white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
+.chat-copy{line-height:1.8}
+.chat-progress,.chat-tool{color:var(--tx2);font-size:11px;overflow-wrap:anywhere}
+.chat-tool{margin:3px 0;padding:3px 7px;background:var(--bg2);border-radius:4px}
+.chat-answer:has(.chat-copy:not(:empty)) .chat-progress{display:none}
+#ai-win .chat-compose{padding:9px 11px 8px;flex:none;background:var(--bg2);border-top:1px solid var(--bd)}
+#ai-win #ai-inp{
+  background:var(--win)!important;color:var(--tx0)!important;
+  font-size:13px!important;line-height:20px!important;padding:6px 9px!important;
+  min-height:34px;border-radius:6px!important;box-sizing:border-box;overflow-y:auto
+}
+#ai-win #ai-inp::placeholder{color:var(--tx2)}
+#ai-win #ai-send{
+  height:34px;font-size:12px;font-weight:600;min-width:60px;--send:var(--cyan);
+  color:var(--send);border-color:color-mix(in srgb,var(--send) 50%,var(--bd));
+  background:color-mix(in srgb,var(--send) 12%,var(--win))
+}
+#ai-win #ai-send[aria-busy=true]{--send:var(--red)}
+#ai-win #ai-send:hover{background:color-mix(in srgb,var(--send) 21%,var(--win))}
+#ai-win .chat-settings{display:flex;align-items:center;gap:6px;margin-top:7px;--tx3:var(--tx2)}
+#ai-win .chat-settings>span{font-size:11px!important;white-space:nowrap}
+#ai-win .chat-settings button{font-size:11px;height:21px}
+#ai-win .chat-settings button[aria-pressed=true]{background:color-mix(in srgb,var(--cyan) 10%,var(--win))}
+#ai-slot-hint{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.chat-settings>span:last-child:hover{color:var(--red)!important}
+/* 轮动分析、龙虎榜复盘及历史正文，仅改变阅读排版 */
+#rps-win #rps-ai-out{font-size:13px!important;padding:8px 14px 14px!important}
+:is(#lh2-ai-out,#lh2-hist-view,#rps-ai-out){
+  overflow-wrap:anywhere;overscroll-behavior:contain;--tx3:var(--tx2);font-variant-numeric:tabular-nums
+}
+:is(#lh2-ai-out,#lh2-hist-view,#rps-ai-out) .report-heading{
+  line-height:1.45;margin:.85em 0 .3em!important;
+  padding-left:.55em;border-left:3px solid currentColor
+}
+:is(#lh2-ai-out,#lh2-hist-view,#rps-ai-out) .report-heading:first-child{margin-top:0!important}
+:is(#lh2-ai-out,#lh2-hist-view,#rps-ai-out) table{font-size:.92em!important;overflow-wrap:normal}
+:is(#lh2-ai-out,#lh2-hist-view,#rps-ai-out) tbody tr:hover{background:color-mix(in srgb,var(--cyan) 7%,transparent)}
+:is(#lh2-ai-out,#lh2-hist-view,#rps-ai-out) li>span:last-child{min-width:0}
+
+/* v3.1 个股、同列、均线趋势窗口。主图和选股列表不继承这些样式。 */
+html :is(#stk-win,#mtx-win,#ma-modal){
+  --chart-edge:color-mix(in srgb,var(--bd2) 60%,var(--bd));
+  --chart-panel:color-mix(in srgb,var(--bg2) 64%,var(--win));
+  --chart-key:var(--cyan);
+  border:1px solid var(--bd2)!important;border-radius:10px!important;
+  background:var(--win)!important;box-shadow:0 12px 36px var(--sh-lg)!important;
+  -webkit-backdrop-filter:none;backdrop-filter:none;font-variant-numeric:tabular-nums
+}
+html #mtx-win{--chart-key:var(--gold)}
+html #ma-modal{--chart-key:var(--up)}
+.chart-bar{
+  min-height:34px;padding:4px 9px!important;gap:7px!important;
+  background:linear-gradient(105deg,color-mix(in srgb,var(--chart-key) 8%,var(--bg2)),var(--bg2) 48%)!important;
+  border-bottom:1px solid var(--chart-edge)!important
+}
+.chart-bar>span:first-child:not(.ma-tab):not(#stk-tag){
+  display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-size:13px!important;color:var(--tx0)!important
+}
+#mtx-win .chart-bar>span:first-child::before,.stock-read>span:first-child::before{
+  content:"";display:inline-block;width:3px;height:12px;background:var(--chart-key);border-radius:2px
+}
+html .chart-bar>.btn,html #stk-win .chart-bar :is(#stk-prev,#stk-next){
+  box-sizing:border-box;flex:none;width:24px;height:23px;line-height:20px;
+  padding:0!important;font-size:14px!important;border-radius:5px!important
+}
+html .chart-bar>.win-close{background:transparent;border-color:transparent;color:var(--tx1);font-size:12px!important}
+html .chart-bar>.win-close:hover{background:color-mix(in srgb,var(--red) 12%,transparent)}
+#stk-win #stk-name{color:var(--tx0)!important;font-size:15px!important;font-weight:650}
+#stk-code{font-size:13px!important;color:var(--tx1);letter-spacing:.3px!important}
+#stk-pager,#mtx-msg,#ma-modal-msg,#pma-msg{font-size:11px!important;--tx3:var(--tx2)}
+#stk-pager{min-width:54px!important}
+#stk-win #stk-info{
+  padding:6px 11px!important;gap:6px 12px!important;--tx3:var(--tx2);
+  background:var(--chart-panel)!important;min-height:29px
+}
+#stk-info>span:nth-child(-n+3)>span:last-child{font-weight:700!important}
+#stk-info>span:is(:nth-child(4),:nth-child(7),:nth-child(11)){
+  padding-left:10px;border-left:1px solid var(--bd2)
+}
+.stock-read{background:var(--bg1);padding:4px 9px!important;align-items:center!important;min-height:26px}
+.stock-read>span:first-child{display:inline-flex;align-items:center;gap:6px;color:var(--tx0)!important}
+#stk-kread,#stk-mread{--tx3:var(--tx2);min-width:0}
+#stk-averages{display:flex;gap:4px;flex:none;margin-left:auto}
+#stk-averages button{
+  background:transparent;color:var(--tx2);border:1px solid var(--bd2);
+  font:600 10px/16px var(--mono);border-radius:4px;padding:0 5px;cursor:pointer
+}
+#stk-averages button[aria-pressed=true]{
+  color:var(--line);border-color:color-mix(in srgb,var(--line) 46%,var(--bd));
+  background:color-mix(in srgb,var(--line) 9%,var(--win))
+}
+#stk-averages button:hover{border-color:var(--line)}
+#stk-range-wrap,#mtx-modes,#mtx-layouts{
+  background:var(--bg1);border-radius:6px!important;gap:2px;padding:1px;flex:none
+}
+#stk-win #stk-range-wrap button,#mtx-win :is(#mtx-layouts,#mtx-modes) button{
+  border:1px solid transparent;border-radius:4px;color:var(--tx1);background:none;
+  font-size:11px;font-weight:600;height:21px;line-height:19px;padding:0 10px;white-space:nowrap
+}
+#stk-win #stk-range-wrap button[aria-pressed=true],#mtx-win :is(#mtx-layouts,#mtx-modes) button.on:enabled{
+  color:var(--chart-key);border-color:color-mix(in srgb,currentColor 42%,var(--bd));
+  background:color-mix(in srgb,currentColor 12%,var(--win));box-shadow:none
+}
+#stk-range-wrap button:hover,#mtx-win :is(#mtx-layouts,#mtx-modes) button:enabled:hover{color:var(--chart-key)!important}
+#mtx-grid{background:var(--bg0);padding:4px!important;gap:4px!important}
+#mtx-grid .mtx-pane{border-radius:6px;border-color:var(--chart-edge);background:var(--win);--cap-h:21px}
+#mtx-grid .mtx-pane:hover{border-color:color-mix(in srgb,var(--cyan) 55%,var(--bd))}
+#mtx-grid .mtx-cap{
+  display:flex;align-items:center;padding:0 7px;height:var(--cap-h);font-size:11px;background:var(--chart-panel)
+}
+#mtx-grid .mtx-cap b{overflow:hidden;text-overflow:ellipsis}
+#mtx-grid .mtx-cap i{font-size:10px;color:var(--tx2)}
+#mtx-grid .mtx-cap::after{
+  content:"日K";color:var(--gold);margin-left:auto;font-weight:600;font-size:10px
+}
+#mtx-grid [data-mode=minute]>.mtx-cap::after{content:"分时";color:var(--cyan)}
+#mtx-grid .mtx-cv{top:0}
+#mtx-grid .mtx-cap+.mtx-cv{top:var(--cap-h)}
+#mtx-grid .mtx-empty{gap:8px;color:var(--tx2);font-size:11px}
+#mtx-grid .mtx-empty span{
+  display:grid;place-items:center;width:30px;height:30px;border-radius:7px;
+  border:1px dashed var(--bd2);background:var(--chart-panel);color:var(--tx1)
+}
+#mtx-grid .mtx-empty:hover,#mtx-grid .mtx-empty:hover span{color:var(--gold);border-color:var(--gold)}
+#mtx-msg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#ma-modal .ma-tab{padding:4px 9px;border-radius:5px;white-space:nowrap}
+#ma-modal #qf-ma{font-size:11px!important;height:21px!important;border-radius:5px!important;padding:0 6px!important}
+#ma-modal #qf-ma:focus{border-color:var(--cyan)!important}
+#ma-modal :is(.ma-row,.pma-row){border-bottom-color:var(--bd)!important}
+#ma-modal :is(.ma-row,.pma-row):nth-child(even){background-color:color-mix(in srgb,var(--tx1) 4%,transparent)}
+#ma-modal :is(.ma-row,.pma-row):hover{background-color:color-mix(in srgb,var(--cyan) 9%,var(--win));box-shadow:inset 2px 0 var(--cyan)}
+@media(max-width:1250px){
+  #stk-win #stk-info{gap:5px 8px!important}
+  #stk-info>span:is(:nth-child(4),:nth-child(7),:nth-child(11)){padding-left:0;border:0}
+}
+@media(max-width:1100px){
+  #stk-win .stock-read{flex-wrap:wrap;row-gap:3px!important;min-height:47px}
+  #stk-kread,#stk-mread{order:3;flex-basis:100%}
+}
+
+/* v3.0 市场分析窗口。只作用于四个独立窗口，不改变图表容器的定位和事件。 */
+html .market-window:is(#mkt-win,#board-win,#yuntu-win,#rps-win){
+  --accent:var(--cyan);
+  --edge:color-mix(in srgb,var(--bd2) 58%,var(--bd));
+  --surface:color-mix(in srgb,var(--bg2) 80%,var(--win));
+  --wash:color-mix(in srgb,var(--accent) 9%,var(--win));
+  background:var(--win)!important;border:1px solid var(--bd2)!important;border-radius:10px!important;
+  box-shadow:0 12px 36px var(--sh-lg),0 2px 5px rgba(0,0,0,.15)!important;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  font-variant-numeric:tabular-nums
+}
+html .market-window#mkt-win,html .market-window#rps-win{--accent:var(--gold)}
+html .market-window#yuntu-win{--accent:var(--purple)}
+.market-window>.market-bar{
+  min-height:36px;gap:7px!important;padding:5px 9px!important;flex-wrap:wrap;
+  background:linear-gradient(100deg,var(--wash),var(--bg2) 52%)!important;
+  border-bottom:1px solid var(--edge)!important
+}
+.market-bar>span{min-width:0}
+.market-bar>span:has(>button){flex-shrink:0}
+.market-bar button{white-space:nowrap;flex:none}
+html .market-window>.market-bar .btn:not(.win-close),
+html .market-window :is(#reg-range-wrap,#phz-range-wrap,.rotation-tools) .btn{
+  height:22px;padding:0 8px!important;font-size:11px!important;
+  border-radius:5px!important;line-height:20px
+}
+html .market-window>.market-bar button.on,
+html .market-window :is(#reg-range-wrap,#phz-range-wrap) button.on{
+  background:color-mix(in srgb,currentColor 12%,var(--win))!important;
+  border-color:color-mix(in srgb,currentColor 50%,var(--edge))!important
+}
+html .market-window>.market-bar .win-close{
+  display:grid;place-items:center;width:23px;height:23px;margin-left:auto;
+  padding:0!important;font:13px/1 Arial,sans-serif!important;border:0;
+  background:transparent;color:var(--tx1);border-radius:5px!important
+}
+html .market-window>.market-bar .win-close:hover{background:color-mix(in srgb,var(--red) 13%,transparent)}
+.market-bar :is(#board-sub,#board-msg,#mkt-sub,#mkt-msg,#yt-sub,#yt-msg,#rps-sub,#rps-msg),
+:is(#reg-cov,#reg-msg,#phz-cov,#phz-msg){
+  font-size:11px!important;--tx3:var(--tx2);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;min-width:0
+}
+#yuntu-win .market-bar>span:first-child,#rps-title{
+  display:inline-flex;gap:7px;align-items:center;flex:none;font-size:13px!important;white-space:nowrap
+}
+#yuntu-win .market-bar>span:first-child::before,#rps-title::before{
+  content:"";width:3px;height:13px;background:currentColor;border-radius:2px
+}
+/* 市场总览和环境页 */
+#mkt-tags{gap:3px!important;flex-wrap:wrap;max-width:100%}
+#mkt-tags>span{
+  padding:4px 10px!important;line-height:15px;border:1px solid transparent!important;
+  border-radius:5px;font-weight:600!important
+}
+#mkt-tags>span[aria-current]{background:var(--wash);border-color:color-mix(in srgb,var(--gold) 38%,transparent)!important}
+#mkt-tags>span:not([aria-current]):hover{background:var(--bg3);color:var(--tx0)!important}
+#mkt-win :is(#mkt-body,#mkt-pane-regime,#mkt-pane-phase,#mkt-pane-macro),#board-body{
+  background:color-mix(in srgb,var(--bg0) 75%,var(--win))
+}
+#mkt-body>section,#reg-cards>section,#phz-overview>section,#board-body>.board-metrics>div,
+#board-body [data-board-rf]>div,#mkt-win :is(#reg-cal-box,#reg-trend-box,#reg-donut-box,#reg-wd-box)>section{
+  background:var(--surface)!important;border-color:var(--edge)!important;
+  box-shadow:0 1px 2px rgba(0,0,0,.10)!important;border-radius:8px!important;backdrop-filter:none!important
+}
+#mkt-body>section>div:first-child{margin-bottom:5px!important}
+#mkt-body>section>div:first-child>div:first-child>span:first-child{
+  width:3px!important;border-radius:2px!important;background:var(--cyan)!important
+}
+#mkt-body>section>div:first-child>div:first-child>span:last-child{font-size:13px!important}
+#mkt-body .market-metrics>div{
+  border-radius:6px!important;border-color:var(--edge)!important;backdrop-filter:none!important;
+  background:linear-gradient(115deg,color-mix(in srgb,var(--cyan) 4%,var(--bg1)),var(--bg1))!important
+}
+#mkt-body .market-metrics>div[onclick]:hover,#board-body .board-metrics>div:hover{border-color:var(--cyan)!important}
+#mkt-body .market-metrics{container-type:inline-size;grid-template-columns:minmax(0,1.16fr) repeat(5,minmax(0,1fr))!important}
+#mkt-body .market-metrics>div>div:nth-child(2){
+  font-size:clamp(12px,1.5cqi,19px)!important;font-variant-numeric:tabular-nums
+}
+@container (max-width:940px){
+  #mkt-body .market-metrics>div{padding-inline:4px!important}
+}
+#reg-cards>section>div:first-child{padding-bottom:5px;border-bottom:1px solid var(--bd)}
+#mkt-win :is(#reg-range-wrap,#phz-range-wrap){gap:4px!important}
+#mkt-win :is(#idxl-list,#idxp-list){background:var(--surface);border-right:1px solid var(--edge)}
+/* 板块实时 */
+#board-win .market-bar :is(#board-tb-ind,#board-tb-con){font-size:12px!important;height:24px;padding-inline:11px!important}
+#board-body .board-metrics>div>div:nth-child(2){font-size:15px!important;line-height:1.25}
+#board-body .board-metrics>div>div:first-child{font-weight:600;font-size:11px!important}
+#board-body .board-metrics>div>div:first-child>span:last-child{border-radius:4px!important}
+#board-body .board-pulse>div{background:var(--surface)!important}
+#board-body .board-pulse [onclick^="boardSelect"]:hover,
+#board-body [data-board-rf] [onclick^="boardSelect"]:hover{
+  box-shadow:inset 2px 0 var(--cyan),inset 0 0 0 1px color-mix(in srgb,var(--cyan) 40%,transparent)
+}
+#board-q{height:24px!important;border-radius:5px!important;font-size:11px!important}
+#board-q:focus{border-color:var(--cyan)!important}
+#board-body [data-board-rf] [onclick^="boardSetSort"]:hover{color:var(--cyan)!important}
+#board-body [data-board-rf]{min-height:260px!important}
+#board-body>.board-metrics,#board-body>.board-pulse{flex:none}
+/* 云图图例和轮动矩阵 */
+#yt-legend{font-size:11px!important;padding:4px 10px!important;color:var(--tx2)!important;flex-wrap:wrap}
+#yt-scale{display:inline-flex;align-items:center;gap:2px}
+#yt-scale i{width:21px;height:10px;border-radius:2px}
+#yt-legend>span:first-child{color:var(--tx1);font-weight:600}
+#rps-days{accent-color:var(--gold)}
+#rps-days-n{font-size:12px!important;font-weight:600}
+#rps-win .rotation-tools{background:var(--surface)!important;border-bottom-color:var(--edge)!important}
+#rps-focus{height:24px!important;font-size:11px!important;padding:0 8px!important;min-width:0}
+#rps-ai-hint{--tx3:var(--tx2)}
+#rps-body.rotation-status{display:grid;place-items:center;color:var(--tx2);font-size:12px}
+#rps-body table{font-variant-numeric:tabular-nums}
+#rps-body th{font-size:10px;--tx3:var(--tx2);box-shadow:inset 0 -1px var(--edge)}
+#rps-body th:first-child{background:var(--wash)!important;box-shadow:inset 0 -2px var(--gold)}
+#rps-body td{border-bottom-color:var(--bd)!important}
+#rps-body td>div>span:first-child{color:var(--tx2)!important}
+#rps-body td[onclick]:hover{box-shadow:inset 0 0 0 1px var(--cyan)}
+#rps-body td[onclick]:hover>div>span:nth-child(2){text-decoration:underline;text-underline-offset:2px}
+@media(max-width:1350px){
+  #mkt-tags>span{padding-inline:6px!important;font-size:11px!important}
+  .market-window>.market-bar{gap:4px!important}
+}
+
+/* v2.498 仅二级榜单。热榜行高、列宽仍由原测量逻辑设置。 */
+:is(#hot-win,#pool-win,#lhb-win,#auc-his-win,#auc2-his-win,#w2spre-his-win,#bk-win,#ldr-win,#lhb2-win){
+  --list-alt:color-mix(in srgb,var(--tx1) 4%,transparent);
+  --list-over:color-mix(in srgb,var(--cyan) 9%,var(--win));
+  --list-line:color-mix(in srgb,var(--bd) 64%,transparent);
+}
+:is(#hot-win,#pool-win,#lhb-win,#auc-his-win,#auc2-his-win,#w2spre-his-win) .mw-row,
+#bk-win .bk-row,#ldr-body .ldr-card,#lhb2-win .lhb2-r{
+  font-variant-numeric:tabular-nums;border-bottom-color:var(--list-line)
+}
+:is(#hot-win,#pool-win,#lhb-win) .mw-row:not(.hot-head):nth-child(odd),
+:is(#auc-his-win,#auc2-his-win,#w2spre-his-win) :is(.ah-roww,.ah-trow):not(.ah-up,.ah-cur):nth-child(odd),
+#bk-win .bk-row:nth-child(even),#lhb2-win .lhb2-r:not(.on):nth-child(even){
+  background-color:var(--list-alt)
+}
+html :is(#hot-win,#pool-win,#lhb-win) .mw-row:not(.hot-head):hover,
+html :is(#auc-his-win,#auc2-his-win,#w2spre-his-win) :is(.ah-roww,.ah-trow):not(.ah-up,.ah-cur):hover,
+html #bk-win .bk-row:hover,html #lhb2-win .lhb2-r:not(.on):hover,#lhb2-win .lhb2-pl:hover{
+  background-color:var(--list-over);box-shadow:inset 2px 0 var(--cyan)
+}
+#hot-win .hot-head,#lh2-head,:is(#auc-his-win,#auc2-his-win,#w2spre-his-win) .ah-head,
+#bk-win .bk-col-hd{
+  color:var(--tx1);background:var(--bg2);box-shadow:inset 0 -1px var(--bd2);
+  font-weight:600;cursor:default
+}
+#hot-win .hot-head>span{color:var(--tx1)!important;font-weight:500}
+#hot-win .hc-rank{text-align:center}
+#hot-win .hot-row:nth-child(n+5) .hc-rank{color:var(--tx2)!important}
+#hot-win .hc-name{color:var(--tx0)!important;text-overflow:ellipsis}
+#hot-win .hc-code{color:var(--tx2)}
+:is(#pool-win,#lhb-win) .mw-n{color:var(--tx0);text-overflow:ellipsis}
+:is(#pool-win,#lhb-win) .mw-t{color:var(--tx2);min-width:0}
+:is(#pool-win,#lhb-win) .mw-v{margin-right:5px}
+:is(#auc-his-win,#auc2-his-win,#w2spre-his-win) .ah-tot{
+  background:color-mix(in srgb,var(--gold) 6%,var(--win));border-top-color:var(--bd2)
+}
+:is(#auc-his-win,#auc2-his-win,#w2spre-his-win) .ah-note{color:var(--tx2)}
+/* 突破日期与星标各自占位，状态字段缺失也保持右侧列对齐 */
+#bk-win .bk-row{border-radius:4px;--tx3:var(--tx2)}
+#bk-win .bk-row .bk-dist{min-width:7ch;text-align:right}
+#bk-win .bk-row .bk-date{min-width:5ch;text-align:right}
+#bk-win .bk-row .bk-new{flex:0 0 1em;text-align:center;color:var(--gold)}
+#bk-win .bk-col-hd{letter-spacing:.4px}
+#ldr-body .ldr-card{min-width:0;box-shadow:inset 0 0 0 1px var(--list-line)}
+#ldr-body .ldr-card:hover{box-shadow:inset 0 0 0 1px var(--cyan);opacity:1!important}
+#ldr-body .ldr-card>div:nth-child(2)>span{white-space:nowrap}
+#ldr-body .ldr-card>div:nth-child(3)>span{overflow:hidden;text-overflow:ellipsis}
+/* 龙虎榜固定表头和滚动区共用同一列宽，概念列从左起排 */
+#lh2-pane-list{
+  container-type:inline-size;overflow-x:auto;
+  --lh-cols:36px 240px 96px 200px 76px 100px 92px 92px 100px 60px 62px minmax(0,1fr)
+}
+#lh2-head,#lh2-body .lhb2-r{grid-template-columns:var(--lh-cols)}
+#lh2-head{padding-inline:15px;white-space:nowrap}
+#lh2-head>span:first-child{text-align:center}
+#lh2-head>span:nth-child(10){text-align:right}
+#lh2-head>span:last-child{text-align:left}
+#lh2-body .lhb2-r:not(.on){border-bottom-color:transparent}
+#lh2-body .lhb2-r.on{box-shadow:inset 2px 0 var(--cyan)}
+#lh2-body .lhb2-cpt{height:20px;flex-wrap:wrap;align-content:flex-start}
+#lh2-body .lhb2-cpt>span{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#lh2-body .lhb2-num{white-space:nowrap}
+#lh2-body .lhb2-net>b{border-radius:3px;opacity:.26}
+@container (max-width:1390px){
+  #lh2-head,#lh2-body .lhb2-r{
+    --lh-cols:30px 196px 78px 118px 65px 82px 80px 80px 82px 50px 48px minmax(0,1fr);
+    gap:5px;font-size:15px
+  }
+  #lh2-body .lhb2-r :is(.lhb2-num,.lhb2-rk,.lhb2-cd){font-size:15px!important}
+  #lh2-body .lhb2-tag{font-size:12px}
+  #lh2-head,#lh2-head[style*="grid"]+#lh2-body{min-width:1100px}
+}
+
+/* v2.497 二级窗口控件。独立限定范围，保留主屏、窗口控制键和业务色。 */
+#news-win #news-chips{
+  padding:4px 10px;gap:4px;flex-wrap:wrap;font-size:11px;background:var(--win)
+}
+#news-chips .nw-sep{height:12px;background:var(--bd2);margin:0 2px}
+#news-chips .nw-chip,#bk-hd .ma-tab,
+:is(#auc-his-win,#auc2-his-win,#w2spre-his-win) .mw-tabs button{
+  box-sizing:border-box;flex:none;white-space:nowrap;text-align:center;
+  height:21px;line-height:19px;padding:0 8px;border-radius:5px;
+  font-weight:500;color:var(--tx1);border:1px solid var(--bd);
+  background:color-mix(in srgb,var(--bg3) 45%,var(--win));
+  transition:color .1s,background-color .1s,border-color .1s
+}
+#news-chips .nw-zoom{width:22px;padding:0;font-size:13px;font-weight:600}
+#news-chips .nw-zoom.off{opacity:.45;cursor:default}
+#bk-hd .ma-tab{--choice:var(--up)}
+#news-chips .nw-chip{--choice:var(--cyan)}
+#news-chips .nw-chip.on-imp{--choice:var(--red)}
+html :is(#auc-his-win,#auc2-his-win,#w2spre-his-win) .mw-tabs{
+  padding:4px 9px;gap:5px;--choice:var(--gold);flex-wrap:wrap
+}
+html :is(#auc-his-win,#auc2-his-win,#w2spre-his-win) .mw-tabs button{
+  padding:0 9px;height:23px;line-height:21px;border-radius:5px;font-variant-numeric:tabular-nums
+}
+:is(#news-chips,#bk-hd) :is(.nw-chip,.ma-tab):is(.on,.on-imp),
+:is(#auc-his-win,#auc2-his-win,#w2spre-his-win) .mw-tabs button.on{
+  color:var(--choice);border-color:color-mix(in srgb,var(--choice) 50%,var(--bd));
+  background:color-mix(in srgb,var(--choice) 13%,var(--win))
+}
+:is(#news-chips,#bk-hd) :is(.nw-chip,.ma-tab):not(.off):hover,
+:is(#auc-his-win,#auc2-his-win,#w2spre-his-win) .mw-tabs button:enabled:hover{
+  border-color:var(--choice);color:var(--choice);background:color-mix(in srgb,var(--choice) 18%,var(--win))
+}
+:is(#ds-win-content,#alert-win,#ai-win,#hist-win,#yuntu-win,#board-win,#rps-win,#sim-win,#mkt-win,#lhb2-win,#ldr-win,#mtx-win,#stk-win,#ma-modal){
+  --control-line:color-mix(in srgb,var(--bd2) 76%,var(--tx2))
+}
+html :is(#ds-win-content,#alert-win,#ai-win,#hist-win,#yuntu-win,#board-win,#rps-win,#sim-win,#mkt-win,#lhb2-win,#ldr-win,#mtx-win,#stk-win,#ma-modal) .btn:not(.win-close){
+  border-radius:5px!important;font-variant-numeric:tabular-nums
+}
+:is(#ds-win-content,#alert-win,#ai-win,#hist-win,#yuntu-win,#board-win,#rps-win,#sim-win,#mkt-win,#lhb2-win,#ldr-win,#mtx-win,#stk-win,#ma-modal) .btn:not(.win-close,.on,.go,.dim,:disabled,:hover){
+  border-color:var(--control-line);background-color:color-mix(in srgb,var(--bg3) 75%,var(--win))
+}
+:is(#ds-win-content,#alert-win,#ai-win,#hist-win,#yuntu-win,#board-win,#rps-win,#sim-win,#mkt-win,#lhb2-win,#ldr-win,#mtx-win,#stk-win,#ma-modal) .btn:not(.win-close,.dim):enabled:hover{
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 16%,transparent)
+}
+:is(#ds-win-content,#alert-win,#ai-win,#sim-win,#mkt-win,#rps-win,#board-win,#hist-win) :is(select,textarea,input:not([type]),input[type=text],input[type=number],input[type=date],input[type=password]){
+  border-radius:5px!important;border-color:var(--control-line);font-variant-numeric:tabular-nums
+}
+#ds-win-content select{
+  max-width:100%;font-size:10px!important;min-height:21px;padding:1px 4px;
+  color:var(--tx0);background:var(--bg1);border:1px solid var(--control-line);cursor:pointer
+}
+:is(#ds-win-content,#alert-win,#sim-win,#mkt-win) input[type=checkbox]{
+  border-radius:3px;vertical-align:middle
+}
+:is(#ds-win-content,#alert-win,#sim-win,#mkt-win) input[type=checkbox]:not(:checked):not(:hover){
+  border-color:color-mix(in srgb,var(--tx2) 65%,var(--bd2))
+}
+:is(#ds-win-content,#alert-win,#ai-win,#sim-win,#mkt-win,#rps-win,#board-win,#hist-win) :is(select,input,textarea):enabled:hover{
+  border-color:var(--cyan)!important
+}
+:is([id$="-win"],#ma-modal) :is(button,input,textarea,select):not(.win-close):focus-visible{
+  outline:2px solid color-mix(in srgb,var(--cyan) 75%,transparent)!important;outline-offset:1px
+}
+:is([id$="-win"],#ma-modal) :is(button,input,textarea,select):disabled{opacity:.46;cursor:not-allowed}
+:is([id$="-win"],#ma-modal) button:not(.win-close):enabled:active,
+:is(#news-chips,#bk-hd) :is(.nw-chip,.ma-tab):not(.off):active{
+  box-shadow:inset 0 0 0 1px currentColor
+}
+
+/* v2.496 仅新闻、板块突破及三种历史战绩窗。定位与开关动画仍由各模块控制。 */
+html :is(#news-win,#bk-win,#auc-his-win,#auc2-his-win,#w2spre-his-win){
+  --frame-accent:var(--gold);
+  border:1px solid color-mix(in srgb,var(--bd2) 75%,var(--tx2))!important;
+  border-radius:10px!important;background:var(--win)!important;
+  box-shadow:0 10px 28px var(--sh-lg),0 2px 6px var(--sh-sm,rgba(0,0,0,.14))!important;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+html #news-win{--frame-accent:var(--cyan)}
+html #bk-win{--frame-accent:var(--up)}
+html :is(#news-win,#bk-win,#auc-his-win,#auc2-his-win,#w2spre-his-win)>div:first-child{
+  box-sizing:border-box;height:32px;flex:0 0 32px!important;gap:8px!important;
+  padding:0 7px 0 11px!important;white-space:nowrap;
+  background:linear-gradient(100deg,color-mix(in srgb,var(--frame-accent) 5%,var(--bg2)),var(--bg2) 45%)!important;
+  border-bottom:1px solid var(--bd)!important;
+}
+#news-win .frame-title,#bk-win #bk-title,
+:is(#auc-his-win,#auc2-his-win,#w2spre-his-win) .mw-hd .t{
+  display:inline-flex;align-items:center;gap:7px;flex:none;
+  font-size:13px!important;font-weight:600!important;color:var(--tx0)!important;
+}
+.frame-title::before,#bk-title::before,:is(#auc-his-win,#auc2-his-win,#w2spre-his-win) .mw-hd .t::before{
+  content:"";width:3px;height:13px;border-radius:2px;background:var(--frame-accent)
+}
+#news-meta,#bk-msg,:is(#auc-his-win,#auc2-his-win,#w2spre-his-win) .mw-hd .mw-k{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:11px!important;font-variant-numeric:tabular-nums;--tx3:var(--tx2)
+}
+#news-win #btn-news-fetch,#bk-win #btn-bk-run{
+  flex:none;height:21px;font-size:10px!important;padding:0 8px!important;
+  border-radius:5px!important;border-color:color-mix(in srgb,var(--frame-accent) 34%,var(--bd))!important;
+  background:color-mix(in srgb,var(--frame-accent) 7%,var(--win))
+}
+#news-win #btn-news-fetch:hover,#bk-win #btn-bk-run:hover{
+  background:color-mix(in srgb,var(--frame-accent) 15%,var(--win))
+}
+html :is(#news-win,#bk-win,#auc-his-win,#auc2-his-win,#w2spre-his-win)>div:first-child .win-close{
+  display:inline-grid;place-items:center;box-sizing:border-box;flex:0 0 22px;width:22px;height:22px;
+  margin-left:auto;padding:0!important;border:0!important;border-radius:5px!important;
+  font:12px/1 Arial,sans-serif!important;color:var(--tx1)!important;background:transparent;box-shadow:none
+}
+html :is(#news-win,#bk-win,#auc-his-win,#auc2-his-win,#w2spre-his-win)>div:first-child .win-close:is(:hover,:focus-visible){
+  background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)!important
+}
+
+/* v2.495 底栏：保留 NT_H 和两行滚动窗口 */
+#main>#pnl-bottom .news-tick{clip-path:inset(2px 0)}
+#pnl-bottom .nt-row>span:first-child{
+  display:inline-block;min-width:5ch;font:600 11px/15px Consolas,monospace;
+  font-variant-numeric:tabular-nums;color:var(--tx2)!important;
+  padding-right:6px;margin-right:3px;
+  background:linear-gradient(var(--bd2),var(--bd2)) right center/1px 9px no-repeat
+}
+#pnl-bottom .nt-row:hover{background:color-mix(in srgb,currentColor 8%,transparent)}
+#pnl-bottom .nt-row:hover>span:first-child,#pnl-bottom .nt-empty{color:var(--tx1)!important}
+#log-zone{background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--cyan) 4%,transparent),transparent)}
+#log-zone .log-caption{
+  display:flex;align-items:center;gap:7px;color:color-mix(in srgb,var(--cyan) 55%,var(--tx1));
+  font-size:10px;line-height:14px;letter-spacing:1px;font-weight:600;white-space:nowrap
+}
+.log-caption::before,.log-caption::after{
+  content:"";width:24px;height:1px;background:linear-gradient(90deg,transparent,currentColor);opacity:.45
+}
+.log-caption::after{transform:scaleX(-1)}
+#term-msg{font-size:11px;line-height:16px;flex:none;max-width:100%;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;text-align:center;color:var(--tx1)}
+
 /* K-line MA toggles */
 .ma-tg{display:flex;gap:3px;padding:2px 0}
 .ma-tg button{font-size:8px;padding:1px 5px;background:var(--bg3);border:1px solid var(--bd2);color:var(--tx2);font-family:var(--mono);cursor:pointer;border-radius:2px}
@@ -1568,134 +2220,81 @@ html[data-theme="light"] #hd .idx .name.rainbow{animation:idxRainbowL 3s linear 
 html[data-theme="light"] .btn.dim {filter:brightness(1.04)}
 html[data-theme="light"] .btn.dim.lit {filter:brightness(.93)}
 
-/* ── 开屏动画保持深色幕布不变 (用户拍板, 决策 6) ─────────────────────────────
-   局部把 5 个变量钉回深色值 —— 已逐行核对 splash 块只用到这 5 个色变量 (+ --mono 是字体)。
-   ⚠ #sp-fx 是兄弟节点且不含任何 var(), 不要写进来。
-   幕布 5.5 秒后被 removeChild, 零长期成本。 */
-html[data-theme="light"] #splash,html[data-theme="light"] #splash2{
-  --bg0:#08080f; --bd2:#2a2a44; --up:#f04050; --gold:#f0c040; --cyan:#00c8e0}
 </style>
 
-<!-- ═══════════════════════════════════════════════════════════════════════════
-     v2.80 (2026-09-12) 启动动画 — 独立块, 不侵入原有 style/script
-     时间轴 — v2.80c, 尾部自 v2.94h 起改成"一刀斩开" (总 5500ms):
-        0~1140  K线逐根浮现 (20根, 每根 delay 44ms)
-      900~1700  第20根「涨停大阳线」金色描边爆发
-     1400~1800  K线整体变暗 → 16%     ┐ 同时
-     1600~2150  「BS King」签名书写    ┘ (clip-path 扫描 + 青色笔尖)
-     1850~2330  小字「量化复盘选股终端」逐字浮现 (与书写同步)
-     2150~2650  品牌分隔线自中心向两侧展开
-     2650~4000  定格 (动作演完后静态停留) ← v2.80c 新增
-     4000~4331  刀光 20° 扫过 · 4320 两半沿法线弹开 · 4400~5350 一起淡尽
-     5500       JS 摘幕, 露出主界面 (揭幕期间 init() 早已并行跑完)
-     调试: 加 ?nosplash 跳过动画 | 播放中点击任意处可提前揭幕
-     ═══════════════════════════════════════════════════════════════════════════ -->
+<!-- v3.6.0 暗黑量化引擎。开屏自身保持深色，独立于界面主题。 -->
 <style id="splash-css">
-/* 品牌字体: Orbitron 几何科技体 — 与本终端 Bloomberg 风 (Consolas 等宽 + 金/青双色 + 1px 硬边) 同一语言,
-   不用手写草书 (那是案例图的文艺调性, 跟数据终端打架)。
-   备选字体已下好, 换只改 font-family 一行: ChakraPetch600.woff2 (军用 HUD 风) · GreatVibes.woff2 (手写签名) */
-@font-face{font-family:'Orbitron700';src:url('/fonts/Orbitron700.woff2') format('woff2');
-  font-display:block;font-weight:700;font-style:normal}
-
-/* v2.94g: #splash2 = 幕布的克隆体 (下半片) —— 两份各自 clip 到斩线一侧,
-   到 4.32s 沿法线飞散。DOM 里是两份拷贝, 视觉上开场是一整张 (合起来正好铺满)。 */
-#splash,#splash2{display:none;position:fixed;inset:0;z-index:999999;
-  background:var(--bg0,#08080f);overflow:hidden;
-  -webkit-user-select:none;user-select:none}
-html.splashing #splash{display:block;animation:spOut .3s ease-in 5330ms both}
-/* v2.80c: 动作 2.65s 演完后定格 2s (2650→4680), 再淡出 320ms → 总时长 5.00s
-   v2.94g: 这条 spOut 现在只是**兜底** —— 正常路径是 4.33s 一刀斩开 (见本条尾部 斩击段),
-   脚本一加上 .sp-up 这条就被顶掉了; 脚本没跑成也还能在 5.33s 正常淡出。 */
-html.splashing #splash2{display:block}
-@keyframes spOut{to{opacity:0}}
-
-/* ── K线场景: 横向占屏 70% (左右各留 15%), 居中偏下, 上半屏留给签名 ──
-   v2.80b: 20 根等分 70vw → 每格 flex:1, 实体占格宽 62% (真实K线实体约为周期的六成) */
-#sp-bars{position:absolute;left:15%;right:15%;bottom:8%;height:38vh;
-  display:flex;align-items:flex-end;
-  animation:spDim .4s ease-in 1400ms both}
-@keyframes spDim{from{opacity:1}to{opacity:.16}}
-#sp-bars .sp-bar{position:relative;flex:1 1 0;min-width:0;height:100%;opacity:0;
-  animation:spBarIn .3s ease-out forwards}
-@keyframes spBarIn{from{opacity:0;filter:brightness(.22) saturate(.25)}to{opacity:1;filter:none}}
-#sp-bars .sp-wick{position:absolute;left:50%;width:1px;margin-left:-.5px;background:var(--bd2,#2a2a44)}
-#sp-bars .sp-body{position:absolute;left:19%;width:62%;border-radius:1px}
-#sp-bars .sp-body.up{background:#b8333f}          /* 涨红 --up #f04050 的暗调底 */
-#sp-bars .sp-body.dn{background:#00a858}          /* 跌绿 --dn #00e070 的暗调底 (A股) */
-/* 涨停大阳线: 满亮度涨红 + 1px 金色描边 + 锐利金光 (终端是硬边语言, 不用柔散光晕) */
-#sp-bars .sp-limit .sp-body{background:var(--up,#f04050);border:1px solid var(--gold,#f0c040);
-  animation:spBloom .8s ease-out 900ms both}
-@keyframes spBloom{0%{box-shadow:0 0 0 rgba(240,192,64,0)}
-  30%{box-shadow:0 0 20px 4px rgba(240,192,64,.9)}
-  100%{box-shadow:0 0 11px 2px rgba(240,192,64,.45)}}
-
-/* ── BS King 签名 ── */
-#sp-brand{position:absolute;left:0;right:0;top:22%;text-align:center}
-.sp-name-wrap{position:relative;display:inline-block}
-/* v2.80b: 手写签名体 (GreatVibes) — 用户要求看效果; 草书上下伸展大 → inset 放宽到 -28%, 去 letter-spacing (要连笔) */
-#sp-name{font-family:'GreatVibes','Segoe Script',cursive;font-weight:400;
-  font-size:clamp(56px,8vw,122px);line-height:1.25;white-space:nowrap;
-  animation:spWrite .55s cubic-bezier(.45,.05,.3,1) 1600ms both}
-@keyframes spWrite{from{clip-path:inset(-28% 100% -28% 0)}to{clip-path:inset(-28% 0 -28% 0)}}
-#sp-name .bs{color:var(--up,#f04050);text-shadow:0 0 20px rgba(240,64,80,.4)}
-#sp-name .kg{color:var(--gold,#f0c040);text-shadow:0 0 20px rgba(240,192,64,.4);margin-left:.1em}
-/* 书写笔尖 = 终端青色扫描线 (不是柔和光点) */
-.sp-pen{position:absolute;top:6%;height:88%;width:1px;left:0;opacity:0;
-  background:var(--cyan,#00c8e0);box-shadow:0 0 8px 1px rgba(0,200,224,.8);
-  animation:spPen .55s cubic-bezier(.45,.05,.3,1) 1600ms both}
-@keyframes spPen{0%{left:0;opacity:0}6%{opacity:1}92%{opacity:1}100%{left:100%;opacity:0}}
-
-/* ── 品牌分隔线: 一条 1px 细线自中心向两侧展开 (终端语言, 取代手绘花饰) ── */
-.sp-rule{height:1px;margin-top:10px;
-  background:linear-gradient(90deg,transparent,var(--gold,#f0c040) 22%,var(--gold,#f0c040) 78%,transparent);
-  transform:scaleX(0);animation:spRule .5s ease-out 2150ms forwards}
-@keyframes spRule{to{transform:scaleX(1)}}
-
-/* ── 小字: 等宽字体 (终端本体字体) + 逐字出现 ── */
-#sp-sub{margin-top:9px;font-family:var(--mono,'Consolas',monospace);
-  font-size:clamp(11px,1.1vw,15px);color:#a8905a}
-#sp-sub span{display:inline-block;margin-right:.44em;opacity:0;
-  animation:spSubIn .32s ease-out forwards}
-#sp-sub span:last-child{margin-right:0}
-@keyframes spSubIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
-
-/* ═══ v2.94g 收尾: 一刀斩开 (20°, 左下 → 右上) ═══
-   时间轴: 4.00→4.33s 刀光扫过 · 4.33→5.35s 刀光驻留成裂缝高光, 同时幕布沿斩线弹成两半 · 5.35s 一起化尽 → 全程 5.5s
-   为什么是两份 DOM: 要"裂开"就得让两半各走各的 —— 克隆一份幕布 (#splash2), 两份各自
-   clip-path 到斩线的一侧; 开场两份完全重合, 看起来就是一张整幕。
-   斩线角度和刀光位置都由 cutClip() 按实际视口像素算 —— CSS 里写百分比会因为 vw/vh 比例
-   把 20° 拉歪, 而且刀光的 top 必须随宽高比变才骑得住斩线 (v1 写死 top:88% 就偏了 29px)。 */
-#sp-fx{display:none;position:fixed;inset:0;z-index:1000000;pointer-events:none;overflow:hidden}
-html.splashing #sp-fx{display:block}
-/* 刀光: 一条 20° 的细亮线, 从左下端点"长"到右上 (scaleX) —— 长到哪斩到哪。
-   扫完 (4.33s) **不撤**: 原地驻留成那道裂缝的高光, 跟两半一起淡到 5.35s ——
-   撤早了缝里就空了, 两片暗块浮在主界面上像"板子", 不像"被斩开"。
-   left/top/width 三个值由 cutClip() 写成 px, 这里只管外观和节奏。 */
-#sp-blade{position:absolute;left:-8vw;top:88%;width:135vw;height:2px;margin-top:-1px;
-  transform-origin:0 50%;transform:rotate(-20deg) scaleX(0);opacity:0;
-  background:linear-gradient(90deg,rgba(255,255,255,0) 0,rgba(130,230,255,.5) 11%,
-    rgba(255,255,255,.95) 74%,rgba(226,252,255,1) 92%,rgba(255,255,255,0) 100%);
-  box-shadow:0 0 10px 1px rgba(130,235,255,.95),0 0 38px 8px rgba(0,190,224,.45)}
-html.splashing #sp-blade{animation:spSlash 1.35s linear 4000ms both}
-@keyframes spSlash{
-  0%   {opacity:0;transform:rotate(-20deg) scaleX(0)}
-  2%   {opacity:1;transform:rotate(-20deg) scaleX(0);animation-timing-function:cubic-bezier(.5,0,.85,.4)}
-  24.5%{opacity:1;transform:rotate(-20deg) scaleX(1);animation-timing-function:linear}
-  62%  {opacity:.85;transform:rotate(-20deg) scaleX(1)}
-  100% {opacity:0;transform:rotate(-20deg) scaleX(1)}}
-/* 两半: 沿斩线**法线**弹开 —— 20° 线的法线是 110°, 上半往左上 / 下半往右下, 位移严格垂直。
-   掺一点沿线的分量就变成"滑门"了, 不像"切开"。位移量 ~47px (.53vw+2.78vh 合成);
-   190px 那道缝用户嫌"太宽"(v2.94h), 收窄到四分之一 —— 现在是一道细裂, 不是一条黑带。
-   节奏: 分开只用 .22s 一记弹开 (刀是瞬间的事, 缓缓平移就成了滑门), 淡出单独 .95s 平滑化去。
-   淡出必须 5.35s 前走完 —— 迟了 5.50s 摘幕时主界面上会压着一层幕布残影。 */
-html.splashing #splash.sp-up{animation:spCutUp .22s cubic-bezier(.06,.92,.3,1) 4320ms both,
-                                      spCutFade .95s cubic-bezier(.4,0,.6,1) 4400ms both}
-html.splashing #splash2.sp-dn{animation:spCutDn .22s cubic-bezier(.06,.92,.3,1) 4320ms both,
-                                       spCutFade .95s cubic-bezier(.4,0,.6,1) 4400ms both}
-@keyframes spCutUp{from{transform:none}to{transform:translate(-.53vw,-2.78vh)}}
-@keyframes spCutDn{from{transform:none}to{transform:translate(.53vw,2.78vh)}}
-@keyframes spCutFade{0%{opacity:1}25%{opacity:1}100%{opacity:0}}
-
+#splash{
+  display:none;position:fixed;inset:0;z-index:999999;overflow:hidden;isolation:isolate;
+  color:#dbdfe2;background:radial-gradient(ellipse 56% 73% at 50% 40%,#16171b,#0b0c0f 58%,#060709 100%);
+  font-family:"Segoe UI","Microsoft YaHei",sans-serif;line-height:1;
+  --unit:min(1vh,.69vw);--hub:41%;--dial:calc(72 * var(--unit));
+  user-select:none;touch-action:none;contain:strict;
+}
+html.splashing #splash{display:block}
+#splash canvas{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#sp-scene{position:absolute;inset:0;opacity:0;transform-origin:50% var(--hub)}
+#sp-dial{
+  position:absolute;width:var(--dial);height:var(--dial);
+  left:calc(50% - var(--dial) / 2);top:calc(var(--hub) - var(--dial) / 2);
+  border-radius:50%;background:radial-gradient(circle,#121317 0%,#090a0d 56%,#07080a 66%,transparent 69%);
+}
+#sp-dial canvas{border-radius:50%;will-change:transform}
+#sp-pulse{position:absolute;inset:1%;border-radius:50%;border:1px solid #ccfffa;
+  box-shadow:0 0 14px #27dacc73,inset 0 0 22px #27dacc63;opacity:0;pointer-events:none}
+#sp-seed{position:absolute;top:var(--hub);left:50%;width:calc(8 * var(--unit));height:1px;
+  background:linear-gradient(90deg,transparent,#99fff8,transparent);transform:translateX(-50%);
+  box-shadow:0 0 12px #2ed7d4;animation:sp-ignite .45s ease-out both}
+@keyframes sp-ignite{from{transform:translateX(-50%) scaleX(.03)}to{transform:translateX(-50%) scaleX(2)}}
+#sp-charts{position:absolute;inset:0}
+#sp-charts canvas{width:calc(50% - var(--dial) * .44);height:64%;top:9%;bottom:auto}
+#sp-charts canvas+canvas{left:auto;right:0}
+#sp-ray{position:absolute;left:0;width:100%;top:var(--hub);height:1px;
+  background:radial-gradient(ellipse calc(.155 * var(--dial)) 1px at calc(50% - .455 * var(--dial)) 50%,#c0fffe,#49d9dd 38%,transparent 86%),radial-gradient(ellipse calc(.155 * var(--dial)) 1px at calc(50% + .455 * var(--dial)) 50%,#c0fffe,#49d9dd 38%,transparent 86%);
+  pointer-events:none}
+#sp-type{
+  position:absolute;left:50%;top:var(--hub);width:calc(var(--dial) * .675);
+  transform:translate(-50%,-50%);text-align:center;
+}
+#sp-word{position:relative;aspect-ratio:500/100;overflow:hidden}
+#sp-word>span{font:bold italic calc(8.4 * var(--unit))/1.15 Arial,sans-serif;white-space:nowrap}
+#sp-sub{margin-top:calc(1.02 * var(--unit));font:500 calc(3.14 * var(--unit))/1.2 "Microsoft YaHei",sans-serif;
+  color:#dcdddf;text-shadow:0 1px 2px #000;letter-spacing:calc(2.58 * var(--unit));text-indent:calc(2.58 * var(--unit));white-space:nowrap}
+#sp-link{
+  position:absolute;top:calc(100% + 3.1 * var(--unit));width:100%;
+  color:#8e989f;display:flex;align-items:center;justify-content:center;gap:calc(1.5 * var(--unit));
+  font:500 calc(1.66 * var(--unit))/1.2 "Segoe UI",sans-serif;letter-spacing:calc(.51 * var(--unit))
+}
+#sp-link:before{content:"";width:calc(1.08 * var(--unit));aspect-ratio:1;border-radius:50%;background:currentColor}
+#sp-link.online{color:#72dfdb}
+#sp-link.online:before{background:#4af0be;box-shadow:0 0 11px #19ffbb68}
+#sp-rail{
+  position:absolute;opacity:0;display:flex;width:min(92%,151vh);left:50%;transform:translateX(-50%);top:86%;
+  color:#c6cbcf;align-items:center
+}
+#sp-rail .sp-item{width:25%;position:relative;display:flex;justify-content:center;align-items:center;gap:calc(2 * var(--unit))}
+#sp-rail .sp-item+.sp-item:before{
+  content:"";position:absolute;left:0;width:1px;height:115%;background:linear-gradient(transparent,#57595f 25% 75%,transparent)
+}
+#sp-rail .sp-item span{display:block;font:500 calc(1.97 * var(--unit))/1.2 "Segoe UI",sans-serif;letter-spacing:calc(.32 * var(--unit));white-space:nowrap}
+#sp-rail .sp-item b{display:block;font:400 calc(2.37 * var(--unit))/1.3 "Microsoft YaHei",sans-serif;
+  color:#dadbdd;letter-spacing:calc(.71 * var(--unit));margin-top:calc(.14 * var(--unit))}
+#sp-rail .sp-item i{display:block;position:relative;width:calc(2.6 * var(--unit));aspect-ratio:1}
+#sp-rail .sp-item i:before{content:"";position:absolute;inset:15%;border:1px solid #747980;border-top-color:#dde3e7;
+  border-radius:50%;animation:sp-wait 1.25s linear infinite}
+@keyframes sp-wait{to{transform:rotate(360deg)}}
+#sp-rail .sp-ok i:before{inset:18% 7% 37% 8%;border:solid #56edcc;border-width:0 0 calc(.33 * var(--unit)) calc(.33 * var(--unit)) ;
+  border-radius:0;transform:rotate(-45deg);animation:sp-check .32s cubic-bezier(.2,.75,.3,1.25)}
+@keyframes sp-check{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+#sp-rail .sp-idle i:before{inset:47% 15%;background:#80858b;animation:none;border:0;border-radius:0}
+@media(max-aspect-ratio:6/5){
+  #splash{--unit:1.08vw;--hub:39%}
+  #sp-charts{opacity:.48}
+  #sp-charts canvas{height:46%;top:16%}
+  #sp-rail{top:76%;flex-wrap:wrap;row-gap:3vh}
+  #sp-rail .sp-item{width:50%;justify-content:flex-start;padding-left:6vw}
+  #sp-rail .sp-item:nth-child(3):before{display:none}
+}
 </style>
 
 <style id="win-anim-css">
@@ -1966,12 +2565,10 @@ function panelAnim(el,open){
      刚加的 .tbl-in 连同 DOM 一起丢掉, 入场动画被瞬间掐死 (症状: 下钻表有动画、模式切换没有)。
      所以①改成"续播": 记下本轮入场计划 (_tblAnimPlan), 重渲染时用负 animation-delay
      从"已过时间"处接上 —— 已播完的行自然停在终态, 正在播的行无缝续, 还没轮到的不受影响。
-   ★ 首屏同理: 进终端时开屏揭幕还盖着 (5.00s), init() 里的 renderTable 早就跑完了 ——
+   ★ 首屏同理: 进终端时开屏揭幕还盖着, init() 里的 renderTable 早就跑完了 ——
      直接播等于在遮罩底下白跑, 用户什么都看不到。所以开屏期间只登记计划不起播, 等揭幕再播。
    ★ 但「等揭幕」不能等错时刻 (v2.85 修): 幕布是「先淡出、后摘除」两拍 ——
-     #splash 在 4400ms 起跑淡出 (v2.94h 斩击时), 5500ms 才被摘掉并抹掉 html.splashing。
-     只认 splashing 类的话, 4680→5000ms 这 320ms 整张表已经能透过幕布看全了, 等摘掉
-     才起播 = 用户先把 30 只全看清、再倒回去重播一遍, 非常刻意。
+     只认 splashing 类会让表格先透过幕布出现、再倒回去重播。
      所以改成盯 #splash 自身的 opacity: 幕布一开始淡出就起播, 让行从幕布里升上来。
      (K线那边没这问题 —— v2.82 的 klRevArm 会把 series 就地改成"首帧即空",
       幕布期间图上本来就是空的, 等摘掉再画正好)
@@ -2052,7 +2649,7 @@ function tblAnim(){
   _tblAnimPlan={key:key,t0:null,dur:last+400,at:at};
   if(_tblAnimT==null)tblAnimStart();             // 已在等揭幕 → 定时器会读到新计划, 不重复挂
 }
-// 幕布是否已经开始淡出 —— 4400ms 起 spCutFade(.95s), 5500ms 才被摘掉
+// 幕布是否已开始淡出，含提前跳过
 function tblAnimDim(){
   var s=document.getElementById('splash');
   if(!s)return true;                             // 幕布已被摘掉(含点击跳过)
@@ -2648,75 +3245,534 @@ th.th-flip{ cursor: pointer; }
 th.th-flip:hover{ background: var(--bg3); }
 th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offset: 2px; }
 </style>
+<style id="adaptive-layout">
+/* v3.7.0 以 1707×1043 的应用内容区为锚点。只用 CSS 像素，勿重复乘系统缩放。
+   顶栏和底栏原高度供悬浮窗、新闻步进测量；各列保留自己的滚动边界。 */
+#main{
+  --rail-w:clamp(176px,calc(195px + (100vw - 1707px)*.075),246px);
+  --chart-w:clamp(428px,calc(740px + (100vw - 1707px)*.49),48vw);
+  grid-template-columns:var(--rail-w) minmax(0,1fr) var(--chart-w);
+  grid-template-rows:minmax(0,1fr) 34px;
+}
+#main > div{min-width:0;min-height:0}
+#pnl-ctr,#pnl-right,#pnl-left{container-type:inline-size}
+#main #tbl-wrap{overflow-x:auto;scrollbar-width:thin}
+#main #pnl-left{overflow-y:auto;scrollbar-width:none}
+#main #pnl-left::-webkit-scrollbar{display:none}
+#main #sector-ma,#main #concept-ma{min-height:48px!important}
+#main #pnl-right{overflow-y:auto;scrollbar-width:thin}
+#main #chart-wrap{min-height:clamp(185px,30vh,260px)}
+#main #pnl-bottom > *{min-width:0}
+#main #log-zone{overflow:hidden}
+@media(max-height:910px){
+  #main #sector-list{max-height:clamp(54px,calc(35vh - 156px),164px)!important;overflow-y:auto!important;scrollbar-width:none}
+  #main #sector-list::-webkit-scrollbar{display:none}
+}
+@media(max-height:790px){
+  #main #pnl-left>.pnl-hd.modbtn{padding-block:2px!important;min-height:19px!important;height:20px!important;margin-block:1px!important}
+  #main #pnl-left :is(#sector-ma,#concept-ma)>.ma-row{padding-block:1px!important;min-height:16px}
+  #main #pnl-left .btn.go.dim{padding-block:1px!important;min-height:16px!important}
+  #main #pnl-ctr #result-table td{padding-block:3px}
+}
+@container (max-width:190px){
+  #pnl-left>div:not(.pnl-hd){padding-inline:4px!important}
+  #pnl-left>.pnl-hd.modbtn{padding-inline:6px!important}
+  #pnl-left .btn{padding-inline:2px!important}
+  #pnl-left>div:has(>#btn-pool-auto){gap:2px!important}
+  #pnl-left #btn-pool-auto+span{margin-left:0!important;white-space:nowrap}
+  #pnl-left :is(#sector-ma,#concept-ma,#sector-list)>.mk-row{padding-inline:1px!important;column-gap:2px!important}
+  #pnl-left #sector-list>.hot-row{grid-template-columns:13px minmax(0,1fr) 39px max-content}
+  #pnl-left #sector-list .hot-row>.hot-heat{min-width:46px}
+}
+/* 指数空间不够时，把名称/点位与趋势/涨幅成对放在上下两行。 */
+@media(max-width:1580px){
+  #hd{gap:3px;padding-inline:4px}
+  #hd #idx-bar{height:34px;min-width:0!important}
+  #hd #idx-bar .idx{display:grid;grid-template-columns:auto auto;gap:0 4px;line-height:15px;padding-inline:3px}
+  #hd #idx-bar .idx>small:last-child{grid-area:2/1;min-width:0;text-align:left;font-size:9px}
+  #hd #idx-bar .idx>small:first-of-type{grid-area:2/2;text-align:right}
+  #hd #idx-bar .idx>.price{min-width:0}
+  #hd :is(#rsrs-bar,#sentiment-bar){font-size:10px;padding-inline:2px}
+  #hd #sentiment-bar .sb{padding-inline:3px}
+}
+@container(min-width:780px){
+  #pnl-ctr #result-table{width:100%}
+}
+@container(max-width:748px){
+  #pnl-ctr #result-table td[colspan]{white-space:normal;overflow-wrap:anywhere}
+  #pnl-ctr #result-table td.concept-cell[data-con]{max-width:clamp(52px,calc(42cqw - 186px),115px);text-overflow:ellipsis;overflow:hidden}
+}
+/* 按表格容器宽度减留白，不覆盖用户拖动的列宽；极宽数据仍可水平滚动。 */
+@container(max-width:748px){
+  #pnl-ctr #result-table :is(td,th){padding-inline:3px}
+  #pnl-ctr > .pnl-hd{padding-inline:5px;flex-wrap:wrap;row-gap:3px}
+  #pnl-ctr #tbl-wrap{padding-inline:2px}
+}
+@container(max-width:678px){
+  #pnl-ctr #result-table{font-size:10px}
+  #pnl-ctr #result-table :is(td,th){padding-inline:2px}
+  #pnl-ctr #result-table th{font-size:9px}
+  #pnl-ctr #aur-ref-box :is(td,th){font-size:9px}
+}
+@container(max-width:590px){
+  #pnl-ctr #result-table :is(td,th){padding-inline:1.5px}
+  #pnl-ctr #result-table td.concept-cell[data-con]{max-width:50px}
+  #pnl-ctr #result-table :is(td.sec-cell,th[data-col="sector"])>.hdr-swap{min-width:56px}
+  #pnl-ctr #aur-ref-box .aur-bar{gap:3px;padding-inline:3px}
+  #pnl-ctr #aur-ref-box .aur-actions{gap:3px}
+}
+#kline-tip .kl-ma-break{display:none}
+@container(max-width:669px){
+  #pnl-right #kline-tip:has(.kl-ma-val){height:42px}
+  #pnl-right #kline-tip .kl-readout:has(.kl-ma-val) .kl-ma-break{display:block}
+}
+/* 标题与搜索/均线组分行，联想框仍相对于搜索组定位。 */
+@container(max-width:704px){
+  #pnl-right>.pnl-hd{flex-wrap:wrap;row-gap:3px;padding:3px 6px}
+  #pnl-right>.pnl-hd>span:last-child{flex:0 0 100%;min-width:0;flex-wrap:wrap;gap:3px!important}
+  #pnl-right>.pnl-hd .ma-tg{gap:2px;padding-left:3px!important}
+  #pnl-right>#stock-detail{padding-inline:5px;font-size:11px}
+  #pnl-right #stock-detail .dl.g4 .c,#pnl-right #stock-detail .hdr>*{padding-inline:4px;gap:2px}
+  #pnl-right #kline-tip{font-size:9px}
+}
+@container(max-width:585px){
+  #pnl-right>.pnl-hd .ma-tg button{padding-inline:3px!important;min-width:0!important}
+  #pnl-right>#stock-detail{font-size:10px}
+  #pnl-right #stock-detail .dl.g4,#pnl-right #stock-detail .hdr{column-gap:2px}
+  #pnl-right #stock-detail .dl.g4 .c,#pnl-right #stock-detail .hdr>*{padding-inline:2px}
+}
+@container(max-width:480px){
+  #pnl-right #stock-detail .dl.g4,#pnl-right #stock-detail .hdr{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:2000px) and (min-height:1050px){
+  #main #result-table{font-size:clamp(12px,.55vw,15px)}
+  #main #result-table th,#hd #idx-bar .idx,#main #stock-detail{font-size:clamp(12px,.53vw,15px)}
+  #main #result-table td{padding:5px 6px}
+  #main #pnl-left .btn.go.dim,#main #pnl-left :is(#sector-ma,#concept-ma)>.ma-row,
+  #main #pnl-left :is(#sector-ma,#concept-ma)>.ma-row :is(.lbl,.val){font-size:11px!important}
+  #main #pnl-left>.pnl-hd.modbtn{min-height:27px}
+  #main #pnl-right>.pnl-hd .ma-tg button{font-size:11px!important;padding:3px 6px}
+}
+/* 视口过小时允许内容区滚动，标题及关闭按钮留在视口内。 */
+body :is([id$="-win"],#ma-modal):not(#dnt-win){max-width:100vw;max-height:100vh}
+#ds-win,#hist-win,#sim-win{max-width:calc(100vw - 16px)!important}
+#hist-win{max-height:calc(100vh - 16px)!important}
+@media(max-width:1500px){
+  :is(#ma-modal,#bk-win,#news-win,#ai-win)>div:first-child{flex-wrap:wrap;row-gap:3px}
+  :is(#ma-modal-body,#bk-cols,#news-list,.mw-bd){overflow-x:auto}
+}
+</style>
 </head>
 <body>
 
-<!-- v2.80 启动动画 DOM (纯 CSS 驱动, 生成脚本紧随其后避免闪一帧) -->
-<div id="splash">
-  <div id="sp-bars"></div>
-  <div id="sp-brand">
-    <div class="sp-name-wrap">
-      <div id="sp-name"><span class="bs">BS</span><span class="kg">King</span></div>
-      <i class="sp-pen"></i>
-      <div class="sp-rule"></div>
+<!-- 开屏只展示本地绘制的示意行情。下方四项读取本次页面已有的数据，不启动扫描或 AI 请求。 -->
+<div id="splash" aria-hidden="true">
+  <div id="sp-seed"></div>
+  <div id="sp-scene">
+    <div id="sp-charts"><canvas></canvas><canvas></canvas></div>
+    <div id="sp-dial"><canvas></canvas><canvas></canvas><canvas></canvas><div id="sp-pulse"></div></div>
+    <div id="sp-ray"></div>
+    <div id="sp-type">
+      <div id="sp-word"><span>BS KING</span></div>
+      <div id="sp-sub">量化看盘选股终端</div>
+      <div id="sp-link">CONNECTING</div>
     </div>
-    <div id="sp-sub"></div>
+  </div>
+  <div id="sp-rail">
+    <div class="sp-item"><i></i><span>MARKET DATA<b>行情数据</b></span></div>
+    <div class="sp-item"><i></i><span>TREND ANALYSIS<b>趋势分析</b></span></div>
+    <div class="sp-item"><i></i><span>STOCK SCANNER<b>选股引擎</b></span></div>
+    <div class="sp-item"><i></i><span>AI INTELLIGENCE<b>智能分析</b></span></div>
   </div>
 </div>
-<!-- v2.94f 斩击层: 在幕布之上, 不参与分裂 (刀光扫过整屏) -->
-<div id="sp-fx"><div id="sp-blade"></div></div>
-<script>/* v2.80: 生成 20 根 K 线 + 小字 (每根 [开,收,高,低], 单位%: 涨涨跌跌整体向上, 第20根=涨停大阳线) */
+<script id="splash-engine">
 (function(){
-  if(document.documentElement.className.indexOf('splashing')<0)return;
-  var K=[[28,32,34,26],[32,30,35,28],[30,36,38,29],[36,34,39,32],[34,40,42,33],
-         [40,46,48,39],[46,43,49,41],[43,38,44,36],[38,42,45,37],[42,48,50,41],
-         [48,45,51,43],[45,52,54,44],[52,58,60,51],[58,55,61,53],[55,62,64,54],
-         [62,60,66,58],[60,68,70,59],[68,66,72,64],[66,74,76,65],[74,96,100,73]];
-  var h='',i,b,o,c,hi,lo;
-  for(i=0;i<K.length;i++){
-    b=K[i];o=b[0];c=b[1];hi=b[2];lo=b[3];
-    h+='<div class="sp-bar'+(i===K.length-1?' sp-limit':'')+'" style="animation-delay:'+(i*44)+'ms">'
-      +'<i class="sp-wick" style="bottom:'+lo+'%;height:'+(hi-lo)+'%"></i>'
-      +'<i class="sp-body '+(c>=o?'up':'dn')+'" style="bottom:'+Math.min(o,c)+'%;height:'+Math.abs(c-o)+'%"></i>'
-      +'</div>';
+  'use strict';
+  const root=document.documentElement, sp=document.getElementById('splash');
+  if(!root.classList.contains('splashing')){sp.remove();return;}
+  const $=id=>document.getElementById(id);
+  const scene=$('sp-scene'), dial=$('sp-dial'), [shell,rotor,light,pulse]=dial.children;
+  const seed=$('sp-seed');
+  const [left,right]=$('sp-charts').children, word=$('sp-word'), sub=$('sp-sub');
+  const ray=$('sp-ray'), link=$('sp-link'), items=Array.from($('sp-rail').children);
+  const tau=Math.PI*2, clamp=x=>Math.max(0,Math.min(1,x));
+  const phase=(t,a,b)=>clamp((t-a)/(b-a));
+  const smooth=x=>x*x*(3-2*x), ease=x=>1-Math.pow(1-x,3);
+  const fade=(t,a,b)=>smooth(phase(t,a,b));
+  const scale=Math.min(2,Math.max(1,window.devicePixelRatio||1));
+  // 预绘静态材质，旋转只变换图层。超高分屏限制纹理上限。
+  function surface(el,w,h,pixels){
+    el.width=Math.min(1680,Math.max(1,Math.round(pixels)));
+    el.height=Math.round(el.width*h/w);
+    // 小批量纹理在 CPU 栅格化，避免首次使用金属渐变触发 GPU 着色器编译。
+    const c=el.getContext('2d',{willReadFrequently:true});
+    c.scale(el.width/w,el.height/h);
+    return c;
   }
-  document.getElementById('sp-bars').innerHTML=h;
-  var S='量化复盘选股终端',t='';
-  for(i=0;i<S.length;i++)t+='<span style="animation-delay:'+(1850+i*60)+'ms">'+S.charAt(i)+'</span>';
-  document.getElementById('sp-sub').innerHTML=t;
+  function gradient(g,colors){
+    colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
+    return g;
+  }
+  function line(c,x,y,X,Y,color,w=1){
+    c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.strokeStyle=color;c.lineWidth=w;c.stroke();
+  }
+  function arc(c,r,w,color,a=0,b=360){
+    c.beginPath();c.arc(0,0,r,a*tau/360,b*tau/360);
+    c.strokeStyle=color;c.lineWidth=w;c.stroke();
+  }
+  function bezel(el,layer,size){
+    const c=surface(el,700,700,size);
+    c.translate(350,350);
+    const steel=gradient(c.createConicGradient(-.25,0,0),
+      ['#191a20','#686a71','#242429','#121317','#52535a','#15161a','#33343a','#85858a',
+       '#191a20','#24252c','#a0a1a7','#24252a','#121318','#484950','#24252a','#585961','#191a20']);
+    const rim=gradient(c.createConicGradient(0,0,0),
+      ['#62656b','#f7faff','#292a30','#e3e5e7','#57595f','#16171a','#fcfcff','#676972',
+       '#18191e','#696b72','#f8f8ff','#61636a','#e1e1e5','#1c1d22','#9b9da1','#222328','#62656b']);
+    function ticks(n,r,major,minor){
+      for(let i=0;i<n;i++){
+        c.rotate(tau/n);
+        if(r===249&&Math.abs(Math.cos(tau*(i+1)/n))<.36)continue;
+        const big=i%10===9,mid=i%5===4;
+        line(c,0,r,0,r-(big?major:mid?minor*1.65:minor),big?'#d2d6dd':mid?'#96999f':'#686971',big?1.35:.72);
+      }
+    }
+    function insert(r,a,b){
+      arc(c,r,8,'#0009',a-.5,b+.5);
+      c.save();c.shadowColor='#17ffef';c.shadowBlur=12;
+      arc(c,r,3.2,'#39d5d5',a,b);c.restore();
+      arc(c,r-1,.9,'#c1ffff',a,b);
+    }
+    if(layer===0){
+      arc(c,312,61,'#07080a');
+      arc(c,334,18,'#101116');
+      for(let i=0;i<8;i++){
+        const a=i*45-10,b=a+31;
+        arc(c,334,18,steel,a,b);
+        for(let j=0;j<32;j++)arc(c,326+j*.52,.29,j%3?'#ffffff10':'#0002',a,b);
+        arc(c,342.8,.95,rim,a,b);arc(c,325.3,.9,rim,a,b);
+        for(const edge of [a,b]){
+          c.save();c.rotate(edge*tau/360);line(c,325,0,343,0,'#fff9',.75);c.restore();
+        }
+      }
+      arc(c,343.7,.66,rim);arc(c,323,1.35,rim);
+      arc(c,317,6,steel);arc(c,313,1,rim);arc(c,310,.7,'#777982');
+      arc(c,305,1,'#28292c');arc(c,280,.85,rim);
+      insert(334,113,135);insert(334,293,315);
+    }else if(layer===1){
+      ticks(240,301,15,6);
+      arc(c,267,14,steel);arc(c,274.4,.9,rim);arc(c,259.7,1,rim);
+      for(let i=0;i<18;i++)arc(c,261+i*.67,.36,i%2?'#ffffff18':'#0005');
+      arc(c,256,.85,'#46474d');
+      ticks(180,249,14,5);
 
-  /* ── v2.94g: 建"下半片" + 按实际视口把斩线切成 20°, 并把刀光摆到同一根线上 ──
-     克隆必须在这里做 (和 #splash 同一次解析、同一个任务里), 两边的 CSS 动画才会同帧起跑;
-     留到文档末尾再做就会差几十毫秒, 接缝处的 K 线会看出错位。
-     子元素的 id 一律**保留** —— 骨架样式全挂在 #sp-bars/#sp-name/#sp-sub 这些 id 选择器上,
-     删掉 id 克隆体就没样式了 (CSS 的 id 选择器不管重复, 两份都套得上)。 */
-  var sp0=document.getElementById('splash'),
-      bl=document.getElementById('sp-blade'),
-      half=sp0.cloneNode(true);
-  half.id='splash2';
-  half.style.pointerEvents='none';                    // 点击穿透到真幕布
-  document.body.appendChild(half);
-  function cutClip(){                                 // 斩线: 过屏幕中心, 与水平成 20°
-    var W=window.innerWidth,H=window.innerHeight,
-        rad=20*Math.PI/180,T=Math.tan(rad),
-        yL=Math.min(H,Math.max(0,H/2+W/2*T)),         // 线在左边缘的高度 (下)
-        yR=Math.min(H,Math.max(0,H/2-W/2*T));         // 线在右边缘的高度 (上)
-    var up='polygon(0px 0px,'+W+'px 0px,'+W+'px '+yR+'px,0px '+yL+'px)',
-        dn='polygon(0px '+yL+'px,'+W+'px '+yR+'px,'+W+'px '+H+'px,0px '+H+'px)';
-    sp0.style.clipPath=up;   sp0.style.webkitClipPath=up;
-    half.style.clipPath=dn;  half.style.webkitClipPath=dn;
-    if(bl){                                           // 刀光 = 同一根线 (否则刀斩一处、幕裂一处)
-      var ox=-0.08*W,                                 // 刀柄: 斩线往左下延长, 视口左外 8vw
-          oy=H/2+(W/2-ox)*T;                          //   ← 线过 (W/2,H/2) 且斜率 -tan20° 反推
-      bl.style.left=ox+'px'; bl.style.top=oy+'px';
-      bl.style.width=((oy+0.08*H)/Math.sin(rad))+'px';// 刀尖一直伸到视口顶外 8vh
+      for(let i=0;i<4;i++){
+        c.rotate(tau/4);
+        line(c,0,-306,0,i%2===0?-262:-219,'#f1f3fa',1.55);
+        line(c,-4,-304,4,-304,'#e2e4e8',2);
+      }
+      insert(267,32,51);insert(267,212,231);
+    }else{
+      for(const a of [244,326]){
+        c.save();c.rotate(a*tau/360);
+        for(let j=0;j<24;j++)arc(c,291,1.6,'rgba(91,244,238,'+(.64*(1-j/24))+')',-j-1,-j);
+        const g=c.createRadialGradient(291,0,1,291,0,28);
+        g.addColorStop(0,'#b6fffe');g.addColorStop(.15,'#61ffff');g.addColorStop(.24,'#29ede9aa');g.addColorStop(1,'#18e9e600');
+        c.fillStyle=g;c.fillRect(260,-30,60,60);
+        c.restore();
+      }
+      for(let j=0;j<4;j++){
+        c.rotate(tau/4);
+        const beam=gradient(c.createLinearGradient(0,-342,0,-268),['#ffffff00','#fff','#ffffff00']);
+        line(c,0,-342,0,-268,beam,1);
+      }
     }
   }
-  cutClip();
-  window.addEventListener('resize',cutClip);
-  sp0.className='sp-up';                              // 类一挂上, CSS 就把飞散排好程了
-  half.className='sp-dn';
-})();</script>
+
+  // 手工字形，500×100 的统一字面。透光扫过字面时只重绘这个小画布。
+  function wordmark(){
+    const el=document.createElement('canvas');
+    const c=surface(el,500,100,word.offsetWidth*Math.max(2,scale));
+    const path=new Path2D(
+      'M0 0H56Q85 0 85 21Q85 35 69 41Q87 45 87 60Q87 84 57 84H0Z '+
+      'M21 15V34H51Q62 34 62 24Q62 15 51 15Z M21 49V69H52Q64 69 64 59Q64 49 52 49Z '+
+      'M174 0L163 16H121Q112 16 112 25Q112 32 122 33L149 35Q173 36 173 58Q173 84 144 84H87L99 68H142Q152 68 152 59Q152 52 142 51L115 49Q91 48 91 26Q91 0 120 0Z '+
+      'M201 0H223V33L257 0H281L242 40L281 84H256L223 49V84H201Z '+
+      'M288 0H310V84H288Z M317 0H341L382 54V0H403V84H380L338 29V84H317Z '+
+      'M492 0L481 16H455Q430 16 430 42Q430 68 453 68H471V51H446L455 36H492V84H450Q407 84 407 42Q407 0 453 0Z');
+    c.setTransform(el.width/500*.965,0,-el.width/500*.255,el.height/100*.96,el.width*.047,el.height*.088);
+    c.fillStyle='#060709';c.shadowColor='#000';c.shadowBlur=7;c.shadowOffsetY=5;c.fill(path,'evenodd');
+    c.shadowColor='transparent';
+    c.fillStyle=gradient(c.createLinearGradient(0,0,0,84),
+      ['#fdfdfd','#ececf0','#c4c5c9','#85868b','#686a70','#a7a8ac','#e4e5e8']);
+    c.fill(path,'evenodd');c.strokeStyle='#fff9';c.lineWidth=1;c.stroke(path);
+    c.clip(path,'evenodd');
+    for(let i=0;i<170;i++){
+      const y=i/2;
+      line(c,0,y,500,y,i%5===0?'#ffffff43':i%2?'#ffffff18':'#0003',.32);
+    }
+    word.replaceChildren(el);
+    const shine=document.createElement('canvas');
+    const g=surface(shine,500,100,el.width);
+    g.setTransform(c.getTransform());g.clip(path,'evenodd');word.appendChild(shine);
+    return x=>{
+      g.clearRect(-50,-10,620,110);
+      if(x>=1)return;
+      const p=x*800-150;
+      g.fillStyle=gradient(g.createLinearGradient(p-98,0,p+98,38),['#fff0','#dbf5ff33','#fffC','#edffff29','#fff0']);
+      g.fillRect(0,0,500,90);
+    };
+  }
+
+  // 从外缘向消失点投影。左右两组图共享焦距和地平线，柱顶与热力图共用底面坐标。
+  function market(el,isLeft){
+    const W=460,H=640;
+    const c=surface(el,W,H,Math.min(el.offsetWidth*scale,1040));
+    const base=document.createElement('canvas'),g=surface(base,W,H,el.width);
+    function point(depth,y,side=0){
+      const k=1/(1+1.62*depth), x=720*(1-k)+side*k;
+      return [isLeft?x:W-x,320+(y-320)*k];
+    }
+    function face(p,color,border){
+      g.beginPath();p.forEach(([x,y])=>g.lineTo(x,y));g.closePath();
+      g.fillStyle=color;g.fill();
+      if(border){g.strokeStyle=border;g.lineWidth=.55;g.stroke();}
+    }
+    for(let j=0;j<=10;j++){
+      const y=25+54*j;
+      line(g,...point(0,y),...point(1,y),'#aab8c426',.65);
+    }
+    for(let j=0;j<=22;j++)line(g,...point(j/22,25),...point(j/22,565),'#aab8c426',.65);
+    let seed=912;
+    function rnd(){seed=(seed*16807)%2147483647;return seed/2147483647;}
+    function floor(depth,row){return point(depth,408+row*11,row*7-46);}
+    if(!isLeft){
+      for(let i=-3;i<48;i++)for(let j=0;j<14;j++){
+        const color=rnd()>.5?'203,53,65':'9,166,125';
+        const a=(i+.06)/48,b=(i+.94)/48;
+        face([floor(a,j),floor(a,j+.85),floor(b,j+.85),floor(b,j)],
+          'rgba('+color+','+(.065+.53*Math.pow(rnd(),3))+')','#8296a012');
+      }
+    }
+    // 黑位在中央收束，最靠前的成交量和蜡烛略亮。
+    const mist=gradient(c.createLinearGradient(isLeft?0:W,0,isLeft?W:0,0),
+      ['#08090b08','#08090b14','#08090b21','#08090b44','#08090bc2','#08090bff']);
+    const edge=gradient(c.createLinearGradient(0,0,0,H),['black','transparent','transparent','transparent','transparent','transparent','transparent','transparent','black']);
+    const closes=[355,337,370,315,304,282,303,270,299,275,258,300,274,258,295,273,300,265,230,215,
+      177,204,164,141,185,202,232,247,272,215,248,268,307,343,326,304,345,372,354,322,317,280,
+      244,257,208,236,256,211,255,239,288,268,293,308,283,314,333,305,317,278,264,250];
+    const quotes=closes.map((close,i)=>{
+      const open=(i?closes[i-1]:390)+rnd()*25-12;
+      return {open,close,hi:Math.min(close,open)-rnd()*32,lo:Math.max(open,close)+rnd()*32,
+        volume:24+rnd()*51+Math.abs(close-open)*.82,color:close<open?'#ea3849':'#05c17c'};
+    });
+    function candles(p){
+      const n=quotes.length;
+      for(let i=0;i<n;i++){
+        const q=quotes[i],d=i/n;
+        const speed=ease(clamp((p*1.12-d)/.12));
+        if(!speed)break;
+        const [x,y]=point(d,q.open),width=point(d+.68/n,0)[0]-x;
+        const Y=v=>y+(point(d,v)[1]-y)*speed;
+        line(c,x,Y(q.hi),x,Y(q.lo),q.color,Math.max(.55,width*.12));
+        c.fillStyle=q.color;
+        const h=Y(q.close)-y;
+        c.fillRect(x-width/2,y,width,Math.sign(h)*Math.max(1,Math.abs(h)));
+        const bottom=point(d,552)[1];
+        c.globalAlpha=.65;c.fillRect(x-width/2,bottom,width,(point(d,552-q.volume)[1]-bottom)*speed);c.globalAlpha=1;
+      }
+      for(const [days,color] of [[6,'#52ddbd'],[17,'#c9a0f9']]){
+        c.beginPath();
+        for(let i=0;i<n&&i/n<p*1.13-.065;i++){
+          let avg=0;
+          for(let j=i-days+1;j<=i;j++)avg+=j<0?420-j*5:closes[j];
+          c.lineTo(...point(i/n,avg/days));
+        }
+        c.strokeStyle=color;c.lineWidth=1.1;c.stroke();
+      }
+    }
+    const bars=[234,55,184,140,249,105,180,228,135,235,189,281,210,165,219,261,240];
+    const trend=[190,235,236,301,328,315,359,345,366,329,369,368,385,376,389,360,382];
+    function towers(p){
+      // 逐柱升起，背面与顶面沿深度方向投影，保留透明玻璃边缘。
+      for(let i=bars.length-1;i>=0;i--){
+        const d=i/bars.length,k=ease(clamp((p*1.42-(1-d))/.36));
+        if(!k)continue;
+        const [x,y]=point(d,412),w=(x-point(d+.62/bars.length,412)[0]);
+        const [X,Y]=point(d+.62/bars.length,412);
+        const z=412-(412-bars[i])*k;
+        const t=point(d,z)[1],T=point(d+.62/bars.length,z)[1];
+        const h=w*.61;
+        const glass=gradient(c.createLinearGradient(x,t,x,y),['#46c9c979','#13606260','#0b3b4199','#3da9a946']);
+        const border=gradient(c.createLinearGradient(x,t,x,y),['#a7efec','#307a7e','#2c706d']);
+        const polygon=(pts,fill)=>{
+          c.beginPath();pts.forEach(([a,b])=>c.lineTo(a,b));c.closePath();
+          c.fillStyle=fill;c.fill();c.strokeStyle=border;c.lineWidth=.72;c.stroke();
+        };
+        polygon([[X,Y],[x,y],[x,t],[X,T]],glass);
+        polygon([[x,y],[x+h,y+4],[x+h,t+4],[x,t]],'#0e353854');
+        polygon([[X,T],[x,t],[x+h,t+4],[X+h,T+4]],'#6ae4df48');
+      }
+      const n=trend.length, progress=clamp((p-.23)/.77)*(n-1);
+      const pts=trend.map((v,i)=>point(i/n,v));
+      for(let j=0;j<=progress;j++){
+        const i=n-1-j,[x,y]=pts[i];
+        if(i>0){
+          const step=clamp(progress-j);
+          line(c,x,y,x+(pts[i-1][0]-x)*step,y+(pts[i-1][1]-y)*step,'#eef3f4',1.2);
+        }
+        c.beginPath();c.arc(x,y,3.2/(1+1.3*i/n),0,tau);c.fillStyle='#fff';c.fill();
+      }
+    }
+    return p=>{
+      c.clearRect(0,0,W,H);c.drawImage(base,0,0,W,H);
+      if(isLeft)candles(p);else towers(p);
+      c.globalCompositeOperation='destination-out';c.fillStyle=mist;c.fillRect(0,0,W,H);
+      c.fillStyle=edge;c.fillRect(0,0,W,H);c.globalCompositeOperation='source-over';
+    };
+  }
+
+  // 状态与动画解耦。未拿到结果时保持等待，AI 未配置显示短横线，不额外发请求。
+  function indicators(t){
+    const connected=window.srvState==='connected';
+    const offline=window.srvState==='disconnected';
+    const message=connected?'SYSTEM ONLINE':offline?'OFFLINE':'CONNECTING';
+    if(link.textContent!==message)link.textContent=message;
+    link.classList.toggle('online',connected);
+    const quotes=window._lastSentiment?.indices||{};
+    const checks=[
+      Object.values(quotes).some(v=>Number(v?.price)>0),
+      !!document.querySelector('#sector-ma .ma-row,#concept-ma .ma-row'),
+      !!sp.scanReady,
+      sp.aiReady
+    ];
+    items.forEach((item,i)=>{
+      if(t<1840+i*215)return;
+      item.classList.toggle('sp-ok',!!checks[i]);
+      item.classList.toggle('sp-idle',i===3&&checks[i]===false);
+    });
+  }
+
+  // 单一时钟驱动入场、锁定和揭幕。图表画完即停，淡出由 #splash 的 opacity 通知主表。
+  const cues=[[230,'boot'],[1390,'sweep'],[2730,'lock']];
+  let cue=0,frame=0,closed=false,skipping=false,start=0,watchdog;
+  function finish(){
+    if(closed)return;
+    closed=true;
+    clearTimeout(watchdog);cancelAnimationFrame(frame);
+    window.removeEventListener('pointerdown',skip,true);
+    window.removeEventListener('keydown',escape,true);
+    window.removeEventListener('pagehide',finish);
+    sp.remove();root.classList.remove('splashing');
+    for(const el of sp.querySelectorAll('canvas'))el.width=0;
+    if(sp.stopAudio)sp.stopAudio();
+  }
+  function skip(){
+    if(closed||skipping)return;
+    skipping=true;
+    cancelAnimationFrame(frame);clearTimeout(watchdog);
+    watchdog=setTimeout(finish,165);
+    sp.style.transition='opacity 140ms ease-out';sp.style.opacity='0';
+    if(sp.stopAudio)sp.stopAudio();
+  }
+  function escape(e){
+    if(e.key==='Escape'&&!document.fullscreenElement){
+      e.stopImmediatePropagation();e.preventDefault();skip();
+    }
+  }
+  function play(){
+    const size=dial.offsetWidth*scale;
+    bezel(shell,0,size);bezel(rotor,1,size);bezel(light,2,size);
+    const drawLeft=market(left,true),drawRight=market(right,false),glint=wordmark();
+    let plotted=-1,lastStatus=-100,shone=false,previous=0,grace=400;
+    function draw(t){
+      const out=fade(t,3890,4620);
+      sp.style.opacity=String(1-out);
+      seed.style.opacity=String(1-fade(t,0,425));
+      const flight=Math.pow(phase(t,3890,4620),2);
+      scene.style.transform='scale('+(1+flight*.43)+')';
+      const wave=phase(t,2670,3340);
+      pulse.style.opacity=String(fade(t,2670,2760)*(1-fade(t,2760,3340))*.78);
+      pulse.style.transform='scale('+(.69+ease(wave)*.49)+')';
+      const enter=ease(phase(t,0,1560)), lock=phase(t,0,2530);
+      const turn=1-ease(lock);
+      dial.style.opacity=String(fade(t,0,530));
+      dial.style.transform='perspective(1400px) rotateX('+(1-enter)*38+'deg) scale('+(1.27-enter*.27+flight*1.87)+')';
+      shell.style.transform='rotate('+(-107*turn+out*12)+'deg)';
+      rotor.style.opacity=String(fade(t,165,710));
+      rotor.style.transform='rotate('+(206*turn-out*18)+'deg) scale('+(1-.51*(1-enter))+')';
+      light.style.opacity=String(fade(t,260,660));
+      light.style.transform='rotate('+(-310*turn+(t-2600)*.008)+'deg)';
+      const scan=fade(t,320,1260);
+      ray.style.opacity=String(scan*(.68+.32*Math.sin(t*.003)));
+      ray.style.transform='scaleX('+(.03+.97*scan)+')';
+      const approach=ease(phase(t,370,2220));
+      for(const [el,dir] of [[left,-1],[right,1]]){
+        el.style.opacity=String(fade(t,390,984));
+        el.style.transform='translateX('+dir*(1-approach)*31+'%)';
+      }
+      const p=phase(t,490,2420);
+      if(plotted<1&&(p===1||p-plotted>=.014)){
+        drawLeft(p);drawRight(p);plotted=p;
+      }
+      const name=ease(phase(t,1090,2150));
+      word.style.opacity=String(fade(t,1090,1730));
+      word.style.transform='scale('+(1.24-name*.24)+')';
+      word.style.clipPath='inset(0 '+(1-name)*50+'%)';
+      const shine=phase(t,1510,2640);
+      if(!shone&&shine>0){glint(shine);shone=shine===1;}
+      const subIn=ease(phase(t,1560,2420));
+      sub.style.opacity=String(subIn);sub.style.transform='translateY('+(1-subIn)*11+'px)';
+      link.style.opacity=String(fade(t,2540,2960));
+      items.forEach((item,i)=>{
+        const a=ease(phase(t,1760+i*215,2290+i*215));
+        item.style.opacity=String(a*(1-fade(t,3800,4270)));
+        item.style.transform='translateY('+(1-a)*15+'px)';
+      });
+      if(t-lastStatus>=95){indicators(t);lastStatus=t;}
+      while(cue<cues.length&&t>=cues[cue][0]){
+        const [at,kind]=cues[cue++];
+        if(t-at<180&&!document.hidden&&typeof window.snd==='function'){
+          try{window.snd(kind);}catch(_){}
+        }
+      }
+    }
+    function tick(now){
+      if(closed||skipping)return;
+      // 高分屏首次合成可能延后。以真正提交的帧为零点，不跳过点火段。
+      if(!start){
+        if(document.readyState==='loading'){frame=requestAnimationFrame(tick);return;}
+        start=now;
+        clearTimeout(watchdog);
+        watchdog=setTimeout(finish,5200);
+      }
+      // 冷启动首轮合成可能耗时几百毫秒。给点火段最多 400ms 余量，不补播迟到的音。
+      if(previous<500&&grace>0){
+        const lost=Math.min(grace,Math.max(0,now-start-previous-80));
+        start+=lost;grace-=lost;
+      }
+      const t=Math.max(0,now-start);
+      previous=t;
+      if(t>=4620){finish();return;}
+      try{draw(t);}catch(e){console.warn('开屏已跳过',e);finish();return;}
+      frame=requestAnimationFrame(tick);
+    }
+
+    draw(0);
+    scene.style.opacity='1';$('sp-rail').style.opacity='1';
+    frame=requestAnimationFrame(tick);
+  }
+  // 即使后台标签暂停 rAF，也不让遮罩阻塞终端。
+  watchdog=setTimeout(finish,5550);
+  window.addEventListener('pointerdown',skip,true);
+  window.addEventListener('keydown',escape,true);
+  window.addEventListener('pagehide',finish);
+  frame=requestAnimationFrame(()=>{
+    if(skipping||closed)return;
+    try{play();}catch(e){console.warn('开屏初始化失败',e);finish();}
+  });
+})();
+</script>
 
 <!-- ===== HEADER ===== -->
 <div id="hd">
@@ -2830,7 +3886,7 @@ th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offse
       <div class="mk-row"><span class="lbl">当日盈亏</span><span class="val" id="sim-pnl-day">--</span></div>
       <div class="mk-row"><span class="lbl">现金</span><span class="val" id="sim-cash">--</span></div>
       <div id="sim-positions" style="margin-top:2px"></div>
-      <div style="display:flex;gap:3px;margin-top:3px">
+      <div class="sim-actions" style="display:flex;gap:3px;margin-top:3px">
         <button class="btn sm caution-action" onclick="simReset()" style="font-size:10px;flex:1">↺ 重置</button>
         <button class="btn sm caution-action" onclick="simSellAll()" style="font-size:10px;flex:1" title="一键清仓: 按现价(服务端拉取)卖出全部持仓, 卖出前需确认">⚡ 一键清仓</button>
         <!-- v2.65 (2026-09-09): 历史收益按钮 (检查纪律与刷新之间), 弹窗贴模拟交易浮窗右缘 -->
@@ -2988,7 +4044,7 @@ th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offse
         <button class="btn sm ic" onclick="aiOpenWin()" style="color:var(--cyan);border-color:var(--cyan)" title="AI 对话 — 行情/板块/概念/代码都能问; 需要实时数据时它自己去查终端, 不给买卖建议">AI</button>
         <button class="btn sm ic" style="display:none" onclick="klineAddWatch()" title="加入自选 (v2.138 起已隐藏)">⭐</button>
         <button class="btn sm ic" id="k-sim-buy" disabled onclick="klineSimBuy()" style="border-color:var(--gold)" aria-label="模拟买入当前个股" title="请先加载个股">💰</button>
-        <button class="btn sm ic" aria-label="重置K线视窗" onclick="kWinDefault()" title="K线视窗回到默认 (最后100根)">🔄</button>
+        <button class="btn sm ic" aria-label="重置K线视窗" onclick="kWinDefault()" title="按图表宽度恢复默认K线视窗">🔄</button>
         <button class="btn sm ic" id="btn-winlock" aria-label="锁定或解锁K线数量" onclick="kWinLock()" title="锁定当前K线数量级 — 切换标的保持这个数量 · 锁定后仍可缩放 · 再点一次解锁">🔓</button>
         <!-- v2.414 (用户 m12308 提出 / m12706 改成 TSP 口径): 成交密集区开关 ——
              紧挨「锁定K线」右侧、MA5 左侧。图标 ▦ = 一格一格的价位筹码堆, 贴合这排图标按钮。
@@ -3035,8 +4091,8 @@ th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offse
   <div id="pnl-bottom">
     <div class="news-tick" id="news-tick-l" onclick="newsOpenWin()" title="单击: 打开/关闭新闻窗口 · 要闻 (财联社 A/B级+置顶 · 同花顺 import≠0) · 自动慢滚, 悬停暂停"><div id="news-tick-l-in"><div class="nt-empty">单击获取新闻</div></div></div>
     <div id="log-zone">
-      <span style="color:var(--cyan);font-size:9px;line-height:15px;flex:0 0 auto">⬡</span>
-      <span id="term-msg" style="font-size:9px;line-height:15px;color:var(--tx1);flex:0 0 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center">BS King Quant Terminal v2.0 · 六大验证理论 · 33条量化规则 · 就绪</span>
+      <span class="log-caption">系统日志</span>
+      <span id="term-msg">BS King Quant Terminal v3.7.0 · 六大验证理论 · 33条量化规则 · 就绪</span>
     </div>
     <div class="news-tick" id="news-tick-r" onclick="newsOpenWin()" title="单击: 打开/关闭新闻窗口 · 快讯 (其余全量) · 自动慢滚, 悬停暂停"><div id="news-tick-r-in"><div class="nt-empty">单击获取新闻</div></div></div>
   </div>
@@ -3065,7 +4121,8 @@ v2.114: 数据 = 服务端 /api/news, **自动轮询** —— 开终端/刷新�
 <div id="news-win" style="display:none;flex-direction:column;position:fixed;z-index:9997;background:var(--win);border:1px solid var(--bd2);box-shadow:0 0 24px var(--sh-lg);border-radius:6px;overflow:hidden">
   <div style="display:flex;align-items:center;gap:8px;padding:3px 10px;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0">
     <span class="nd-act" id="btn-news-back" onclick="newsBackList()" style="display:none" title="返回列表 (ESC)">← 返回列表</span>
-    <span style="font-size:11px;font-weight:700;color:var(--cyan)">新闻</span>
+    <span class="frame-title">新闻</span>
+    <button type="button" class="btn sm" id="btn-news-ask" style="display:none" onclick="newsAsk()" title="将这条新闻原文带入 AI 对话，编辑后发送">追问</button>
     <button class="btn sm" id="btn-news-fetch" onclick="newsFetch(true)" style="font-size:9px;padding:1px 8px;color:var(--cyan);border-color:var(--cyan)" title="重新拉取: 财联社 5×50 + 同花顺 3×100 → 合并去重 (约 3~4 秒)">⟳ 获取新闻</button>
     <span id="news-meta" style="font-size:9px;color:var(--tx3)">--</span>
     <span style="flex:1"></span>
@@ -3073,7 +4130,7 @@ v2.114: 数据 = 服务端 /api/news, **自动轮询** —— 开终端/刷新�
   </div>
   <!-- v2.122: 分类按钮。源段互斥 / 标签段可叠加 —— 两段是**两种切法**, 别混成一行。 -->
   <div id="news-chips">
-    <span class="nw-chip" id="nwc-src-all"  onclick="newsSetSrc('all')">全部</span>
+    <span class="nw-chip on" id="nwc-src-all"  onclick="newsSetSrc('all')">全部</span>
     <span class="nw-chip" id="nwc-src-cls"  onclick="newsSetSrc('cls')">财联社</span>
     <span class="nw-chip" id="nwc-src-ths"  onclick="newsSetSrc('ths')">同花顺</span>
     <span class="nw-sep"></span>
@@ -3094,6 +4151,7 @@ v2.114: 数据 = 服务端 /api/news, **自动轮询** —— 开终端/刷新�
       <div id="nd-title"></div>
       <div id="nd-meta"></div>
       <div id="nd-body"></div>
+      <details id="nd-earlier" hidden><summary></summary><div></div></details>
     </div>
     <div id="nd-stat">连接 AI…</div>
     <div id="nd-ai"></div>
@@ -3118,8 +4176,8 @@ news/bk/ma/pma 那四个 (见 aiCloseSiblings)。
 也绝不调 swap_ai() —— 数据源那边的「主备切换」是另一回事, 两者互不影响。
 窗口**禁拖拽** (几何算出来的, 拖了下次开就散了; 与 bk-win 同规)。 -->
 <div id="ai-win" style="display:none;flex-direction:column;position:fixed;z-index:9998;background:var(--win);border:1px solid var(--bd2);box-shadow:0 0 24px var(--sh-lg);border-radius:6px;overflow:hidden">
-  <div style="display:flex;align-items:center;gap:8px;padding:3px 10px;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0">
-    <span style="font-size:11px;font-weight:700;color:var(--cyan)">AI 对话</span>
+  <div class="chat-bar">
+    <span class="frame-title">AI 对话</span>
     <!-- 位置切换: ← 压在 → 上面 (用户指定的"两个箭头上下重叠")。当前那个亮青。 -->
     <button class="btn sm ic" id="btn-ai-pos" onclick="aiTogglePos()"
       style="display:flex;flex-direction:column;justify-content:center;gap:0;line-height:1;padding:1px 5px"
@@ -3128,17 +4186,18 @@ news/bk/ma/pma 那四个 (见 aiCloseSiblings)。
     <span class="win-close" aria-label="关闭窗口" onclick="aiCloseWin()" style="cursor:pointer;font-size:11px;color:var(--tx2);padding:0 4px" title="关闭 (ESC)">✕</span>
   </div>
   <div id="ai-msgs" style="flex:1;min-height:0;overflow-y:auto;padding:6px 8px;font-size:10px"></div>
-  <div style="flex-shrink:0;border-top:1px solid var(--bd);padding:4px 6px;background:var(--bg2)">
-    <div style="display:flex;gap:4px;align-items:flex-end">
-      <textarea id="ai-inp" rows="1" placeholder="问点什么…  (Enter 发送 · Shift+Enter 换行)"
+  <div class="chat-compose">
+      <div id="ai-ref" hidden><span></span><button class="btn sm" type="button" onclick="aiReference(null)" aria-label="移除新闻引用">✕</button></div>
+    <div style="display:flex;gap:7px;align-items:flex-end">
+      <textarea id="ai-inp" rows="1" placeholder="输入问题…  Enter 发送，Shift+Enter 换行"
         onkeydown="aiKey(event)" oninput="aiGrow()"
         style="flex:1;min-width:0;resize:none;background:var(--bg3);border:1px solid var(--bd2);color:var(--tx);font-family:var(--mono);font-size:10px;padding:3px 6px;border-radius:3px;outline:none;line-height:1.6;max-height:120px"></textarea>
       <button class="btn sm" id="ai-send" onclick="aiSendOrStop()" style="flex-shrink:0;padding:3px 10px">发送</button>
     </div>
-    <div style="display:flex;gap:5px;align-items:center;margin-top:3px">
+    <div class="chat-settings">
       <span style="font-size:9px;color:var(--tx3)" title="这是聊天窗口自己的选择, 不影响 ⚙ 设置里的主/备">模型</span>
-      <button class="btn sm" id="ai-slot-primary" onclick="aiSetSlot('primary')" style="padding:1px 8px" title="主模型 (智谱, 免费档)">主</button>
-      <button class="btn sm" id="ai-slot-backup" onclick="aiSetSlot('backup')" style="padding:1px 8px" title="备用模型 (DeepSeek, **付费**)">备</button>
+      <button class="btn sm" id="ai-slot-primary" onclick="aiSetSlot('primary')" style="padding:1px 8px" title="主模型（以设置为准）">主</button>
+      <button class="btn sm" id="ai-slot-backup" onclick="aiSetSlot('backup')" style="padding:1px 8px" title="备用模型（以设置为准）">备</button>
       <span id="ai-slot-hint" style="font-size:9px;color:var(--tx3)"></span>
       <span style="flex:1"></span>
       <span onclick="aiClear()" style="cursor:pointer;font-size:9px;color:var(--tx3)" title="清空对话 (不动位置和模型选择)">清空</span>
@@ -3399,7 +4458,7 @@ function clr(v,t='pct'){if(v==null)return'';if(t==='pct')return v>0?'up':(v<0?'d
 //   refreshPrices() 刷实时价时只写 r.change_pct ⇒ 现价跟着动、涨幅永远停在扫描那一刻 (用户报的就是这个)。
 //   取 change_pct 优先 (刷过/落盘回写过的都新), 没有才回落 pct (从没刷过的旧槽)。
 function rowPct(r){if(!r)return null;return (r.change_pct!=null)?r.change_pct:(r.pct!=null?r.pct:null)}
-async function api(p,signal){try{var r=await fetch(API+p,signal?{signal:signal}:undefined);var d=await r.json();onApiOk();return d}catch(e){onApiFail();return{_err:e.message}}}
+async function api(p,signal){try{var r=await fetch(API+p,signal?{signal:signal}:undefined);var d=await r.json();onApiOk();return d}catch(e){if(!(signal&&signal.aborted)&&e.name!=='AbortError')onApiFail();return{_err:e.message}}}
 async function post(p,b){try{var r=await fetch(API+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});var d=await r.json();onApiOk();return d}catch(e){onApiFail();return{_err:e.message}}}
 // v2.14 (2026-08-27): 服务器连接状态机 — connected/disconnected/reconnecting
 // 任何请求失败连续3次才判断开(单次超时不误报); 成功一次减一档
@@ -3421,53 +4480,67 @@ function setSrvState(st,force){
     if(btn){btn.style.opacity='1';btn.style.borderColor='var(--orange)';btn.style.color='var(--orange)'}
   }
 }
+// v3.5.2 只有本机探活失败才算掉线。慢行情、切股票取消和解析失败均不是断线证据。
+var healthPending=null,healthEpoch=0,healthNext=0;
+async function healthPid(){
+  var ctl=new AbortController(),timer=setTimeout(function(){ctl.abort()},3500);
+  try{
+    var r=await fetch(API+'/api/health',{cache:'no-store',signal:ctl.signal});
+    var d=await r.json();
+    return r.ok&&d.ok?d.pid:0;
+  }catch(e){return 0}
+  finally{clearTimeout(timer)}
+}
 function onApiFail(){
-  srvFailStreak=Math.min(3,srvFailStreak+1);
-  if(srvFailStreak>=3){
-    if(backendOnline){backendOnline=false;term('⚠ 服务器已断开','err')}
-    if(srvState!=='reconnecting')setSrvState('disconnected');
-  }
+  if(srvState==='reconnecting'||healthPending||Date.now()<healthNext)return;
+  var epoch=healthEpoch;
+  healthPending=healthPid().then(function(pid){
+    if(epoch!==healthEpoch||srvState==='reconnecting')return;
+    if(pid){onApiOk();return}
+    healthNext=Date.now()+1200;
+    if(++srvFailStreak>=3){
+      if(backendOnline)term('⚠ 本地服务连续三次未响应','err');
+      backendOnline=false;setSrvState('disconnected');
+    }
+  }).finally(function(){healthPending=null});
+  return healthPending;
 }
 function onApiOk(){
-  if(srvFailStreak>0){srvFailStreak--;return}  // 成功一次抵消一次失败
+  healthEpoch++;healthNext=0;srvFailStreak=0;
+  if(srvState==='reconnecting')return;
   if(!backendOnline){
     backendOnline=true;setSrvState('connected');term('✓ 已自动重连','ok');loadInitData();
-  }else if(srvState==='disconnected'){
-    setSrvState('connected');
-  }
+  }else if(srvState!=='connected')setSrvState('connected');
 }
 async function reconnectServer(){
+  if(srvState==='reconnecting')return;
   setSrvState('reconnecting');
-  term('⏳ 请求服务器重启...','warn');
+  healthEpoch++;
+  var old=await healthPid();
+  if(!old){
+    setSrvState('disconnected',true);backendOnline=false;
+    term('本地服务暂未响应，等待自动恢复','warn');return;
+  }
+  term('⏳ 正在重启服务…','warn');
+  var ctl=new AbortController(),timer=setTimeout(function(){ctl.abort()},4000);
   try{
-    var r=await fetch(API+'/api/restart');
-    var d=await r.json();
-    term('✓ '+d.msg,'ok');
-  }catch(e){term('✗ 重启请求失败: 服务器可能已完全离线, 需手动启动','err')}
-  // 新进程约3秒接管 → 1.5秒快速探测直到恢复 (直接用fetch, 不污染fail streak)
-  if(window._hbFast){clearInterval(window._hbFast);window._hbFast=null}
-  window._hbFast=setInterval(async function(){
-    try{
-      var r=await fetch(API+'/api/status',{cache:'no-store'});
-      if(r.ok){
-        clearInterval(window._hbFast);window._hbFast=null;
-        setSrvState('connected');backendOnline=true;
-        term('✓ 服务器重启完成','ok');
-        loadInitData();
-      }
-    }catch(e){}
-  },1500);
-  // 15秒兜底: 连不上则说明重启失败
-  setTimeout(function(){
-    if(window._hbFast){
-      clearInterval(window._hbFast);window._hbFast=null;
-      setSrvState('disconnected',true);
-      term('✗ 重启失败: 请检查 watchdog 进程或手动启动 server.py','err');
-    }
-  },15000);
+    var r=await fetch(API+'/api/restart',{signal:ctl.signal});
+    if(!r.ok)throw new Error();
+  }catch(e){term('重启请求未确认，正在检查服务…','warn')}
+  finally{clearTimeout(timer)}
+  var until=Date.now()+20000,pid=0;
+  while(Date.now()<until){
+    await new Promise(function(resolve){setTimeout(resolve,1000)});
+    pid=await healthPid();
+    if(pid&&pid!==old)break;
+  }
+  backendOnline=!!pid;
+  setSrvState(pid?'connected':'disconnected',true);
+  if(pid&&pid!==old){
+    onApiOk();term('✓ 服务已重启','ok');loadInitData();
+  }else term(pid?'原服务仍在线，重启未完成':'服务尚未恢复，等待自动重连','warn');
 }
-// P3-6 fix: 原CSS用`#term .msg.err`后代选择器但#term与.msg都不存在 → 彩色消息从未显示(全灰)
-// 直接内联颜色; 原#term-time元素不存在, 死代码已删
+
 function term(m,c){if(c==='err'&&typeof snd==='function')snd('err');var e=$('term-msg');if(!e)return;e.textContent=m;e.style.color=c==='err'?'var(--red)':(c==='ok'?'var(--green)':(c==='warn'?'var(--orange)':'var(--tx1)'))}
 
 // ---- GLOBALS ----
@@ -4510,6 +5583,15 @@ function bsTipBox(){
   if(!el){el=document.createElement('div');el.id='bs-tip';document.body.appendChild(el);}
   return el;
 }
+// 首次显示立即定位，连续移动每帧只测量并定位一次。
+var _bsMoveFrame=null;
+function bsQueueMove(){
+  if(_bsMoveFrame!==null)return;
+  _bsMoveFrame=requestAnimationFrame(function(){
+    _bsMoveFrame=null;
+    if(_bsOwner&&_bsOwner.isConnected)bsTipMove({clientX:_bsX,clientY:_bsY});
+  });
+}
 function bsTipMove(e){
   var el=document.getElementById('bs-tip'); if(!el||el.style.display!=='block')return;
   var w=el.offsetWidth,h=el.offsetHeight,x=e.clientX+14,y=e.clientY+18;
@@ -4532,6 +5614,7 @@ function bsTipShowAt(x,y){                            // v2.131c: 唯一真相 =
   bsTipMove({clientX:x,clientY:y});
 }
 function bsTipOff(){
+  if(_bsMoveFrame!==null){cancelAnimationFrame(_bsMoveFrame);_bsMoveFrame=null;}
   var el=document.getElementById('bs-tip'); if(el)el.style.display='none';
   _bsOwner=null;
 }
@@ -4559,7 +5642,7 @@ document.addEventListener('mouseover',function(e){
 },true);
 document.addEventListener('mousemove',function(e){
   _bsX=e.clientX; _bsY=e.clientY;
-  if(_bsOwner&&_bsOwner.isConnected){bsTipMove(e);return;}                          // 有宿主 → 正常跟光标
+  if(_bsOwner&&_bsOwner.isConnected){bsQueueMove();return;}                          // 有宿主 → 正常跟光标
   var now=Date.now(); if(now-_bsLastHit<60)return; _bsLastHit=now;                  // v2.131c: 没宿主 → 60ms 节流按坐标找回
   bsTipShowAt(e.clientX,e.clientY);
 },true);
@@ -4582,7 +5665,7 @@ function dismissButtonTip(){ _bsWanted=false; bsTipOff(); }
 window.addEventListener('contextmenu',dismissButtonTip,true);
 window.addEventListener('mousedown',dismissButtonTip,true);   // 一按就收 (原生 title 也是这脾气)
 setInterval(function(){                              // v2.131d: 看门狗 —— 指针还在提示格上, 谁把它弄没了都自己长回来
-  if(!_bsWanted||_bsX<0)return;
+  if(document.hidden||!_bsWanted||_bsX<0)return;
   bsTipShowAt();
 },500);
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bsSweep);else bsSweep();
@@ -4855,8 +5938,14 @@ function idxTipHTML(k){
   return h;
 }
 function showIdxTip(e,k){showTip(e,idxTipHTML(k));}
-async function fetchSentiment(){
-  var s=await api('/api/sentiment');
+var sentimentPending=null;
+function fetchSentiment(){
+  if(!sentimentPending)sentimentPending=updateSentiment().finally(function(){sentimentPending=null});
+  return sentimentPending;
+}
+async function updateSentiment(){
+  var ctl=new AbortController(), timer=setTimeout(function(){ctl.abort()},25000),s;
+  try{s=await api('/api/sentiment',ctl.signal)}finally{clearTimeout(timer)}
   if(s._err)return;
   // 更新指数趋势标签
   _IDXH=s.index_hist||_IDXH;   // v2.70: 悬停浮窗数据 (须在 renderIndices 前就位)
@@ -4869,7 +5958,7 @@ async function fetchSentiment(){
   // (上证/深证成指=上升趋势→对应市场牌放行; 状态变化才重渲染表格)
   applyTierFlags(s.tier);
   // v2.3 RSRS四模式 (从 /api/status 拉, 独立刷新)
-  refreshRSRS();
+  // RSRS 已随状态轮询返回，不重复发请求。
 
   _HIST=s.macro_hist||_HIST;          // v2.63: 浮窗历史 (两个浮窗共用)
   var sc=s.score, color=sc>=50?'var(--up)':(sc>=35?'var(--gold)':'var(--dn)');
@@ -4893,8 +5982,7 @@ async function fetchSentiment(){
 }
 
 // v2.3 RSRS 四模式顶栏显示 (可回退: 只加显示, 不影响选股)
-async function refreshRSRS(){
-  var st=await api('/api/status');
+function refreshRSRS(st){
   if(st._err||!st.rsrs)return;
   if(st.macro_hist)_HIST=st.macro_hist;      // v2.63: 浮窗历史 (与 /api/sentiment 同一个 view)
   var r=st.rsrs, mode=r.mode||'未知';
@@ -4906,6 +5994,7 @@ async function refreshRSRS(){
 // 原先这 4 行在 startIndexRefresh 与 loadInitData 里**各写一份**, 已经漂过一次 (P2-1),
 // 加第 7 态时再抄两份迟早对不上 —— 收成一个函数。
 function applyStatusChip(s){
+  refreshRSRS(s);
   // v2.171 (2026-10-22 m01235): 把"是否正在开市"落到全局 —— 实时刷新的盘中闸要用。
   //   放在下面 `if(!st)return` **之前**, 否则状态灯节点缺失时这俩值永远不更新。
   window._isTrading=!!s.is_trading;
@@ -4966,11 +6055,14 @@ function startIndexRefresh(status){
 // ---- INIT (v2.4: 自动重连 — 断连后心跳检测, 恢复自动加载数据) ----
 var backendOnline=true,_heartbeatTimer=null,_clockTimer=null;
 
-async function loadInitData(){
-  var s=await api('/api/status');
+async function loadInitData(initial){
+  var s=initial||await pollStatus487(false);
   if(s._err)return;
 
-  // 等情绪数据回来再渲染指数 (带趋势判断)
+  const opening=document.getElementById('splash');
+  if(opening)opening.scanReady=typeof s.scan?.running==='boolean';
+  // 首屏复用状态请求已有的国内报价，完整快照返回后再补趋势与海外指数。
+  if(!window._lastSentiment&&s.indices&&Object.keys(s.indices).length)renderIndices(s.indices,{});
   fetchSentiment();
   startIndexRefresh(s.trading_status);
 
@@ -5087,39 +6179,22 @@ function startHeartbeat(){
       if(window._closed477!==(s.session||''))window._viewRev477='';
       window._closed477=s.session||'';
     }
-    if(s._err){
-      if(srvFailStreak>=3&&backendOnline){
-        backendOnline=false;
-        setSrvState('disconnected');
-        term('⚠ 服务器已断开, 可点"重连服务器"按钮','err');
-      }
-    }else{
-      if(!backendOnline){
-        backendOnline=true;
-        setSrvState('connected');
-        term('✓ 已自动重连','ok');
-        loadInitData();
-      }else{
-        setSrvState('connected');
-      }
-    }
+    if(s._err)onApiFail();
+    else if(!indexTimer&&s.trading_status&&srvState!=='reconnecting')loadInitData(s);
   },10000);
 }
 
 async function init(){
   term('连接后端...');
-  var s=await api('/api/status');
+  var s=await pollStatus487(false);
   if(s._err){
-    term('✗ 后端离线, 自动重连中...','err');
-    backendOnline=false;
-    setSrvState('disconnected');
-    startHeartbeat();
-    return;
+    term('状态暂未返回，正在检查本地服务…','warn');
+    onApiFail();
+  }else{
+    backendOnline=true;setSrvState('connected');
+    term('✓ 就绪 | '+s.time+' | '+s.trading_status,'ok');
+    await loadInitData(s);
   }
-  backendOnline=true;
-  setSrvState('connected');
-  term('✓ 就绪 | '+s.time+' | '+s.trading_status,'ok');
-  await loadInitData();
 
   // v2.12 滚动加载: 结果区滚到底自动加载更多 (每次+30; 支持扫描结果+板块下钻)
   var tblWrap=$('tbl-wrap');
@@ -5233,7 +6308,9 @@ function bkGeo(){
   var c=$('pnl-ctr').getBoundingClientRect();
   var h=$('sma-pnl-hd').getBoundingClientRect();
   var b=$('pnl-bottom').getBoundingClientRect();
-  return {left:c.left,width:c.width,top:h.top,height:b.top-h.top};
+  // 矮屏或左栏滚动后也应留出足够的列表高度。
+  var y=Math.max(c.top,Math.min(h.top,b.top-340));
+  return {left:c.left,width:c.width,top:y,height:b.top-y};
 }
 function bkOpenWin(kind,force){
   if(escWinOpen('news-win'))newsCloseWin();   // v2.111: 两者都盖中栏 → 互斥
@@ -5280,12 +6357,14 @@ function bkBindResize(){ // 窗口常开时窗口尺寸随视口变化重对齐 
   if(bkSt.boundResize)return;bkSt.boundResize=true;
   window.addEventListener('resize',function(){
     // v2.56d: bk弹窗 与 行业/概念全量弹窗(ma-modal) 共用同锚点几何, 哪个开着就重定位哪个
-    var g=bkGeo();
-    var b=$('bk-win');if(b&&b.style.display!=='none'){
+    var b=$('bk-win'),m=$('ma-modal');
+    var showB=b&&b.style.display!=='none',showM=m&&m.style.display!=='none';
+    var g=(showB||showM)?bkGeo():null;
+    if(showB){
       b.style.left=g.left+'px';b.style.width=g.width+'px';
       b.style.top=g.top+'px';b.style.height=g.height+'px';
     }
-    var m=$('ma-modal');if(m&&m.style.display!=='none'){
+    if(showM){
       m.style.left=g.left+'px';m.style.width=g.width+'px';
       m.style.top=g.top+'px';m.style.height=g.height+'px';
     }
@@ -5321,9 +6400,9 @@ function bkRender(cols){
         +'<span class="bk-dot" style="background:'+bkDotColor(x.status,x.bullish_pct)+'"></span>'
         +'<span class="nm" style="color:var(--tx0)">'+x.name+'</span>'
         +(x.status?'<span style="color:var(--tx3);flex-shrink:0">'+nm+'</span>':'')
-        +'<span style="color:var(--up);flex-shrink:0">+'+x.dist_pct+'%</span>'
-        +'<span style="color:var(--tx3);flex-shrink:0">'+String(x.bdate||'').slice(5)+'</span>'
-        +(x.is_new?'<span style="color:var(--gold);flex-shrink:0">★</span>':'')
+        +'<span class="bk-dist" style="color:var(--up);flex-shrink:0">+'+x.dist_pct+'%</span>'
+        +'<span class="bk-date" style="color:var(--tx3);flex-shrink:0">'+String(x.bdate||'').slice(5)+'</span>'
+        +'<span class="bk-new">'+(x.is_new?'★':'')+'</span>'
         +'</div>';
     });
     s+='</div></div>';
@@ -5757,6 +6836,9 @@ function _batchFinish(me){
 
 function listenSSE(){
   var es=new EventSource(API+'/api/stream');
+  es.addEventListener('init',function(e){
+    if(!JSON.parse(e.data).running)es.close(); // 已结束的任务交由现有轮询收尾
+  });
   es.addEventListener('progress',function(e){
     if(window._batch)return;   // v2.110: 批量期间进度条归 _batchProg (写"第N/M个")
     var d=JSON.parse(e.data);
@@ -5776,10 +6858,11 @@ function listenSSE(){
     sndScan(d.count);   // v2.94: 扫描完成音 (与轮询共用窗口去重)
   });
   es.addEventListener('error',function(e){
+    if(!e.data)return;
     try{var d=JSON.parse(e.data);term('✗ '+d.msg,'err')}catch(ex){term('✗ 扫描出错','err')}
     es.close();
   });
-  es.onerror=function(){es.close();term('⚠ SSE推送中断, 3秒轮询兜底继续监听','warn')};
+  es.onerror=function(e){if(e.data)return;es.close();term('⚠ 扫描推送中断，继续轮询进度','warn')};
 }
 
 async function loadResults(){
@@ -6868,6 +7951,9 @@ function simWinOpened(){return $('sim-win-body').contains($('sim-panel'))}
 
 // v2.31 (2026-09-01): 无弹出按钮 — 点击模拟交易模块头部任意位置切换弹出/收回
 function toggleSimWin(){if(simWinOpened())closeSimWin();else openSimWin()}
+function fitFloatingPanel(x,y,width,height,vw,vh){
+  return {x:Math.max(0,Math.min(x,vw-width)),y:Math.max(0,Math.min(y,vh-height))};
+}
 function openSimWin(){
   // v2.306 (2026-11-14 用户 m17208): 11 个窗口互斥 —— 后开的关掉先开的
   try{ if(typeof closeSiblings==='function') closeSiblings('sim'); }catch(e){}
@@ -6890,7 +7976,7 @@ function openSimWin(){
     if(hd){var hy=hd.getBoundingClientRect();ty=Math.max(0,Math.min(hy.bottom,window.innerHeight-100));}
     win.style.left=lx+'px';win.style.top=ty+'px';win.style.right='auto';
     win.style.maxHeight='calc(100vh - '+ty+'px - 8px)';
-    var bd=$('sim-win-body');if(bd)bd.style.maxHeight='calc(100vh - '+ty+'px - 34px)';
+    var bd=$('sim-win-body');if(bd)bd.style.maxHeight='calc(100vh - '+ty+'px - 42px)';
   }catch(e){}
   winPop(win);                             // v2.81: 从 sim-hd 处弹出
   hdHi('sim-hd', true, '--tx0');           // v2.293: 标题高亮 (颜色跟随标题字色)
@@ -6926,9 +8012,8 @@ function closeSimWin(){
   document.addEventListener('mousemove',function(e){
     if(!dragging)return;
     var x=e.clientX-ox,y=e.clientY-oy;
-    x=Math.max(0,Math.min(x,window.innerWidth-60));
-    y=Math.max(0,Math.min(y,window.innerHeight-40));
-    win.style.left=x+'px';win.style.top=y+'px';win.style.right='auto';
+    var pos=fitFloatingPanel(x,y,win.offsetWidth,win.offsetHeight,window.innerWidth,window.innerHeight);
+    win.style.left=pos.x+'px';win.style.top=pos.y+'px';win.style.right='auto';
   });
   document.addEventListener('mouseup',function(){dragging=false});
 })();
@@ -6960,7 +8045,8 @@ async function openHistWin(){
   if(left+wd>window.innerWidth-8)left=Math.max(8,wr.left-wd-8);
   var avail=Math.max(360,window.innerHeight-top-8);
   var ht=histSize.h?Math.min(histSize.h,avail):Math.min(Math.max(430,wr.height),avail);
-  bw.style.left=left+'px';bw.style.top=top+'px';
+  var placed=fitFloatingPanel(left,top,wd,ht,window.innerWidth,window.innerHeight);
+  bw.style.left=placed.x+'px';bw.style.top=placed.y+'px';
   bw.style.width=wd+'px';bw.style.height=ht+'px';
   bw.style.display='flex';
   if(!wasOpen)winPop(bw);                  // v2.81: 从「📈历史收益」/⟳ 按钮处弹出 (锚点自动判定是哪一个); 仅首次开窗播
@@ -7215,6 +8301,38 @@ document.addEventListener('keydown', function(e){
   if(e.key==='ArrowLeft'){ e.preventDefault(); stkNav(-1); }
   else if(e.key==='ArrowRight'){ e.preventDefault(); stkNav(1); }
 });
+// v3.5.3 全屏状态由浏览器维护，原生 Esc 可能不会下发给页面。
+function syncTerminalFullscreen(){
+  var btn=$('btn-fullscreen');
+  if(!btn)return;
+  var on=!!document.fullscreenElement;
+  btn.textContent=on?'退出全屏':'进入全屏';
+  btn.setAttribute('aria-pressed',String(on));
+  btn.disabled=!on&&!document.fullscreenEnabled;
+  btn.title=btn.disabled?'当前窗口不支持全屏':'按 Esc 退出全屏';
+}
+async function toggleTerminalFullscreen(){
+  try{
+    if(document.fullscreenElement)await document.exitFullscreen();
+    else{
+      await document.documentElement.requestFullscreen({navigationUI:'hide'});
+      closeDSWin();
+    }
+  }catch(err){
+    term('全屏切换失败，请确认当前窗口允许全屏后重试','warn');
+  }finally{syncTerminalFullscreen();}
+}
+document.addEventListener('fullscreenchange',function(){
+  escBareReset();
+  syncTerminalFullscreen();
+});
+window.addEventListener('keydown',function(e){
+  if(e.key!=='Escape'&&e.keyCode!==27)return;
+  if(!document.fullscreenElement&&!e.repeat)return;
+  e.stopImmediatePropagation();
+  escBareReset();
+  if(document.fullscreenElement&&!e.repeat)document.exitFullscreen().catch(function(){});
+},true);
 function escHandler(e){
   if(e.key!=='Escape'&&e.keyCode!==27)return;
   var a=document.activeElement;   // 输入框聚焦 → 先收输入, 不关窗
@@ -7484,30 +8602,17 @@ var NEWS_ZOOM=[1,1.25,1.5,1.75,2];
 var NEWS_ZOOM_KEY='qt_news_zoom';
 var _nzIdx=0;
 
-/* 正文块高度上限: 按**窗口实际高度**反算, 不写死。
-   账: 窗口高 − chips(19) − 标题/meta/状态行(实测 offsetHeight) − AI 区保底 3 行 − 边距
-       ⇒ 2 档时正文不会撑满整窗把 #nd-ai 压成 0 高 (纯 CSS 等比就会)。
-   列表态下 #news-detail 是 display:none, 量到的都是 0 ⇒ 退回 552×f (打开详情时会再算一次)。 */
+/* 详情实际可用高度已经扣除了工具栏和筛选栏。列表态不测量。 */
 function newsZoomFit(){
-  var b=$('nd-body'),w=$('news-win');
-  if(!b||!w)return;
-  var f=NEWS_ZOOM[_nzIdx];
-  var cap=Math.round(552*f);                  // 默认: 18 行设计 × 系数
-  if(w.clientHeight>0){
-    var t=$('nd-title'),m=$('nd-meta'),s=$('nd-stat');
-    var fixedH=(t?t.offsetHeight:0)+(m?m.offsetHeight:0)+(s?s.offsetHeight:0);
-    var aiMin=Math.round(30*f*3);             // AI 区保底 3 行
-    var avail=w.clientHeight-19-fixedH-16;    // 19 = chips 栏, 16 = 各处 padding 合计
-    if(cap>avail){
-      /* 空间不够: 正文和 AI 区分。**正文优先拿 6 成**, AI 至少 3 行。
-         为什么不是各一半: 用户放大是在读正文, 让正文多两行比让 AI 区多两行有用;
-         也不能让正文全拿 —— 2 档时纯 CSS 等比(1104px)会把 AI 区压成 0 高, 分析结果直接消失。
-         只有 1 档时 `cap>avail` 不成立 ⇒ 仍是 552px, 与 v2.192 完全一致, 不动现状。 */
-      var room=avail-aiMin;
-      cap=Math.max(120,Math.round(Math.min(room,avail*0.6)));
-    }
-  }
-  b.style.maxHeight=cap+'px';
+  var b=$('nd-body'), detail=$('news-detail'), hd=$('nd-hd');
+  var win=$('news-win');
+  if(!win||!win.clientHeight||!b||!detail||!hd||!detail.clientHeight)return;
+  // 按实际可读区域分配高度，长标题或大字号时整块新闻可以滚动。
+  var f=NEWS_ZOOM[_nzIdx], stat=$('nd-stat');
+  var available=detail.clientHeight-(stat?stat.offsetHeight:0);
+  var reserve=Math.min(Math.round(90*f)+25,Math.round(available*0.48));
+  hd.style.maxHeight=Math.min(available-reserve,Math.round(detail.clientHeight*0.65))+'px';
+  b.style.maxHeight='none';
 }
 
 function newsZoomApply(){
@@ -7576,7 +8681,7 @@ function newsRenderList(){
       +' · 窗口 '+win.length+(d.cached?' · 缓存 ':' · ')+newsHM(d.ts)
       +(d.warn?' · ⚠ '+d.warn:'');
   }
-  $('news-meta').textContent='全池 '+d.items.length+' · 窗口 '+win.length
+  else $('news-meta').textContent='全池 '+d.items.length+' · 窗口 '+win.length
     +' · 要闻 '+sp.hot.length+(d.cached?' · 缓存 ':' · ')+newsHM(d.ts)
     +(d.warn?' · ⚠ '+d.warn:'');
   if(!win.length){
@@ -7590,9 +8695,9 @@ function newsRenderList(){
     var isC=x.src==='cls',sc=isC?'var(--up)':'var(--gold)';
     // v2.122: ⚡ = AI 判为有影响。**只给标记不给方向** —— 实测方向仍不稳, 不画成结论;
     //   理由放 tooltip, 用户自己看链条站不站得住。
-    var im=x.imp,impTip=(im&&im.i)?('AI: 有影响 · '+(im.d===1?'利好':im.d===-1?'利空':'中性')
+    var im=x.imp,impTip=(im&&im.i)?('AI: 有影响 · '+(im.d===1?'利好':im.d===-1?'利空':'双向 / 中性 / 待定')
         +' · '+({3:'强',2:'中',1:'弱'}[im.s]||'?')+'·'+({3:'大盘级',2:'板块级',1:'个股级'}[im.l]||'?')
-        +(im.w?' · '+im.w:'')):(im?'AI: 无影响'+(im.w?' · '+im.w:''):'');
+        +(im.w?' · '+im.w:'')):(im?(im.w==='纯行情播报（本地规则）'?im.w:'AI: 无影响'+(im.w?' · '+im.w:'')):'');
     return '<div class="nw-row" data-id="'+escAttr(x.id)+'" style="cursor:pointer" title="查看 AI 分析（无缓存时会自动分析）'
         +(impTip?'&#10;'+escAttr(impTip):'')+'">'
       + '<span class="nw-t">'+newsHM(x.t)+'</span>'
@@ -7628,6 +8733,8 @@ function newsScoreStat(){
         why='未配置可用 Key ('+nm+')';
       }
     }
+    const opening=document.getElementById('splash');
+    if(opening)opening.aiReady=!why;
     if(why!==NTO_NA_WHY){
       NTO_NA_WHY=why;
       if(why){
@@ -8296,7 +9403,8 @@ function newsOpenDetail(id){
   if(!x)return;
   var l=$('news-list');
   AI.scroll=l?l.scrollTop:0;              // 记下位置, 返回时归位
-  AI.id=id;AI.open=true;AI.buf='';
+  AI.id=id;AI.open=true;AI.buf='';AI.source=x;
+  $('btn-news-ask').style.display='';
   l.style.display='none';
   $('news-detail').style.display='flex';
   $('btn-news-back').style.display='';
@@ -8318,11 +9426,16 @@ function newsOpenDetail(id){
   bd.style.display=bt?'block':'none';
   var el=$('nd-ai');el.textContent='';el.className='';
   $('nd-stat').textContent='连接 AI…';
+  $('nd-hd').scrollTop=0;
+  bd.scrollTop=0;
+  el.scrollTop=0;
   aiRun(false);
+  newsZoomFit();
 }
 function newsBackList(){
   aiClose();
-  AI.open=false;AI.buf='';
+  AI.open=false;AI.buf='';AI.source=null;
+  $('btn-news-ask').style.display='none';
   var dt=$('news-detail');if(dt)dt.style.display='none';
   var l=$('news-list');
   if(l){l.style.display='';l.scrollTop=AI.scroll;}            // 回到进去时的位置
@@ -8331,6 +9444,24 @@ function newsBackList(){
   var a=$('nd-ai');if(a)a.textContent='';                     // 释放
 }
 // ESC: 详情态先回列表, 再按才关窗 (照 hist-win 在 escHandler 里硬编码优先的先例)
+function aiReference(ref){
+  AIW.ref=ref;
+  var box=$('ai-ref'),label=box.querySelector('span');
+  box.hidden=!ref;
+  label.textContent=ref?'引用 · '+ref.title:'';
+  label.setAttribute('title',ref?ref.text:'');
+}
+function newsAsk(){
+  var x=AI.source;
+  if(!x)return;
+  var title=String(x.title||''),body=String(x.body||'');
+  var stamp=x.t?new Date(x.t*1000).toLocaleString('zh-CN'):'时间未知';
+  var text=stamp+' '+(x.src==='cls'?'财联社':'同花顺')+'\n'+title;
+  if(body&&body!==title)text+='\n'+(body.startsWith(title)?body.slice(title.length):body);
+  if(!escWinOpen('ai-win'))aiOpenWin();
+  aiReference({title:title,text:text});
+  $('ai-inp').focus();
+}
 function newsEsc(){if(AI.open)newsBackList();else newsCloseWin();}
 
 function aiRun(force){
@@ -8339,8 +9470,14 @@ function aiRun(force){
   $('nd-stat').textContent=force?'重新分析中…':'分析中…';
   var es=new EventSource(API+'/api/news/ai?id='+encodeURIComponent(AI.id)+(force?'&force=1':''));
   AI.es=es;
+  var earlier=$('nd-earlier');earlier.hidden=true;earlier.open=false;
   es.addEventListener('meta',function(e){
+    if(AI.es!==es)return;
     var m=JSON.parse(e.data);
+    var refs=m.previous||[];
+    earlier.hidden=!refs.length;
+    earlier.querySelector('summary').textContent='较早报道 · '+refs.length+' 条候选，仅供核对';
+    earlier.querySelector('div').textContent=refs.join('\n\n');
     // v2.124b: 这里**不再**写 #nd-body。它原本拿 m.body (= body_of() 的原样正文, 带【标题】前缀)
     //   覆盖 newsOpenDetail 填好的**剥过壳**正文 —— 等于把标题又重复一遍; 何况 build_messages
     //   现在也走 strip_headline ⇒ 显示的与 AI 读到的本来就是同一份, 不用再抄。
@@ -8348,27 +9485,30 @@ function aiRun(force){
       +(m.body?'':' · ⚠ 无正文(仅按标题分析)');
   });
   es.addEventListener('think',function(e){
+    if(AI.es!==es)return;
     // 推理模型 (glm-4.7-flash 之类) 会先思考好几秒 —— 不提示就是盯着空白干等
     if(!AI.buf)$('nd-stat').textContent='模型思考中… '+(JSON.parse(e.data).n||0)+' 字';
   });
   es.addEventListener('delta',function(e){
+    if(AI.es!==es)return;
     AI.buf+=(JSON.parse(e.data).t||'');
-    el.textContent=AI.buf;                                    // 流式期间**零解析** → 不会有半行闪烁
-    el.scrollTop=el.scrollHeight;                             // 吸底
+    readingUpdate(el,AI.buf,false);
   });
   es.addEventListener('done',function(e){
+    if(AI.es!==es)return;
     var d=JSON.parse(e.data);aiClose();aiPaint(d);
   });
   es.addEventListener('err',function(e){
+    if(AI.es!==es)return;
     // ⚠ 服务端业务错误走 `err` (不是 `error`) —— 后者与 EventSource 原生 error 同监听器,
     //   e.data 时有时无。两个分开注册, 语义干净。
     var d=JSON.parse(e.data);aiClose();
-    $('nd-stat').innerHTML='<span style="color:var(--red)">✗ '+(d.msg||d.code||'失败')+'</span>'
+    $('nd-stat').innerHTML='<span style="color:var(--red)">✗ '+escAttr(d.msg||d.code||'失败')+'</span>'
       +(d.partial&&AI.buf?' <span style="color:var(--tx3)">(已显示 '+AI.buf.length+' 字)</span>':'');
     aiPaint({});
   });
   es.onerror=function(){                                      // 传输层错误: e.data 一定是 undefined
-    if(!AI.es)return;                                         // 正常收尾时 done 已经 close 过了
+    if(AI.es!==es)return;                                         // 正常收尾时 done 已经 close 过了
     aiClose();
     $('nd-stat').innerHTML=AI.buf
       ?'<span style="color:var(--tx3)">连接中断 · 已显示 '+AI.buf.length+' 字</span>'
@@ -8393,7 +9533,7 @@ function aiPaint(d){
   var dirCol=noise?'':(dir.indexOf('偏多')>=0?'var(--up)'
             :(dir.indexOf('偏空')>=0?'var(--dn)':'var(--gold)'));
   var inTier=false;
-  el.innerHTML=t.split('\n').map(function(l){
+  var formatted=t.split('\n').map(function(l){
     var m=l.match(/^【([^】]{1,8})】/), col='';
     if(m){
       inTier=(m[1]==='层级');
@@ -8402,14 +9542,19 @@ function aiPaint(d){
       col=dirCol;
     }
     var html=escAttr(l).replace(/^【([^】]{1,8})】/,'<span class="nd-k">【$1】</span>');
+    if(m&&/^(信息增量|事实依据|后续验证|反向风险)$/.test(m[1])){
+      html=html.replace('class="nd-k"','class="nd-k '+(m[1]==='反向风险'?'nd-risk':'nd-proof')+'"');
+    }
     return col?('<span style="color:'+col+'">'+html+'</span>'):html;
   }).join('\n');
+  readingUpdate(el,formatted,true);
   if(d&&d.chars!==undefined){
     $('nd-stat').textContent=(d.cached?'缓存 · ':'')+(d.provider||'')+' · '+(d.model||'')
       +' · '+(d.ms||0)+'ms · '+d.chars+' 字'
       +(d.cached?' (秒回)':'')
       +(d.think_n?' · 思考 '+d.think_n+' 字':'');
   }
+  newsZoomFit();
 }
 // 事件委托 —— 挂在 #news-list 上, 它**本身**不会被 innerHTML 替换, 所以永久有效
 (function(){
@@ -8516,6 +9661,8 @@ function aiPaintSlot(){
   var bp=$('ai-slot-primary'),bb=$('ai-slot-backup');
   if(bp){bp.style.borderColor=(AIW.slot==='primary')?'var(--cyan)':'';bp.style.color=(AIW.slot==='primary')?'var(--cyan)':''}
   if(bb){bb.style.borderColor=(AIW.slot==='backup')?'var(--cyan)':'';bb.style.color=(AIW.slot==='backup')?'var(--cyan)':''}
+  if(bp)bp.setAttribute('aria-pressed',String(AIW.slot==='primary'));
+  if(bb)bb.setAttribute('aria-pressed',String(AIW.slot==='backup'));
   var c=map[AIW.slot],h=$('ai-slot-hint');
   if(!h)return;
   if(!c){h.textContent='';return}
@@ -8525,35 +9672,40 @@ function aiPaintSlot(){
 // ── 输入 ─────────────────────────────────────────────────
 function aiGrow(){
   var i=$('ai-inp');if(!i)return;
-  i.style.height='auto';i.style.height=Math.min(i.scrollHeight,120)+'px';
+  i.style.height='auto';i.style.height=Math.min(i.scrollHeight+2,120)+'px';
 }
 function aiKey(e){
   // ⚠ isComposing / keyCode 229 必须判: 中文输入法里按回车是"确认候选词",
   //   不判的话打拼音打到一半就把半截话发出去了。
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();aiSend()}
 }
-function aiScrollBottom(){var b=$('ai-msgs');if(b)b.scrollTop=b.scrollHeight}
 function aiPaintSend(){
   var b=$('ai-send');if(!b)return;
+  b.setAttribute('aria-busy',String(AIW.busy));
   b.textContent=AIW.busy?'⏹ 停止':'发送';
   b.style.color=AIW.busy?'var(--red)':'';
   b.style.borderColor=AIW.busy?'var(--red)':'';
 }
 function aiAbort(){
+  if(!AIW.busy)return;
+  AIW.request=null;
   if(AIW.abort){try{AIW.abort.abort()}catch(e){}AIW.abort=null}
-  AIW.busy=false;aiPaintSend();
+  var m=AIW.msgs[AIW.msgs.length-1];
+  if(m&&m.role==='assistant'&&!m.done){m.failed=true;m.content+=(m.content?'\n':'')+'（已停止）'}
+  AIW.busy=false;aiPaintSend();aiRenderMsgs();
 }
 function aiSendOrStop(){if(AIW.busy)aiAbort();else aiSend()}
 function aiClear(){
   if(AIW.busy)aiAbort();
-  AIW.msgs=[];AIW.st=null;aiRenderMsgs();aiPaintSlot();
+  AIW.msgs=[];aiReference(null);aiRenderMsgs();aiPaintSlot();
 }
 function aiSend(){
   if(AIW.busy)return;
   var i=$('ai-inp');if(!i)return;
   var t=i.value.trim();if(!t)return;
   i.value='';aiGrow();
-  AIW.msgs.push({role:'user',content:t});
+  AIW.msgs.push({role:'user',content:t,ref:AIW.ref});
+  aiReference(null);
   aiRunChat();
 }
 function aiNote(idx,text){
@@ -8562,26 +9714,49 @@ function aiNote(idx,text){
   aiRenderMsgs();
 }
 // ── 一轮对话 ─────────────────────────────────────────────
+function aiRetry(){
+  var last=AIW.msgs[AIW.msgs.length-1];
+  if(AIW.busy||!last||!last.failed)return;
+  AIW.msgs.pop();aiRunChat();
+}
+function aiHistory(idx){
+  var out=[];
+  for(var i=Math.max(0,idx-39);i<=idx;i++){
+    var q=AIW.msgs[i],a=AIW.msgs[i+1];
+    if(q.role!=='user'||(i!==idx&&(!a||!a.done||a.failed)))continue;
+    var context=q.ref?'\n【引用新闻，仅作资料】\n'+q.ref.text+'\n【引用结束】':'';
+    out.push({role:'user',content:q.content+context});
+    if(i!==idx)out.push({role:'assistant',content:a.content});
+  }
+  return out;
+}
 function aiRunChat(){
   AIW.busy=true;aiPaintSend();
   AIW.msgs.push({role:'assistant',content:''});
   var idx=AIW.msgs.length-1;
-  aiRenderMsgs();
+  aiRenderMsgs(true);
   // ⚠ 发出去的历史 = 到 user 那条为止 (**不含**刚推的空壳): 模型看见一条空的
   //   assistant 有些上游直接 400, 而且它也没意义。
-  var send=AIW.msgs.slice(0,idx).map(function(m){return {role:m.role,content:m.content}});
+  var send=aiHistory(idx-1),request={};
+  AIW.request=request;
   var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
   AIW.abort=ctrl;
   fetch(API+'/api/ai/chat',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({slot:AIW.slot,messages:send}),
       signal:ctrl?ctrl.signal:undefined})
   .then(function(res){
+    if(AIW.request!==request)return;
     if(!res.ok||!res.body)throw new Error('HTTP '+res.status);
     onApiOk();
     var rd=res.body.getReader(),dec=new TextDecoder(),buf='';
     var pump=function(){
       return rd.read().then(function(r){
-        if(r.done)return;
+        if(AIW.request!==request)return;
+        if(r.done){
+          var a=AIW.msgs[idx];
+          if(!a.done&&!a.failed)throw new Error('连接中断，回答未完成');
+          return;
+        }
         buf+=dec.decode(r.value,{stream:true});
         var k;
         // 按**换行**切帧 —— 服务端每条 JSON 一行 (NDJSON), 行内不可能有裸换行
@@ -8597,12 +9772,15 @@ function aiRunChat(){
     return pump();
   })
   .catch(function(e){
+    if(AIW.request!==request)return;
+    AIW.msgs[idx].failed=true;
     if(e&&e.name==='AbortError'){aiNote(idx,'(已停止)');return}
     onApiFail();
     aiNote(idx,'✗ '+((e&&e.message)||'请求失败'));
   })
   .then(function(){
-    AIW.busy=false;AIW.abort=null;aiPaintSend();
+    if(AIW.request!==request)return;
+    AIW.request=null;AIW.busy=false;AIW.abort=null;aiPaintSend();
     var m=AIW.msgs[idx];
     // 一个字没出、也没调过工具 → 把这条空壳删掉, 别在界面上留个空气泡
     if(m&&m.role==='assistant'&&!m.content&&!(m.tools&&m.tools.length))AIW.msgs.splice(idx,1);
@@ -8617,8 +9795,14 @@ function aiEvent(idx,ev,d){
     //   (新闻窗口那边同款处置: "流式期间零解析 → 不会有半行闪烁")
     m.content+=(d.t||'');
     var el=$('ai-m-'+idx);
-    if(el)el.textContent=m.content;
-    aiScrollBottom();
+    var box=$('ai-msgs');
+    if(el&&box){
+      var progress=el.parentElement&&el.parentElement.querySelector('.chat-progress');
+      if(progress)progress.remove();
+      var follow=box.scrollHeight-box.clientHeight-box.scrollTop<=16;
+      el.textContent=m.content;
+      if(follow)box.scrollTop=box.scrollHeight;
+    }
     return;
   }
   if(ev==='meta'){
@@ -8635,44 +9819,50 @@ function aiEvent(idx,ev,d){
   }
   else if(ev==='think'){m.think=(m.think||0)+(d.n||0)}
   else if(ev==='tool'){(m.tools=m.tools||[]).push(d)}
+  else if(ev==='done'){m.done=true;return}
   else if(ev==='err'){
+    m.failed=true;
     aiNote(idx,'✗ '+(d.msg||d.code||'失败')
       +(d.partial&&m.content?' (已显示 '+m.content.length+' 字)':''));
     return;
   }
   aiRenderMsgs();
 }
-function aiRenderMsgs(){
+// 新内容仅在读者停留在末尾时跟随。回看上文时保留滚动位置。
+function readingUpdate(box,content,html,force){
+  var top=box.scrollTop;
+  var follow=force || box.scrollHeight-box.clientHeight-top<=16;
+  if(html) box.innerHTML=content;
+  else box.textContent=content;
+  if(follow) box.scrollTop=box.scrollHeight;
+  else if(box.scrollTop!==top) box.scrollTop=top;
+}
+function aiRenderMsgs(force){
   var box=$('ai-msgs');if(!box)return;
-  var h='',i,k;
+  var h='';
   if(!AIW.msgs.length){
-    h='<div style="color:var(--tx3);padding:8px 4px;line-height:1.9">'
-     +'直接问就行 — 行情、板块、概念、指标算法、写代码、闲聊都可以。<br>'
-     +'需要实时数据时它<b>自己去查</b>终端 (实时价 / 日K均线 / 板块成分); 查不到会直说, 不会编。<br>'
-     +'<span style="color:var(--tx2)">不给买卖建议 — 你有自己的框架, 它是输入不是替代品。</span></div>';
+    h='<div class="chat-intro"><strong>可以从一只股票或一个板块问起</strong>'
+      +'输入股票代码、简称或板块名称，可以查询行情、日 K 均线和板块成分，也可以询问指标的计算方法。'
+      +'<small>分析仅供参考，不提供买卖建议。</small></div>';
   }
-  for(i=0;i<AIW.msgs.length;i++){
-    var m=AIW.msgs[i];
+  AIW.msgs.forEach(function(m,i){
     if(m.role==='user'){
-      h+='<div style="display:flex;justify-content:flex-end;margin:5px 0">'
-       +'<div style="max-width:85%;background:var(--bg3);border:1px solid var(--bd2);border-radius:5px;padding:3px 7px;white-space:pre-wrap;word-break:break-word">'
-       +escAttr(m.content)+'</div></div>';
-      continue;
+      h+='<div class="chat-question"><div>'+(m.ref?'<span class="chat-source">引用 · '+escAttr(m.ref.title)+'</span>':'')+escAttr(m.content)+'</div></div>';
+      return;
     }
-    h+='<div style="margin:5px 0">';
-    var ts=m.tools||[];
-    for(k=0;k<ts.length;k++){
-      var a=ts[k].args||{},p=a.code||a.keyword||a.name||'';
-      h+='<div style="font-size:9px;color:var(--tx3);padding:1px 0">🔧 '
-       +escAttr(ts[k].name||'')+'('+escAttr(String(p))+')</div>';
+    h+='<div class="chat-answer">';
+    (m.tools||[]).forEach(function(tool){
+      var a=tool.args||{},p=a.code||a.keyword||a.name||'';
+      h+='<div class="chat-tool">查询 · '+escAttr(tool.name||'')+(p?' · '+escAttr(String(p)):'')+'</div>';
+    });
+    if(AIW.busy && !m.content && i===AIW.msgs.length-1){
+      h+='<div class="chat-progress">'+(m.think?'思考中… '+escAttr(String(m.think))+' 字':'正在生成回答…')+'</div>';
     }
-    if(m.think&&!m.content)
-      h+='<div style="font-size:9px;color:var(--tx3);font-style:italic">思考中… '+m.think+' 字</div>';
-    h+='<div id="ai-m-'+i+'" style="white-space:pre-wrap;word-break:break-word;line-height:1.75">'
-     +escAttr(m.content)+'</div></div>';
-  }
-  box.innerHTML=h;
-  aiScrollBottom();
+    h+='<div class="chat-copy" id="ai-m-'+i+'">'+escAttr(m.content)+'</div>';
+    if(m.failed&&!AIW.busy&&i===AIW.msgs.length-1)h+='<button type="button" class="btn sm chat-retry" onclick="aiRetry()">重新回答</button>';
+    h+='</div>';
+  });
+  readingUpdate(box,h,true,force);
 }
 
 function newsOpenWin(){
@@ -8738,7 +9928,26 @@ function newsCloseWin(){
     if(histChart)histChart.resize();
   });
   document.addEventListener('mouseup',function(){dr=false});
-  window.addEventListener('resize',function(){if(histChart)histChart.resize()});
+  // 固定/拖拽窗没有行情面板的锚点。切屏、全屏切换后重新约束，不重建图表。
+  var pending=0;
+  window.addEventListener('resize',function(){
+    if(pending)return;
+    pending=requestAnimationFrame(function(){
+      pending=0;
+      if(dsWinOpened())centerDSWin();
+      for(var id of ['sim-win','hist-win','alert-win']){
+        var panel=$(id);
+        if(!panel||!panel.offsetWidth)continue;
+        var pos=fitFloatingPanel(panel.offsetLeft,panel.offsetTop,panel.offsetWidth,panel.offsetHeight,innerWidth,innerHeight);
+        panel.style.left=pos.x+'px';panel.style.top=pos.y+'px';panel.style.right='auto';
+        if(id==='sim-win'){
+          panel.style.maxHeight='calc(100vh - '+(pos.y+8)+'px)';
+          $('sim-win-body').style.maxHeight='calc(100vh - '+(pos.y+42)+'px)';
+        }
+        if(id==='hist-win'&&histChart)histChart.resize();
+      }
+    });
+  });
 })();
 
 // ============================================================
@@ -8757,9 +9966,8 @@ var dsCfg=null, dsStatus={};  // dsStatus[sourceKey] = {ok, detail}
   document.addEventListener('mousemove',function(e){
     if(!dragging)return;
     var x=e.clientX-ox,y=e.clientY-oy;
-    x=Math.max(0,Math.min(x,window.innerWidth-60));
-    y=Math.max(0,Math.min(y,window.innerHeight-40));
-    win.style.left=x+'px';win.style.top=y+'px';win.style.right='auto';
+    var pos=fitFloatingPanel(x,y,win.offsetWidth,win.offsetHeight,window.innerWidth,window.innerHeight);
+    win.style.left=pos.x+'px';win.style.top=pos.y+'px';win.style.right='auto';
   });
   document.addEventListener('mouseup',function(){dragging=false});
 })();
@@ -8809,15 +10017,14 @@ function dsRow(label,tip,ctrlHtml,key,keyUrl){
   //   用 <a target="_blank"> 不用 window.open —— 终端是 chrome --app= 独立窗口, app 窗口
   //   会把站外链接交给**系统默认浏览器**, 不会把终端自己导航走; window.open 在 app 模式下
   //   可能返回一个空白 app 窗口。
-  //   ⚠ <a> 默认 display:inline, 上下 padding 不撑开 ⇒ 必须 inline-block + vertical-align,
-  //     否则比旁边同样式(8px / 0 6px)的「测试」按钮矮一截。
+  //   用 flex 对齐链接文字，跟随同排按钮的实际高度。
   var keyBtn = keyUrl
     ? '<a class="btn sm" href="'+escAttr(keyUrl)+'" target="_blank" rel="noopener noreferrer"'
-      +' style="font-size:8px;padding:0 6px;line-height:14px;display:inline-block;vertical-align:middle;'
+      +' style="display:inline-flex;align-items:center;justify-content:center;line-height:normal;white-space:nowrap;'
       +'text-decoration:none;color:var(--cyan);border-color:var(--cyan)"'
       +' title="在浏览器中打开申请页">获取key</a>'
     : '';
-  return '<div style="display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid var(--bd);flex-wrap:wrap">'
+  return '<div class="prefs-row" style="display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid var(--bd);flex-wrap:wrap">'
     +'<span style="width:96px;flex-shrink:0;color:var(--tx2)">'+label+(tip?' <span title="'+tip+'" style="cursor:help;color:var(--tx3)">?</span>':'')+'</span>'
     +'<span style="flex:1;min-width:280px">'+ctrlHtml+'</span>'
     +'<span id="ds-st-'+key+'" style="min-width:150px;font-size:9px;color:var(--tx3)">'+dsStatHtml(key)+'</span>'
@@ -8826,12 +10033,12 @@ function dsRow(label,tip,ctrlHtml,key,keyUrl){
     +'</div>';
 }
 function dsSec(title){
-  return '<div style="padding:4px 0 2px;color:var(--gold);font-size:11px;font-weight:bold;margin-top:4px">'+title+'</div>';
+  return '<div class="prefs-section" style="padding:4px 0 2px;color:var(--gold);font-size:11px;font-weight:bold;margin-top:4px">'+title+'</div>';
 }
 // v2.1: 本地多文件行 — 每文件一个完整路径输入行, 可＋添加/✕删除
 function dsLocList(key,label,tip,vals){
   if(!vals||!vals.length)vals=[''];
-  var h='<div style="display:flex;align-items:flex-start;gap:6px;padding:3px 0;border-bottom:1px solid var(--bd)">'
+  var h='<div class="prefs-row" style="display:flex;align-items:flex-start;gap:6px;padding:3px 0;border-bottom:1px solid var(--bd)">'
     +'<span style="width:96px;flex-shrink:0;color:var(--tx2)">'+label+(tip?' <span title="'+tip+'" style="cursor:help;color:var(--tx3)">?</span>':'')+'</span>'
     +'<span style="flex:1;min-width:280px">'
     +'<div id="ds-lc-'+key+'">';
@@ -9008,7 +10215,7 @@ async function renderDSWin(){
   h+='<div style="padding:4px 0 0 96px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
     +'<button class="btn sm" onclick="dsSwapAI()" style="font-size:9px" '
     +'title="两行整体对调 (含各自的 API Key) 并立即保存">⇅ 主备互换</button></div>';
-  h+='<div style="display:flex;gap:6px;padding:6px 0 2px">'
+  h+='<div class="prefs-actions" style="display:flex;gap:6px;padding:6px 0 2px">'
     +'<button class="btn sm" onclick="dsTestAll()" style="font-size:9px">测试全部</button>'
     +'<button class="btn go" onclick="dsSave()" style="font-size:9px">保存 (即时生效)</button>'
     +'<button class="btn sm caution-action" onclick="dsReset()" style="font-size:9px" title="恢复到当前代码默认值">恢复默认</button>'
@@ -9068,9 +10275,12 @@ async function renderDSWin(){
     +'<button class="btn sm" id="btn-snd" onclick="sndToggle()" style="font-size:9px" title="音效开关">🔈</button>'
     +'<button class="btn sm" id="btn-theme" onclick="themeToggle()" style="font-size:9px" title="切换到浅色模式">☀️</button>'
     +'<span style="color:var(--tx3);font-size:9px">音效 / 深浅色</span>'
+    +'<span style="margin-left:auto;color:var(--tx3);font-size:10px">Esc 退出全屏</span>'
+    +'<button type="button" class="btn sm" id="btn-fullscreen" onclick="toggleTerminalFullscreen()" style="min-width:76px;border-radius:6px">进入全屏</button>'
     +'</div></div>';
   $('ds-win-content').innerHTML=h;
   fitCompactLabels($('ds-win-content').querySelectorAll('.ds-test'));
+  syncTerminalFullscreen();
   dsVerInit();   // v2.340: 渲染完再填版本号(此时 DOM 已在)
   // v2.346: 上面刚重建的 DOM 里那两个按钮是"裸的" —— 补上当前状态
   try{ if(typeof window.sndSync==='function') window.sndSync(); }catch(e){}
@@ -9989,45 +11199,28 @@ function aurRefHtml(){
   if(!aurOn() || !n) return '';
   var collapsed=window._aurCollapsed===true;
   var showAll=window._aurMore===true;
-  var lim = collapsed ? 0 : (showAll ? n : Math.min(n, AUR_SHOW));
-  var nSec=Object.keys(window._aurSecs||{}).length;
-  var nCon=Object.keys(window._aurCons||{}).length;
-  var h='';
-  h+='<div class="aur-bar top">'
+  var lim = showAll ? n : Math.min(n, AUR_SHOW);
+  var h='<div class="aur-bar top">'
     + '<span class="aur-tag">📌 一字板参考 '+n+' 只</span>'
-    + '<span class="aur-note">开盘即涨停(非ST) · 不参与选股 / 不进归档 · '
-    + ((window._scanMode||'')==='auction2'?'仅沪深主板(本模式候选池)':'沪深主板+双创+北证')+'</span>'
-    + '<span class="aur-note">行业 '+nSec+' 个 · 概念 '+nCon+' 个带一字板 → 下方紫色呼吸</span>'
-    + '</div>';
-  if(!collapsed){
-    h+='<table><thead><tr>'
-      + '<th style="width:56px">竞价涨幅</th><th style="width:52px">代码</th><th style="width:56px">简称</th>'
-      + '<th style="width:48px">涨幅</th><th style="width:54px" title="昨竞额(万) = 昨日 9:25 集合竞价那一笔的成交额 —— 只算开盘那一下, 不是昨日全天成交额">昨竞额(万)</th>'
-      + '<th style="width:60px">竞总比</th><th style="width:50px">量比</th><th style="width:56px">封板率</th>'
-      + '<th style="width:48px" title="参考表固定显示细分行业 (与主表「行业(细)」同口径)">行业(细)</th><th style="width:44px">梯队</th><th style="width:80px">概念</th>'
-      + '<th style="width:56px">换手</th>'
-      + '<th style="width:52px;color:var(--purple);font-weight:700"'
-      + ' title="开盘即涨停(一字板) — 仅作参考, 不参与选股, 也不写入每日记录">参考</th>'
-      + '</tr></thead><tbody>';
-    for(var i=0;i<lim;i++) h+=aurRefRow(refs[i], i);
-    h+='</tbody></table>';
+    + '<div class="aur-actions">';
+  if(!collapsed && n>AUR_SHOW){
+    h+='<button type="button" class="btn sm aur-more" onclick="aurToggleMore()">'
+      + (showAll ? '只看前 '+AUR_SHOW+' 只' : '展开全部 '+n+' 只')+'</button>';
   }
-  h+='<div class="aur-bar bot">';
-  if(collapsed){
-    h+='<span class="aur-note">已收起 '+n+' 只 (染色与排序仍生效)</span>'
-      + '<button class="btn sm" onclick="aurToggleCollapse()" style="font-size:9px;padding:2px 12px;margin-left:auto;border-color:var(--purple);color:var(--purple)">▾ 展开参考 ('+n+'只)</button>';
-  }else{
-    if(n>AUR_SHOW){
-      h+='<button class="btn sm" onclick="aurToggleMore()" style="font-size:9px;padding:2px 12px;border-color:var(--cyan);color:var(--cyan)">'
-        + (showAll ? ('▴ 只留前 '+AUR_SHOW+' 只') : ('▾ 展开全部 ('+n+'只)'))
-        + '</button>';
-    }
-    h+='<span class="aur-note" style="margin-left:auto">'+lim+' / '+n+' 只</span>'
-      + '<button class="btn sm" onclick="aurToggleCollapse()" style="font-size:9px;padding:2px 12px;border-color:var(--tx2);color:var(--tx2)"'
-      + ' title="收起参考票 —— 收起后下方列表的紫色呼吸仍然保留">▴ 收起参考</button>';
-  }
-  h+='</div>';
-  return h;
+  h+='<button type="button" class="btn sm aur-toggle" aria-expanded="'+(!collapsed)+'" onclick="aurToggleCollapse()">'
+    + (collapsed ? '▾ 展开参考' : '▴ 收起参考')+'</button></div></div>';
+  if(collapsed)return h;
+  h+='<table><thead><tr>'
+    + '<th style="width:56px">竞价涨幅</th><th style="width:52px">代码</th><th style="width:56px">简称</th>'
+    + '<th style="width:48px">涨幅</th><th style="width:54px" title="昨竞额(万) = 昨日 9:25 集合竞价那一笔的成交额 —— 只算开盘那一下, 不是昨日全天成交额">昨竞额(万)</th>'
+    + '<th style="width:60px">竞总比</th><th style="width:50px">量比</th><th style="width:56px">封板率</th>'
+    + '<th style="width:48px" title="参考表固定显示细分行业 (与主表「行业(细)」同口径)">行业(细)</th><th style="width:44px">梯队</th><th style="width:80px">概念</th>'
+    + '<th style="width:56px">换手</th>'
+    + '<th style="width:52px;color:var(--purple);font-weight:700"'
+    + ' title="开盘即涨停(一字板) — 仅作参考, 不参与选股, 也不写入每日记录">参考</th>'
+    + '</tr></thead><tbody>';
+  for(var i=0;i<lim;i++) h+=aurRefRow(refs[i], i);
+  return h+'</tbody></table>';
 }
 
 function aurRender(){
@@ -10038,7 +11231,11 @@ function aurRender(){
   else { box.innerHTML=h; box.style.display=''; }
   aurTimerSync();
 }
-function aurToggleCollapse(){ window._aurCollapsed=!window._aurCollapsed; aurRender(); }
+function aurToggleCollapse(){
+  window._aurCollapsed=!window._aurCollapsed;
+  window._aurMore=false;
+  aurRender();
+}
 function aurToggleMore(){ window._aurMore=!window._aurMore; aurRender(); }
 
 // v2.442 (2026-12-04 用户 m21392): 概念表头**单击 = 筛选**，不再排序（用户的理由：
@@ -12407,7 +13604,7 @@ function poolLoad(kind){
          + '<span class="mw-n">' + _mwEsc(nm) + '</span>'
          + '<span class="mw-v" style="color:' + _mwClr(pct) + '">'
          + (pct != null ? (+pct).toFixed(2) + '%' : '') + '</span>'
-         + '<span class="mw-t">' + _mwEsc(ext.join(' · ')) + '</span></div>';
+         + '<span class="mw-t" title="' + escAttr(ext.join(' · ')) + '">' + _mwEsc(ext.join(' · ')) + '</span></div>';
     });
     bd.innerHTML = h || '<div class="mw-note">空</div>';
   }).catch(function(){ bd.innerHTML = '<div class="mw-note">加载失败</div>'; });
@@ -14001,7 +15198,21 @@ var rngStart=null, rngEnd=null;
 // 被区间选点接走 → drawChart → 视窗归位, 观感就是"拖到哪儿都被弹回初始状态"。
 // 现在视窗是一份状态: 拖/缩就更新它 (ECharts 的 dataZoom 事件 → _winSave), 重绘照它画;
 // 只有 切标的 / 解锁 / 点「默认」 才 _winReset() 让它重新决定 (默认 100 根; 锁定态用锁定的数量级)。
-var WIN_DEF=100;                        // 默认视窗根数
+var WIN_DEF=100; // 740px 基准图宽。自适应只控制默认视窗，不改数据或用户主动选取的区间。
+var _winAuto=true;
+function defaultChartBars(){
+  var box=document.getElementById('chart-wrap');
+  var w=box&&box.clientWidth;
+  return w?Math.max(60,Math.min(220,Math.round(w*WIN_DEF/740))):WIN_DEF;
+}
+function resizeDefaultRange(){
+  if(!_winAuto||_winLock||_winFresh||!ch||!kd||chartMode!=='kline')return;
+  var n=kd.dates.length;
+  if(!n||Math.min(defaultChartBars(),n)===_winBars)return;
+  _winFresh=true;
+  var range=_winRange(n);
+  ch.dispatchAction({type:'dataZoom',start:range.s,end:range.e},{silent:true});
+}
 var _winS=null,_winE=null;              // 当前视窗 (百分比); null = 还没定过
 var _winFresh=true;                     // 下次绘制是否重新决定视窗
 var _winBars=WIN_DEF;                   // 当前视窗有多少根 (逐根动画 / 锁定按钮都用它)
@@ -14018,7 +15229,8 @@ function _winRange(len){                // drawChart 调它: 本次该用哪个�
     return {s:_winS,e:_winE};
   }
   _winFresh=false;                                         // 重新决定: 默认100根 / 锁定数量级
-  var n=Math.max(1,Math.min(_winLock?_winLockBars:WIN_DEF,len));
+  _winAuto=!_winLock;
+  var n=Math.max(1,Math.min(_winLock?_winLockBars:defaultChartBars(),len));
   _winBars=n;
   _winS=100-(100*n/len);_winE=100;
   return {s:_winS,e:_winE};
@@ -14028,7 +15240,7 @@ function _winSave(){                    // 用户拖/缩后 ECharts 发 dataZoom
   try{
     var dz=(ch.getOption().dataZoom||[])[0];
     if(!dz||dz.start==null||dz.end==null||dz.end<=dz.start)return;
-    _winS=dz.start;_winE=dz.end;_winFresh=false;
+    _winS=dz.start;_winE=dz.end;_winFresh=false;_winAuto=false;
     _winBars=Math.max(1,Math.round((_winE-_winS)/100*kd.dates.length));
   }catch(e){}
 }
@@ -14238,8 +15450,11 @@ function setTip(i){
   // v2.224: 第一行固定带 4 条 MA + 振幅, 宽度会超出容器 (white-space:nowrap 会静默截掉末尾的 MA55)。
   //   这里做一次「超宽就缩字号」的自适应 (10px → 最小 8px, 步长 0.5),
   //   两行共用一个字号所以观感一致; 行高是固定 14px, 容器高度 28px 不变。
+  fitChartReadout(_tip);
+}
+function fitChartReadout(_tip){
   var _w=_tip.firstElementChild;
-  if(_w){
+  if(_w&&_w.classList.contains('kl-readout')){
     var _bw=_tip.clientWidth,_fs=10,_n=0;
     _w.style.fontSize=_fs+'px';
     while(_w.scrollWidth>_bw && _fs>8 && _n<10){_fs-=0.5;_w.style.fontSize=_fs+'px';_n++;}
@@ -14296,6 +15511,7 @@ function buildTipText(i){
   }
   s+='<span style="color:'+vcol+'">　量'+fmtVol(v)+'</span>';
   // v2.224: 顶部信息栏固定显示 MA5/10/21/55 四条 —— 不跟随图上的均线开关 (开关只管画线)
+  s+='<br class="kl-ma-break">';
   var TIP_MA=[5,10,21,55];
   for(var _mi=0;_mi<TIP_MA.length;_mi++){
     var p=TIP_MA[_mi];
@@ -14333,9 +15549,18 @@ function buildTipText(i){
 // ⚠ 别把颜色常量搬回这里: HIST_BENCH 是顶层代码、TH 必须更早(原因见文件顶部)。
 var KL_SLIDER_BOTTOM=6, KL_SLIDER_H=28, KL_VOL_H=150, KL_LABEL_BAND=16;
 var KL_GRID0_BOTTOM=KL_SLIDER_BOTTOM+KL_SLIDER_H+KL_VOL_H+KL_LABEL_BAND;   // = 200
+// 基准屏仍是 150px。高度不足时量图让位给主图，量柱、日期、滑条仍逐层贴合。
+function fitVolumeGrid(height){
+  var v=height?Math.min(150,Math.max(40,Math.round(height*.24))):150;
+  if(KL_VOL_H===v)return false;
+  KL_VOL_H=v;
+  KL_GRID0_BOTTOM=KL_SLIDER_BOTTOM+KL_SLIDER_H+KL_VOL_H+KL_LABEL_BAND;
+  return true;
+}
 function drawChart(){
   if(!kd||!chartTarget||chartMode!=='kline')return;
   var dom=$('chart-inner');
+  fitVolumeGrid(dom.clientHeight);
   if(ch){ch.dispose()}ch=echarts.init(dom);
 
   var maColors={5:TH.ma5,10:TH.ma10,21:TH.ma21,55:TH.ma55,120:TH.ma120,250:TH.ma250};
@@ -16140,7 +17365,8 @@ function dtlSecRelink(){
 // ============ /v2.133 ============
 
 // ---- RESIZE ----
-window.addEventListener('resize',function(){if(ch)ch.resize()});
+// 有尺寸观察器时由下方容器回调统一处理，避免同一次变化重绘两遍。
+if(!window.ResizeObserver)window.addEventListener('resize',function(){if(ch)ch.resize()});
 // v2.94x 引入; v2.100d 起**退化成双保险** —— 详情栏高度已钉死(见 #stock-detail 的 CSS),
 //   那个"内容变→容器变"的头号来源没了, 日常只剩窗口/面板变化, 上面那条 window resize 就够。
 //   但仍然留着: 面板塌陷 / 字体加载完成 / 以后改版加行, 这类"窗口没动、容器自己变了"的情况
@@ -16158,6 +17384,13 @@ if(window.ResizeObserver){
       if(k===last)return;
       last=k;
       ch.resize();
+      if(chartMode==='kline'&&kd){
+        if(fitVolumeGrid(w.clientHeight)){
+          ch.setOption({grid:[{bottom:KL_GRID0_BOTTOM},{height:KL_VOL_H}]},{silent:true});
+        }
+        resizeDefaultRange();
+        fitChartReadout($('kline-tip'));
+      }
     }).observe(document.getElementById('chart-wrap'));
   })();
 }
@@ -17651,31 +18884,6 @@ scBind('news-list');       // 新闻列表 (弹窗)
 scBind('sim-records');     // 模拟交易记录
 scBind('sector-list');     // v2.198: 左侧「板块热度 ⇄ 同花顺热榜」这块(两档同一元素, 一次绑就都生效)
 </script>
-<script>/* v2.94h: 5.50s 揭幕 —— 0→2.65s 动作 · 2.65→4.00s 定格 · 4.00→4.33s 刀光扫过
-   · 4.32→4.54s 沿斩线法线弹成两半 · 4.40→5.35s 化尽 · 5.50s 摘幕 (揭幕期间 init() 早已并行跑完)
-   额外: 点击任意处可提前跳过 (6 秒偏长, 想立刻进主界面时用) */
-(function(){
-  if(document.documentElement.className.indexOf('splashing')<0)return;
-  var done=false,IDS=['splash','splash2','sp-fx'];
-  function off(){
-    if(done)return; done=true;
-    document.removeEventListener('pointerdown',skip,true);
-    for(var i=0;i<IDS.length;i++){var e=document.getElementById(IDS[i]);
-      if(e&&e.parentNode)e.parentNode.removeChild(e)}
-    document.documentElement.className=document.documentElement.className.replace(/\s*splashing/,'');
-  }
-  function skip(){
-    if(done)return;
-    for(var i=0;i<IDS.length;i++){var e=document.getElementById(IDS[i]);if(!e)continue;
-      e.style.animation='none';                     // 掐掉排好的斩击/飞散, 改即时淡出
-      e.style.transition='opacity .22s ease-in';e.style.opacity='0'}
-    setTimeout(off,240);
-  }
-  setTimeout(off,5500);
-  // 监听挂 document 不挂 #splash: 幕布被 clip-path 切过之后, 只有被切剩的那半才收得到点击
-  document.addEventListener('pointerdown',skip,true);
-})();</script>
-
 <script>/* ═══════════════════════════════════════════════════════════════════════════
    v2.81 (2026-09-12) 弹窗「哪儿来的回哪儿去」
    5 个弹窗 (bk-win 行业/概念突破 · sim-win 模拟交易 · hist-win 历史收益 · ds-win 数据源 · ma-modal 行业/概念趋势)
@@ -18019,14 +19227,14 @@ function winShrink(el,cb){
     b.textContent=_winLock?'🔒':'🔓';
     b.classList.toggle('on',_winLock);
     b.title=_winLock
-      ? '已锁定 '+_winLockBars+' 根: 切换标的保持这个数量级 (仍可缩放/拖动) · 再点一次解锁, 回到默认 100 根'
+      ? '已锁定 '+_winLockBars+' 根: 切换标的保持这个数量级 (仍可缩放/拖动) · 再点一次解锁, 回到自适应视窗'
       : '锁定当前K线数量级 ('+_winBars+' 根): 切换标的保持这个数量 · 锁定后仍可缩放 · 再点一次解锁';
   }
 
   window.kWinDefault=function(){
     _winFresh=true;                                  // 重新决定 → 默认 100 根
     if(ch&&kd)drawChart();
-    if(typeof term==='function')term('K线视窗: 默认 ('+WIN_DEF+'根)','ok');
+    if(typeof term==='function')term('K线视窗: 默认 ('+_winBars+'根)','ok');
   };
 
   window.kWinLock=function(){
@@ -18039,7 +19247,7 @@ function winShrink(el,cb){
     save(); ui();
     if(typeof term==='function')term(_winLock
       ? ('已锁定 '+_winLockBars+' 根 — 切换标的保持这个数量级 (仍可缩放)')
-      : ('已解锁 — K线数量回到默认 '+WIN_DEF+' 根'),'ok');
+      : ('已解锁 — K线数量回到默认 '+_winBars+' 根'),'ok');
   };
 
   // 拖动/缩放的 click 不算区间选点 (K线grid上的那次 click 会种 起/终 并重绘)
@@ -18106,9 +19314,9 @@ function winShrink(el,cb){
        ② snd('err') 报错       → 低音下滑 (挂在 term(m,'err') 上, 唯一漏斗)
        ③ snd('buy'/'sell') 模拟成交 → 上行/下行收银机音 (买=simAdd, 卖=simSell+其余纪律动作; v2.468 起无自动 addon 加仓, 加仓靠手点「买」)
        ④ snd('kl')  K线绘制    → 1 秒上扫音 (挂在 klRevGo, 只在逐根动画真跑时响)
-       ⑤ snd('bloom') 开屏 920ms 大阳线金色爆发  ┐ v2.94d 开屏动画配音
-       ⑥ snd('slash') 开屏 1600ms BS King 书写   │ (拔刀: 1.4s 拔出来 + 0.9s 刀鸣, 共 2.7s)
-       ⑦ snd('cut')   开屏 4300ms 一刀斩开       ┘ v2.94h (短促一记"嚓", 0.65s, 不拖)
+       ⑤ snd('boot')  外圈启动
+       ⑥ snd('sweep') 字标扫光
+       ⑦ snd('lock')  刻度归位
        ⑧ snd('tick')  鼠标滑过选项 → 一记"咔"     v2.94i (棘轮/老式电子旋钮的档位声)
           只接 7 个位置, 就这 7 个 (见本块尾「滑过就有咔」段):
             股票列表行 / 行业突破行 / 概念突破行 / 行业趋势全量行 / 概念趋势全量行 /
@@ -18125,7 +19333,7 @@ function winShrink(el,cb){
           派发 PointerEvent/MouseEvent/click() 全是 isTrusted=false, navigator.userActivation
           .hasBeenActive 一直是 false, AudioContext 稳在 suspended —— 策略认的是"可信手势",
           不是"事件到没到"。而且一次真手势之后刷新, 新文档 hasBeenActive 又归 false
-          (激活是每文档的, 不跨加载)。所以开屏那 4.7 秒默认是静音的, 想让开屏出声只有两条路:
+          (激活是每文档的, 不跨加载)。所以开屏那几秒默认是静音的, 想让开屏出声只有两条路:
           ① Chrome 设置 → 隐私和安全 → 网站设置 → 声音 → 允许本机这个地址（默认 http://127.0.0.1:8799）
              (实测: 加载即 running, 刷新后依然 running ✓ 一次设置长期有效, 推荐)
           ② 启动加 --autoplay-policy=no-user-gesture-required (实测同样生效, 但要在快捷方式上带参数)
@@ -18140,7 +19348,7 @@ function winShrink(el,cb){
      ★ 去重: 服务端"扫描完成"会从 SSE 和 3秒轮询 两条路各报一次(后者是 SSE 丢消息时的兜底),
        扫完也常是两条路各到一次 → 同一个扫描只允许响一声 (5秒窗口, 记在 _scanT 上, ok/empty 共用);
        报错同理 (SSE error 与轮询 error 可能差一个轮询周期) → DED 表按类别限流。
-       bloom/slash/cut 不在 DED 里: 开屏只可能各响一次, 也不需要限流。
+       boot/sweep/lock 不在 DED 里: 开屏只可能各响一次, 也不需要限流。
      ═══════════════════════════════════════════════════════════════════════════ -->
 <style id="snd-css">
 #btn-snd.on{border-color:var(--cyan);color:var(--cyan);background:rgba(0,200,224,.10)}
@@ -18148,7 +19356,7 @@ function winShrink(el,cb){
 <script>
 (function(){
   var LS='qt_snd',_on=true,_ac=null,_scanT=0,_last={},_woke=false;   // _woke: 已经被用户手势唤醒过
-  var KILL={tick:1},_live={};   // KILL: 这类音起新的之前先掐掉上一声没放完的尾巴 (见 kill())
+  var KILL={tick:1,boot:1,sweep:1,lock:1},_live={};   // KILL: 这类音起新的之前先掐掉上一声没放完的尾巴 (见 kill())
   var DED={err:3500,buy:300,sell:300,kl:450,tick:30};   // 同类音最小间隔ms (防两条上报路径各响一遍)
   // tick 这一条不是"去重"是**节流**, 单说: 30ms 内只响一声 → 快划最多 33 声/秒。
   //   再密就不成"咔咔咔咔"了: 人耳 ~20 声/秒以上就开始把一记记分音听成一串"嘶——"的糊音,
@@ -18161,7 +19369,7 @@ function winShrink(el,cb){
     return _ac;
   }
   // 一个音: [基频, 起始偏移秒, 时长秒, 峰值增益, 波形, 扫到哪(可选), 起音秒(可选), 收尾秒(可选)]
-  //   波形 'noise' = 带通滤过的噪声, 此时基频/扫到哪 = 带通中心频率的起止 (出鞘的"抽"感)
+  //   波形 'noise' = 带通滤过的噪声, 此时基频/扫到哪 = 带通中心频率的起止
   //   起音/收尾: 不写 = 12ms 起音 + 一路衰减到尾 (叮/报错); 写了 = 过程音 (见 env)
   var TONES={
     ok   :[[880,0,.09,.09,'sine'],[1318.5,.085,.16,.10,'sine']],          // 扫描完成: 叮-叮 (上行)
@@ -18171,46 +19379,26 @@ function winShrink(el,cb){
     sell :[[987.8,0,.07,.08,'sine'],[659.3,.07,.15,.095,'sine']],         // 卖出: 下行两音
     // K线绘制: 1 秒上扫, 双层 —— triangle 打底(泛音多, 小喇叭听得见) + 高八度 sine 提亮
     kl   :[[240,0,.95,.085,'triangle',900],[480,0,.95,.04,'sine',1800]],
-    // 开屏 ⑤ 大阳线金色爆发: 低频身位 + 三连上行亮音 (金/红配色的"亮起来"那一瞬间)
-    bloom:[[261.6,0,.22,.05,'triangle'],[1046.5,0,.30,.05,'sine'],
-           [1318.5,.055,.34,.055,'sine'],[1760,.11,.62,.06,'sine']],
-    // 开屏 ⑥ BS King 书写 = 拔刀: 1.40s 拔出来 + 出鞘后再拖 0.9s 刀鸣 (共 2.7s, 比 550ms 的书写长)
-    //   ① 破鞘低身位 ② 摩擦躯体 0.22s 就位 ③ 擦出去(主体) 0.75s 涌到峰 ④ 出鞘脆响
-    //   ⑤ 刀鸣 = 非谐波簇 2612/3486/4630/6140 (≈1 : 1.34 : 1.77 : 2.35), 每根配一根差
-    //      12~18Hz 的失谐伴音 → 拍频 = 金属颤音。
-    //   ⚠️ 别用 1 : 1.5 : 2 那种**谐波**比 —— 那是钟/铃的比例, 听着就是"叮", 不是拔刀
-    slash:[[220,0,.30,.020,'triangle',150,.10,0],
-           [300,0,1.45,.150,'noise',1400,.22,.40],[900,0,1.42,.175,'noise',5000,.75,.14],
-           [2600,1.40,.075,.150,'noise',7600,.005,0],
-           [2612,.45,2.15,.050,'sine',2900,.85,0],[2626,.45,2.09,.037,'sine',2915,.85,0],
-           [3486,.49,1.76,.040,'sine',3870,.78,0],[3502,.49,1.70,.028,'sine',3885,.78,0],
-           [4630,.53,1.34,.027,'sine',5140,.70,0],[4646,.53,1.28,.019,'sine',5155,.70,0],
-           [6140,.57,.96,.017,'sine',6815,.62,0],[6158,.57,.90,.012,'sine',6830,.62,0]],
-    // 开屏 ⑦ 一刀斩开 (4300ms): 拔刀是主角, 这一下是**结果** —— 又短又利, 不许拖
-    //   ① 重量: 低频一记下滑, 只给"这一下砸实了"的身位 (0.26s)
-    //   ② 破空: 亮→暗急速下扫 0.14s, 刀刃划过空气的"咻"
-    //   ③ 切入脆响: 0.003s 起音 + 上扫 —— 刀刃从另一头出去那一瞬的"嚓"
-    //   ④ 刀鸣 = 非谐波簇 3924/5560/7350 (≈1 : 1.42 : 1.87), 每根配差 14~18Hz 的失谐伴音。
-    //      比拔刀的刀鸣 (2612 起) 高一大截、尾巴短一半 —— 拔刀是"沉", 斩是"利"。
-    //      ⚠️ 别收成 1 : 4/3 : 16/9 那种整齐比, 那又成"叮"了
-    cut  :[[190,.005,.26,.040,'triangle',88,.006,.08],
-           [6800,0,.14,.130,'noise',1300,.004,.05],[5200,.015,.10,.150,'noise',9600,.003,0],
-           [3924,.020,.62,.045,'sine',4090,.012,0],[3938,.020,.58,.033,'sine',4104,.012,0],
-           [5560,.024,.46,.032,'sine',5795,.012,0],[5576,.024,.42,.024,'sine',5811,.012,0],
-           [7350,.028,.32,.020,'sine',7660,.010,0],[7368,.028,.28,.015,'sine',7678,.010,0]],
+    // 开屏：低频启动、空气感扫频、两声短促的机械归位。均受 qt_snd 控制。
+    boot:[[146.83,0,.64,.070,'sine',73.42,.018,.49],[293.66,.02,.87,.035,'triangle',146.83,.13,.62],
+          [1350,0,.12,.044,'noise',320,.007,0]],
+    sweep:[[280,0,.94,.071,'noise',2500,.59,.3],[220,.01,.90,.023,'sine',440,.42,.41],
+           [440,.12,.78,.013,'sine',880,.39,.35]],
+    lock:[[2300,0,.06,.060,'noise',650,.002,0],[146.83,0,.25,.038,'triangle',98,.006,.19],
+          [659.26,0,.41,.041,'sine'],[987.77,.083,.63,.043,'sine'],[1318.51,.09,.37,.015,'sine']],
     // ⑧ 鼠标滑过选项的「咔」= 老式电子设备拧旋钮的档位/棘轮声。要的是“干、脆、塑料壳”，不是“叮” ⇒ 打头的是**带通噪声**不是乐音。
     //   ① 瞬态 4000→2000 一记 11ms(0.6ms 起音 = 一耳朵是“碰上了”)  ② 壳体 420Hz triangle 15ms(塑料腔的闷身位)
     //   ③ 谐振 2200Hz sine 9ms(那点塑料味)。实测频谱 2kHz 以上占 81%、重心 ~5600Hz —— 是“咔”不是“咚”；
     //     早先那版 <500Hz 占 43%，听着一记闷响，就是壳体层给太大。
     //   ⚠ 全长 **15ms** 是硬指标(超过 40ms 快划就糊成“嘶”)；三条都是“一碰就走”的短包络，别加平台、别加长尾。
-    //   ⚠ 响度定在**峰值 −19dBFS 上下**(与 ok/kl 常驻提示音齐平、比开屏 slash/cut 低一大截) —— 它一秒能响 33 次，不许跟事件音抢。
+    //   ⚠ 响度定在**峰值 −19dBFS 上下**(与 ok/kl 常驻提示音齐平) —— 它一秒能响 33 次，不许跟事件音抢。
     tick :[[4000,0,.011,.24,'noise',2000,.0006,0],
            [420,0,.015,.008,'triangle',240,.0012,.005],
            [2200,.001,.009,.022,'sine',1800,.0008,0]]
   };
   // 包络: 起音 atk → (可选)平台到 dur-rel → 收尾 rel 秒内收掉。全用指数段, 一律不碰 0
   //   不写 atk/rel = 12ms 起音 + 一路衰减到尾 (叮/报错这类"点状音")
-  //   写了 = "过程音" (摩擦/刀身): 越拔越快越响, 出鞘那一下戛然而止
+  //   写了 = "过程音"，可独立控制起音和淡出时间
   function env(ga,at,dur,g,atk,rel){
     ga.gain.setValueAtTime(0.0001,at);                       // 指数包络不能碰 0
     ga.gain.exponentialRampToValueAtTime(g,at+atk);
@@ -18228,7 +19416,7 @@ function winShrink(el,cb){
     o.start(at);o.stop(at+dur+0.03);
     return [o,ga];                       // 交出来是给 kill() 掐尾留的把手
   }
-  // 噪声一次: 白噪 → bandpass 扫频 → 包络。拔刀/摩擦类声音靠它, 纯振荡器出不来那味
+  // 噪声一次: 白噪 → bandpass 扫频 → 包络。扫频/摩擦类声音靠它, 纯振荡器出不来那味
   //   ⚠️ bandpass 会把白噪的大部分能量滤掉 (Q=1.1 @900Hz 只剩 ~1/4 幅度) —— 所以噪声的
   //      峰值增益要给得比乐音大得多, 否则"嘶——"根本听不见, 只剩音簇在"叮"
   function noise(at,f,dur,g,to,atk,rel){
@@ -18312,22 +19500,9 @@ function winShrink(el,cb){
   document.addEventListener('pointerdown',wake,true);
   document.addEventListener('keydown',wake,true);
 
-  // ── v2.94d 开屏动画配音 ── 时间轴见 splash 块头 (900ms 大阳线爆发 / 1600ms 签名书写 / 4300ms 斩开)
-  // 本块脚本在文档末尾才执行, 直接 setTimeout(900) 会晚一截 → 用 performance.now() 对齐文档时间轴
-  if(document.documentElement.className.indexOf('splashing')>=0){
-    var _t0=performance.now();
-    var cue=function(at,kind){
-      setTimeout(function(){
-        // 播完或被点击提前揭幕 → splash 已摘掉, 不许再响 (跳过了还出声就是穿帮)
-        if(!document.getElementById('splash'))return;
-        if(document.documentElement.className.indexOf('splashing')<0)return;
-        snd(kind);
-      }, Math.max(0,at-_t0));
-    };
-    cue(920,'bloom');   // 比 CSS 的 spBloom(900ms 起跑) 晚 20ms: 听着像"描边亮起来发的声"
-    cue(1600,'slash');  // 与 spWrite/spPen 的 1600ms 同拍; 拔刀 1.4s + 刀鸣尾巴, 一直铺到 4.2s
-    cue(4300,'cut');    // 刀光扫完 (4000+331ms) 与两半弹开 (4320ms) 之间那一拍 —— 接在拔刀尾巴后面
-  }
+  // 音效跟随开屏的帧时钟。退出时掐尾，避免点击跳过后覆盖主界面提示音。
+  const opening=document.getElementById('splash');
+  if(opening)opening.stopAudio=function(){kill('boot');kill('sweep');kill('lock');};
 
   // ── 棘轮音效: 鼠标滑过就有「咔」—— 事件委托全挂在这一段 ──
   // 挂点: 股票列表行 / 行业突破行 / 概念突破行 / 行业趋势行 / 概念趋势行 / 上级行业行 / 均线档位选项 /
@@ -18365,7 +19540,7 @@ function winShrink(el,cb){
      pmaRenderRows() / qfCfg('pma') / scBind('pma-modal-body') 一行都不必改。
      ⚠ 概念趋势窗没有「上级」这个概念（parent_trend.json 只按行业分）⇒ 那颗按钮隐藏。 -->
 <div id="ma-modal" style="display:none;flex-direction:column;position:fixed;z-index:9999;background:var(--win);border:1px solid var(--bd2);box-shadow:0 0 24px var(--sh-lg);border-radius:6px;overflow:hidden">
-  <div style="display:flex;align-items:center;gap:8px;padding:3px 10px;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0">
+  <div class="chart-bar" style="display:flex;align-items:center;gap:8px;padding:3px 10px;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0">
     <span id="ma-tab-sub" class="ma-tab on" onclick="maSetPane('sub')" title="细分行业趋势 (257 类) — 点击切换">细分</span>
     <span id="ma-tab-pma" class="ma-tab" onclick="maSetPane('parent')" title="上级行业趋势 (90 类, 只读参考 · 不参与任何选股) — 点击切换">上级</span>
     <span id="ma-modal-lines" style="font-size:10px;color:var(--tx2);flex:0 0 auto">· 4线</span>
@@ -18476,6 +19651,15 @@ function ytClose(){
 }
 
 function ytPaintBtns(){
+  var scale = $('yt-scale');
+  if(scale && !scale.childElementCount){
+    for(var pct=-4; pct<=4; pct++){
+      var swatch=document.createElement('i');
+      swatch.style.backgroundColor=ytColor(pct);
+      swatch.title=(pct>0?'+':'')+pct+'%';
+      scale.appendChild(swatch);
+    }
+  }
   if(typeof hdHi === 'function') hdHi('yt-hd', YT.open, '--purple');
   var on = function(id, b){ var e=$(id); if(e) e.classList.toggle('on', !!b); };
   on('yt-k-ind', YT.kind === 'industry');
@@ -19031,6 +20215,14 @@ function boardStash(){
 }
 /* 把某一档换进「当前正在看」的三个变量 */
 function boardRestore(k, lv){
+  // v3.0 切换分类时，旧榜单和成分股请求不再属于当前视图。
+  var key=boardCacheKey(k,lv);
+  if(boardSt.loadKey!==key){
+    boardSt.loadSeq=(boardSt.loadSeq||0)+1;
+    boardSt.loading=false;
+    boardSt.loadKey=key;
+  }
+  boardSt.memSeq=(boardSt.memSeq||0)+1;
   var c = boardSlot(k, lv);
   boardSt.rows = c.rows || []; boardSt.meta = c.meta || null;
   boardSt.sel  = c.sel  || ''; boardSt.mem  = c.mem  || null;
@@ -19162,7 +20354,7 @@ function boardClose(){
 }
 // v2.280 (用户 m10425 第④项): 预览窗跟随窗口尺寸重新居中 + 重算画布
 window.addEventListener('resize', function(){
-  try{ if(stkSt.open){ stkLayout(); if(stkSt.chart) stkSt.chart.resize(); } }catch(e){}
+  try{ if(stkSt.open) stkLayout(); }catch(e){}
 });
 function boardBindResize(){
   if(boardSt.boundResize) return;
@@ -19297,13 +20489,18 @@ async function boardRebuild(){
 async function boardLoad(force){
   if(boardSt.loading) return;
   boardSt.loading=true;
+  boardSt.loadKey=boardCacheKey(boardSt.kind,boardSt.level);
+  var seq=boardSt.loadSeq=(boardSt.loadSeq||0)+1;
   boardSetMsg('加载中…');
   // v2.323 (2026-11-15 用户 m22464): 先读落盘存档立刻画一版, 再拉新数据覆盖。
   //   存档里只有板块行(没有选中板块的成分股), 所以这里只画列表; 成分股等真数据回来再取。
   //   读的是 /api/snapshot —— 只读盘不重算, 通常 <10ms。
   if(!(boardSt.rows&&boardSt.rows.length)){
+    if($('board-sub')) $('board-sub').textContent=boardKindLabel()+' · 加载中…';
+    boardRenderAll();
     try{
       var _sn=await api('/api/snapshot?name=board_'+boardSt.kind+'_'+boardSt.level);
+      if(seq!==boardSt.loadSeq) return;
       if(_sn&&_sn.ok&&_sn.payload&&(_sn.payload.rows||[]).length){
         boardSt.rows=_sn.payload.rows.slice();
         boardSt.meta=_sn.payload;
@@ -19316,12 +20513,14 @@ async function boardLoad(force){
     }catch(e){}
   }
   // v2.348: 概念只有一档 ⇒ level 恒 2（后端对概念忽略 level, 这里统一一下, 缓存 key 才对得上）
+  if(seq!==boardSt.loadSeq) return;
   var _lv = (boardSt.kind==='concept') ? 2 : boardSt.level;
   var url='/api/board_rank?kind='+encodeURIComponent(boardSt.kind)
          +'&level='+_lv+'&sort='+encodeURIComponent(boardSt.sort)
          +(force?'&force=1':'');
   try{
     var d=await api(url);
+    if(seq!==boardSt.loadSeq) return;
     if(!d||!d.ok){ boardSetMsg('取数失败：'+((d&&d.error)||'未知'),'err'); boardSt.loading=false; return; }
     boardSt.rows=d.rows||[];
     boardSt.meta=d;
@@ -19341,9 +20540,16 @@ async function boardLoad(force){
     boardStash();
     if(boardSt.sel) boardSelect(boardSt.sel, true);
   }catch(e){
+    if(seq!==boardSt.loadSeq) return;
     boardSetMsg('取数异常：'+(e&&e.message||e),'err');
   }finally{
-    boardSt.loading=false;
+    if(seq===boardSt.loadSeq){
+      boardSt.loading=false;
+      if(!(boardSt.rows||[]).length){
+        if($('board-sub')) $('board-sub').textContent=boardKindLabel()+' · 暂无数据';
+        boardRenderAll();
+      }
+    }
   }
 }
 function boardSortRows(){
@@ -19446,7 +20652,7 @@ function boardHeroHtml(rows){
       + '<div style="margin-top:1px;font-size:10px;color:'+B_COL.mut+';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+hintHtml+'</div>'
       + '</div>';
   }
-  return '<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:6px 8px 0 8px">'
+  return '<div class="board-metrics" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:6px 8px 0 8px">'
     + card('最强'+boardKindLabel(), bEsc(lead?lead.name:'—'),
            lead ? '<span style="color:'+bPctCol(lead.avg_pct)+'">'+bPct(lead.avg_pct)+'</span>' : '等待行情', 'up')
     + card('最大风险', bEsc(fall?fall.name:'—'),
@@ -19466,7 +20672,7 @@ function boardPulseHtml(rows){
                .sort(function(a,b){return (b.avg_pct||0)-(a.avg_pct||0);}).slice(0,10);
   var dn = rows.filter(function(r){ return r.avg_pct!=null && r.avg_pct<0; })
                .sort(function(a,b){return (a.avg_pct||0)-(b.avg_pct||0);}).slice(0,10);
-  return '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px 8px 0 8px">'
+  return '<div class="board-pulse" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px 8px 0 8px">'
     + boardPulseCol(up, true, rows) + boardPulseCol(dn, false, rows) + '</div>';
 }
 function boardPulseCol(items, isUp, allRows){
@@ -19893,7 +21099,6 @@ function stkLayout(){
   w.style.height = H+'px';
   w.style.left   = Math.round((vw-W)/2)+'px';
   w.style.top    = Math.round((vh-H)/2)+'px';
-  if(stkSt.chart){ try{ stkSt.chart.resize(); }catch(e){} }
   if(stkSt.kchart){ try{ stkSt.kchart.resize(); }catch(e){} }
   if(stkSt.mchart){ try{ stkSt.mchart.resize(); }catch(e){} }
 }
@@ -19922,9 +21127,9 @@ function stkOpen(code, name, list){
 function stkClose(){
   var w=$('stk-win'), mk=$('stk-mask');
   stkSt.open=false;
-  if(stkSt.chart){ try{ stkSt.chart.dispose(); }catch(e){} stkSt.chart=null; }
-  if(stkSt.kchart){ try{ stkSt.kchart.dispose(); }catch(e){} stkSt.kchart=null; }
-  if(stkSt.mchart){ try{ stkSt.mchart.dispose(); }catch(e){} stkSt.mchart=null; }
+  ++stkSt.seq;
+  stkClearCharts();
+  stkSt.kdata=stkSt.mdata=null;
   if(mk) mk.style.display='none';
   if(w) winShrink(w, function(){ w.style.display='none'; });
 }
@@ -19940,7 +21145,11 @@ function stkNav(d){
 }
 
 function stkSetView(v){ stkSt.view=v; stkPaintHead(); stkLoad(); }
-function stkSetRange(m){ stkSt.months=m; stkPaintHead(); if(stkSt.view==='daily') stkLoad(); }
+function stkSetRange(m){
+  if(stkSt.months===m) return;
+  stkSt.months=m; stkPaintHead();
+  if(stkSt.kdata) stkDrawDaily(stkSt.kdata);
+}
 function stkToggleBig(){ stkSt.big=!stkSt.big; stkLayout(); stkPaintHead(); }
 
 /* v2.403 (用户 m09109): 窗口版K线左上信息区 —— 现价/涨跌值/涨跌幅/市值/流通值/
@@ -20022,7 +21231,12 @@ function stkPaintHead(){
   if(r2) r2.setAttribute('aria-pressed', String(stkSt.months>=12));
   var rw=$('stk-range-wrap'); if(rw) rw.style.display=(stkSt.view==='daily')?'inline-flex':'none';
   var bg=$('stk-big'); if(bg) bg.textContent = stkSt.big ? '⤡' : '⤢';
-  var bg2=$('stk-big'); if(bg2) bg2.title = stkSt.big ? '还原' : '放大到全屏';
+  if(bg){
+    var label=stkSt.big ? '还原' : '放大到全屏';
+    bg.setAttribute('aria-label',label);
+    bg.setAttribute('data-bs-tip',label);
+    bg.setAttribute('data-tip-orig',label);
+  }
 }
 
 /* v2.403 (用户 m09109): 日K + 分时**同时**拉、同时画, 左右并列 */
@@ -20032,35 +21246,70 @@ function stkLoading(box){
 function stkErrBox(box, msg){
   if(box) box.innerHTML='<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--red);font-size:11px">'+escAttr(msg)+'</div>';
 }
+function stkClearCharts(){
+  ['kchart','mchart'].forEach(function(key){
+    var chart=stkSt[key];
+    if(chart) try{chart.dispose();}catch(e){}
+    stkSt[key]=null;
+  });
+  stkSt.chart=null;
+}
 async function stkLoad(){
-  var my=++stkSt.seq;
-  var kb=$('stk-kchart'), mb=$('stk-mchart');
-  stkLoading(kb); stkLoading(mb);
-  var code=encodeURIComponent(stkSt.code);
-  /* 并发: 两个接口互不依赖, 串行会多等一个来回 */
-  var pd = api('/api/kline?code='+code).catch(function(e){ return {_err:String(e&&e.message||e)}; });
-  var pm = api('/api/minute?code='+code).catch(function(e){ return {_err:String(e&&e.message||e)}; });
-  var d, m;
-  try{ d = await pd; }catch(e){ d = {_err:String(e&&e.message||e)}; }
-  try{ m = await pm; }catch(e){ m = {_err:String(e&&e.message||e)}; }
-  if(my!==stkSt.seq) return;
-  if(d && !d._err && !d.error && d.ohlc && d.ohlc.length){
-    if(d.name && !stkSt.name){ stkSt.name=d.name; stkPaintHead(); }
-    stkSt.kdata=d;
-    stkDrawDaily(d);
-  }else{
-    stkSt.kdata=null;
-    stkErrBox(kb, (d&&(d.error||d._err))||'无K线数据');
+  var my=++stkSt.seq, code=encodeURIComponent(stkSt.code);
+  stkClearCharts();
+  stkSt.kdata=stkSt.mdata=null;
+  ['stk-kread','stk-mread','stk-info','stk-averages'].forEach(function(id){
+    var el=$(id); if(el) el.textContent='';
+  });
+  // 两个面板各自完成。切股或关窗后，旧请求不能写回标题、图表和状态。
+  async function loadPane(daily){
+    var box=$(daily?'stk-kchart':'stk-mchart');
+    stkLoading(box);
+    try{
+      var data=await api((daily?'/api/kline':'/api/minute')+'?code='+code);
+      if(my!==stkSt.seq || !stkSt.open) return;
+      var ok=data && !data.error && !data._err &&
+        (daily ? data.ohlc && data.ohlc.length : data.points && data.points.length>=5);
+      if(!ok){
+        stkErrBox(box,(data&&(data.error||data._err))||(daily?'无K线数据':'分时数据不足'));
+        return;
+      }
+      if(data.name && !stkSt.name){stkSt.name=data.name;stkPaintHead();}
+      if(daily){
+        stkSt.kdata=data;
+        stkPaintInfo();
+        stkDrawDaily(data);
+        if(stkSt.mchart) stkSt.mchart.resize();
+      }else{
+        stkSt.mdata=data;
+        stkDrawMinute(data);
+      }
+    }catch(err){
+      if(my===stkSt.seq && stkSt.open) stkErrBox(box,String(err.message||err));
+    }
   }
-  if(m && !m._err && !m.error && m.points && m.points.length>=5){
-    if(m.name && !stkSt.name){ stkSt.name=m.name; stkPaintHead(); }
-    stkSt.mdata=m;
-    stkDrawMinute(m);
-  }else{
-    stkSt.mdata=null;
-    stkErrBox(mb, (m&&(m.error||m._err))||'分时数据不足');
-  }
-  stkPaintInfo();
+  await Promise.all([loadPane(true),loadPane(false)]);
+}
+
+// 只控制弹窗内原有的三条均线，沿用绘图使用的主题颜色，不写入主图配置。
+var stkMaVisible={MA5:true,MA10:true,MA21:true};
+function stkMaControls(lines){
+  var group=$('stk-averages');
+  if(!group) return;
+  group.textContent='';
+  lines.forEach(function(line){
+    var name=line[2], b=document.createElement('button');
+    b.type='button'; b.textContent=name;
+    b.style.setProperty('--line',line[1]);
+    b.setAttribute('aria-pressed',String(stkMaVisible[name]));
+    b.onclick=function(){
+      if(!stkSt.kchart) return;
+      stkMaVisible[name]=!stkMaVisible[name];
+      stkSt.kchart.dispatchAction({type:stkMaVisible[name]?'legendSelect':'legendUnSelect',name:name});
+      b.setAttribute('aria-pressed',String(stkMaVisible[name]));
+    };
+    group.appendChild(b);
+  });
 }
 
 /* v2.403: 按容器 id 建图 (原来写死 #stk-chart) */
@@ -20169,12 +21418,15 @@ try{ stkDensityOn = (localStorage.getItem(STK_DEN_LS) === '1'); }catch(e){}
 function stkDensitySyncBtn(){
   var b = document.getElementById('stk-density');
   if(!b) return;
+  b.setAttribute('aria-pressed',String(stkDensityOn));
   b.style.borderColor = stkDensityOn ? 'var(--orange)' : '';
   b.style.color = stkDensityOn ? 'var(--orange)' : '';
   b.style.background = stkDensityOn ? 'rgba(240,144,48,.12)' : '';
   b.title = (stkDensityOn ? '成交密集区 已开启' : '成交密集区(筹码分布)')
     + ' — 橙色虚线=筹码最密的价位, 虚线越实=筹码越多; '
     + (stkDensityOn ? '再点一次关闭' : '打开后在日K上显示');
+  b.setAttribute('data-bs-tip',b.title);
+  b.setAttribute('data-tip-orig',b.title);
 }
 function stkToggleDensity(){
   stkDensityOn = !stkDensityOn;
@@ -20222,25 +21474,28 @@ function stkDrawDaily(d){
       if(_dl && _dl.length) ser[0].markLine = {symbol:'none', data:_dl};
     }
   }catch(e){}
+  var available=MA.filter(function(line){return mas[line[0]]&&mas[line[0]].length;});
+  stkMaControls(available);
   ch.setOption({
+    legend:{show:false,data:available.map(function(line){return line[2];}),selected:Object.assign({},stkMaVisible)},
     animation:false, backgroundColor:'transparent',
     textStyle:{color:TH.tx2, fontSize:10},
-    grid:[{left:58,right:stkDensityOn?KL_DEN_GUTTER:62,top:14,height:'64%'},
-          {left:58,right:stkDensityOn?KL_DEN_GUTTER:62,top:'80%',height:'14%'}],
+    grid:[{left:50,right:stkDensityOn?KL_DEN_GUTTER:20,top:14,height:'64%'},
+          {left:50,right:stkDensityOn?KL_DEN_GUTTER:20,top:'80%',height:'14%'}],
     axisPointer:{link:[{xAxisIndex:'all'}]},
     tooltip:{trigger:'axis', axisPointer:{type:'cross'},
       backgroundColor:TH.tipBg, borderColor:TH.bd, textStyle:{color:TH.tipTx, fontSize:10}},
     xAxis:[
       {type:'category', data:xs, gridIndex:0, boundaryGap:true, scale:true,
        axisLine:{lineStyle:{color:TH.bd}}, axisTick:{show:false},
-       axisLabel:{color:TH.tx2, fontSize:9}, splitLine:{show:false}},
+       axisLabel:{color:TH.tx2, fontSize:10,hideOverlap:true,showMaxLabel:false}, splitLine:{show:false}},
       {type:'category', data:xs, gridIndex:1, boundaryGap:true, scale:true,
        axisLine:{lineStyle:{color:TH.bd}}, axisTick:{show:false},
        axisLabel:{show:false}, splitLine:{show:false}}
     ],
     yAxis:[
       {scale:true, gridIndex:0, position:'left',
-       axisLabel:{color:TH.tx2, fontSize:9},
+       axisLabel:{color:TH.tx2, fontSize:10,hideOverlap:true},
        splitLine:{lineStyle:{color:TH.split}}, axisLine:{show:false}, axisTick:{show:false}},
       {scale:true, gridIndex:1, splitNumber:2,
        axisLabel:{color:TH.tx2, fontSize:8, formatter:function(v){return v>=1e8?(v/1e8).toFixed(1)+'亿':(v>=1e4?(v/1e4).toFixed(0)+'万':v);}},
@@ -20334,7 +21589,7 @@ function stkDrawMinute(d){
     xAxis:[
       {type:'category', data:times, gridIndex:0, boundaryGap:false,
        axisLine:{lineStyle:{color:TH.bd}}, axisTick:{show:false},
-       axisLabel:{color:TH.tx2, fontSize:9, interval:Math.max(1,Math.floor(times.length/8))},
+       axisLabel:{color:TH.tx2, fontSize:10, hideOverlap:true, interval:Math.max(1,Math.floor(times.length/8))},
        splitLine:{show:false}},
       {type:'category', data:times, gridIndex:1, boundaryGap:false,
        axisLine:{lineStyle:{color:TH.bd}}, axisTick:{show:false},
@@ -20545,15 +21800,30 @@ function rpsToggleOrder(){
 }
 
 function rpsLoad(force){
-  if(rpsSt.loading) return;
+  var key=[rpsSt.kind,rpsSt.level,rpsSt.days].join('/');
+  if(rpsSt.loading && rpsSt.loadKey===key) return;
+  var seq=rpsSt.loadSeq=(rpsSt.loadSeq||0)+1;
+  if(rpsSt.loadKey!==key){
+    rpsSt.dates=[]; rpsSt.columns={}; rpsSt.rows=0;
+    rpsSt.loadKey=key;
+  }
+  function status(text){
+    if(rpsSt.dates.length) return;
+    var sub=$('rps-sub'), box=$('rps-body');
+    if(sub) sub.textContent=text;
+    if(box){ box.textContent=text; box.classList.add('rotation-status'); }
+  }
+  status('正在加载近 '+rpsSt.days+' 个交易日的轮动数据…');
   rpsSt.loading = true;
   rpsSetMsg('加载中…', true);
   var q = '/api/board_rotation?kind=' + encodeURIComponent(rpsSt.kind)
         + '&level=' + rpsSt.level + '&days=' + rpsSt.days
         + (force ? '&force=1' : '');
   api(q).then(function(d){
+    if(seq!==rpsSt.loadSeq) return;
     rpsSt.loading = false;
     if(!d || !d.ok){
+      status('轮动数据加载失败，可点击右上角刷新');
       rpsSetMsg('加载失败: ' + ((d && d.error) || '未知'), false);
       return;
     }
@@ -20566,8 +21836,11 @@ function rpsLoad(force){
         + RPS_DIM[rpsSt.kind] + ' · ' + (d.n_stock || 0) + ' 只标的 · 最新 ' + (d.latest || '');
     }
     rpsSetMsg('已更新 ' + (d.elapsed ? d.elapsed.toFixed(1) + 's' : ''), false);
+    if($('rps-body')) $('rps-body').classList.remove('rotation-status');
     rpsRenderAll();
   }).catch(function(e){
+    if(seq!==rpsSt.loadSeq) return;
+    status('轮动数据加载失败，可点击右上角刷新');
     rpsSt.loading = false;
     rpsSetMsg('加载失败: ' + e, false);
   });
@@ -20771,9 +22044,9 @@ function rpsMd(md){
     var hm = t.match(/^(#{1,4})\s+(.+)$/);
     if(hm){
       var lv = hm[1].length;
-      var fs = (lv === 1) ? 15 : (lv === 2) ? 12 : 11;
+      var fs = (lv === 1) ? 1.18 : (lv === 2) ? 1.08 : 1;
       var col = (lv <= 2) ? C.gold : C.cyan;
-      out.push('<div style="font-size:'+fs+'px;font-weight:700;color:'+col+';margin:'+(lv<=2?10:8)+'px 0 4px">' + mdInline(hm[2]) + '</div>');
+      out.push('<div class="report-heading" style="font-size:'+fs+'em;font-weight:700;color:'+col+';margin:'+(lv<=2?10:8)+'px 0 4px">' + mdInline(hm[2]) + '</div>');
       i++; continue;
     }
     // 引用
@@ -20895,10 +22168,9 @@ function rpsAi(){
           }else if(ev === 'delta'){
             buf += (d.content || '');
             got = true;
-            if(out) out.innerHTML = '<div style="color:var(--tx3);margin-bottom:4px">'
+            if(out) readingUpdate(out,'<div style="color:var(--tx3);margin-bottom:4px">'
               + bEsc(rpsSt.lastMeta || '') + (rpsSt.lastWho ? ('  <span style="color:var(--gold)">· ' + bEsc(rpsSt.lastWho) + '</span>') : '')
-              + '</div>' + rpsMd(buf);
-            if(out) out.scrollTop = out.scrollHeight;
+              + '</div>' + rpsMd(buf),true);
           }else if(ev === 'err'){
             if(out) out.innerHTML = '<div style="color:var(--red)">分析失败: ' + bEsc(d.message || d.err || '未知') + '</div>';
             rpsSt.aiBusy = false;
@@ -21743,7 +23015,7 @@ function MKT_KPI(d){
   /* v2.287 (用户红线①「大盘指标模块内容下半部分有遮挡，确保刚好能完整显示」)：
      原来 h2 = 70px，卡头 16+8=24px 后内容区只剩 34px，而三行(标签11 + 值18 + 副行10 + 两处 margin 8)
      至少 47px ⇒ 副行被裁。改成 h3 = 108px 后内容区 72px，且改成 flex 纵向居中分布，刚好铺满不空。 */
-  var inner = '<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:4px;height:100%">';
+  var inner = '<div class="market-metrics" style="display:grid;grid-template-columns:repeat(6,1fr);gap:4px;height:100%">';
   cells.forEach(function(c){
     inner += '<div' + (c.onclick ? ' onclick="' + c.onclick + '"' : '')
       + ' style="' + (c.onclick ? 'cursor:pointer;' : '') + 'min-width:0;overflow:hidden;border-radius:8px;border:1px solid var(--bd);'
@@ -22667,7 +23939,7 @@ function ldrCardHtml(s){
   var tagTxt = s.tag ? '<span style="font-size:8px;padding:0 3px;border-radius:2px;border:1px solid var(--bd2);color:var(--tx2)">' + ldrEsc(s.tag) + '</span>' : '';
   var oneWord = (Math.abs((s.price || 0) - 0) > 0 && s.first_time === '09:30' && s.first_time === s.last_time && inPool)
     ? '' : '';
-  var h = '<div onclick="ldrPick(\'' + s.code + '\')" title="' + ldrEsc(s.name) + ' ' + s.code
+  var h = '<div class="ldr-card" onclick="ldrPick(\'' + s.code + '\')" title="' + ldrEsc(s.name) + ' ' + s.code
         + (s.reason ? (' · ' + s.reason) : '') + ' (点开看K线)" '
         + 'style="cursor:pointer;display:flex;flex-direction:column;gap:1px;padding:3px 6px;border-radius:4px;'
         + 'background:' + bg + ';border-left:2px solid ' + (sc || bd) + ';'
@@ -23053,7 +24325,7 @@ function lh2Row(code, name, chg, net, extra, r, rank){
        + '<span class="lhb2-num" style="color:' + (hr ? 'var(--orange)' : 'var(--tx3)') + ';font-size:16px">'
        +   (hr ? hr : '--') + '</span>'
        + '<span class="lhb2-num" style="color:' + (rd > 1 ? 'var(--gold)' : 'var(--tx2)') + '">' + rd + '日</span>'
-       + '<span class="lhb2-cpt">' + cptH + '</span>'
+       + '<span class="lhb2-cpt" title="' + ldrEsc((r.concepts || []).join(' · ') || r.limit_reason || '') + '">' + cptH + '</span>'
        + '</div>';
 }
 
@@ -23336,13 +24608,13 @@ function lh2Ai(){
             if (who) who.textContent = LH2.aiWho;
           } else if (ev === 'delta'){
             buf += (d.content || ''); got = true;
-            if (out) { out.innerHTML = lh2AiHead(LH2.aiMeta) + rpsMd(buf); out.scrollTop = out.scrollHeight; }
+            if (out) readingUpdate(out,lh2AiHead(LH2.aiMeta) + rpsMd(buf),true);
           } else if (ev === 'err'){
             if (out) out.innerHTML = '<div style="color:var(--red)">复盘失败: ' + bEsc(d.msg || d.message || '未知') + '</div>';
             LH2.aiBusy = false;
             if (btn) { btn.textContent = '生成复盘'; btn.disabled = false; }
           } else if (ev === 'done'){
-            if (d.content) { buf = d.content; if (out) out.innerHTML = lh2AiHead(LH2.aiMeta) + rpsMd(buf); }
+            if (d.content) { buf = d.content; if (out) readingUpdate(out,lh2AiHead(LH2.aiMeta) + rpsMd(buf),true); }
             LH2.aiText = buf;
             LH2.aiBusy = false;
             if (btn) { btn.textContent = '生成复盘'; btn.disabled = false; }
@@ -23504,8 +24776,8 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
      几何 = 最大化后的「多股同列」: 左顶到 0 / 下顶到 innerHeight / 上是指数栏下沿 / 右不动
        用户原话「窗口大小参考最大化的多股同列窗口一样的大小, 因为大盘云图信息量比较密集」
      ══════════════════════════════════════════════════════════════════════════ -->
-<div id="yuntu-win" style="display:none;flex-direction:column;position:fixed;z-index:10005;background:var(--win);border:1px solid var(--bd2);box-shadow:0 0 32px var(--sh-lg);border-radius:6px;overflow:hidden;font-size:10px;color:var(--tx0)">
-  <div style="display:flex;align-items:center;gap:6px;padding:4px 10px;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0">
+<div id="yuntu-win" class="market-window" style="display:none;flex-direction:column;position:fixed;z-index:10005;background:var(--win);border:1px solid var(--bd2);box-shadow:0 0 32px var(--sh-lg);border-radius:6px;overflow:hidden;font-size:10px;color:var(--tx0)">
+  <div class="market-bar" style="display:flex;align-items:center;gap:6px;padding:4px 10px;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0">
     <span style="font-weight:700;font-size:12px;color:var(--purple);white-space:nowrap">大盘云图</span>
     <span id="yt-sub" style="font-size:9px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex-shrink:1">加载中…</span>
     <span style="display:inline-flex;gap:3px;margin-left:6px">
@@ -23531,25 +24803,16 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
   </div>
   <div id="yt-body" style="flex:1;min-height:0;position:relative;background:var(--bg0)"></div>
   <div id="yt-legend" style="flex-shrink:0;display:flex;align-items:center;gap:10px;padding:2px 10px;border-top:1px solid var(--bd);background:var(--bg2);font-size:9px;color:var(--tx3)">
-    <span>颜色 = 涨跌幅</span>
-    <span style="display:inline-flex;align-items:center;gap:2px">
-      <i style="display:inline-block;width:16px;height:9px;background:#c8f0c8"></i>
-      <i style="display:inline-block;width:16px;height:9px;background:#96e496"></i>
-      <i style="display:inline-block;width:16px;height:9px;background:#5ac85a"></i>
-      <i style="display:inline-block;width:16px;height:9px;background:#3a3a44"></i>
-      <i style="display:inline-block;width:16px;height:9px;background:#d85a5a"></i>
-      <i style="display:inline-block;width:16px;height:9px;background:#c43a3a"></i>
-      <i style="display:inline-block;width:16px;height:9px;background:#a01818"></i>
-    </span>
-    <span>-10% … 0 … +10%</span>
+    <span>个股涨跌幅</span>
+    <span>≤ −4%</span><span id="yt-scale"></span><span>≥ +4%</span>
     <span style="flex:1"></span>
     <span>点方块 → 切 K 线并收起本窗（再点「大盘云图」回来，数据已在缓存里）</span>
   </div>
 </div>
 
-<div id="board-win" style="display:none;flex-direction:column;position:fixed;z-index:10000;background:var(--win);border:1px solid var(--bd2);box-shadow:0 0 32px var(--sh-lg);border-radius:6px;overflow:hidden;font-size:10px;color:var(--tx0)">
+<div id="board-win" class="market-window" style="display:none;flex-direction:column;position:fixed;z-index:10000;background:var(--win);border:1px solid var(--bd2);box-shadow:0 0 32px var(--sh-lg);border-radius:6px;overflow:hidden;font-size:10px;color:var(--tx0)">
   <!-- ── 标题栏 (TSP PageHeader) ── -->
-  <div style="display:flex;align-items:center;gap:8px;padding:4px 10px;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0">
+  <div class="market-bar" style="display:flex;align-items:center;gap:8px;padding:4px 10px;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0">
     <!-- v2.348 (用户 m28759 ②): 标题文字换成两颗 tab —— 点一下切行业/概念, 当前页高亮、另一颗变灰。
          用户明确「两颗按钮顶替掉标题文字」, 所以这里不再留单独的标题 span。 -->
     <span style="display:inline-flex;align-items:center;gap:3px;flex-shrink:0">
@@ -23584,7 +24847,7 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
      ══════════════════════════════════════════════════════════════════════════ -->
 <div id="stk-mask" style="display:none;position:fixed;inset:0;left:0;top:0;right:0;bottom:0;z-index:10050;background:var(--c-mask);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)" onclick="stkClose()"></div>
 <div id="stk-win" style="display:none;flex-direction:column;position:fixed;z-index:10051;background:var(--win);border:1px solid var(--bd2);border-radius:6px;box-shadow:0 12px 48px var(--sh-lg);overflow:hidden;font-size:10px;color:var(--tx0)">
-  <div style="display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0;flex-wrap:wrap">
+  <div class="chart-bar" style="display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0;flex-wrap:wrap">
     <span id="stk-tag" style="display:none;align-items:center;justify-content:center;width:18px;height:18px;border-radius:3px;border:1px solid transparent;font-size:9px;font-weight:700;line-height:1"></span>
     <span id="stk-code" style="font-family:monospace;font-size:15px;font-weight:600;letter-spacing:-0.2px">--</span>
     <span id="stk-name" style="font-size:11px;color:var(--tx1);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
@@ -23612,14 +24875,15 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
   <div style="flex:1;min-height:0;display:flex;flex-direction:row;gap:1px;background:var(--bd)">
     <!-- v2.404 (用户 m09720): 照 TSP 给每栏加标题 + 当日读数; 左右 1.3 : 1 -->
     <div style="flex:1.3 1 0;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--win)">
-      <div style="flex:0 0 auto;display:flex;align-items:baseline;gap:8px;padding:3px 10px;border-bottom:1px solid var(--bd);overflow:hidden">
+      <div class="stock-read" style="flex:0 0 auto;display:flex;align-items:baseline;gap:8px;padding:3px 10px;border-bottom:1px solid var(--bd);overflow:hidden">
         <span style="font-size:11px;font-weight:600;color:var(--tx1);white-space:nowrap">日K</span>
         <span id="stk-kread" style="font-size:11px;color:var(--tx3);font-family:ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
+        <span id="stk-averages" role="group" aria-label="日K均线"></span>
       </div>
       <div id="stk-kchart" style="flex:1;min-width:0;min-height:0;background:var(--win)"></div>
     </div>
     <div style="flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--win)">
-      <div style="flex:0 0 auto;display:flex;align-items:baseline;gap:8px;padding:3px 10px;border-bottom:1px solid var(--bd);overflow:hidden">
+      <div class="stock-read" style="flex:0 0 auto;display:flex;align-items:baseline;gap:8px;padding:3px 10px;border-bottom:1px solid var(--bd);overflow:hidden">
         <span style="font-size:11px;font-weight:600;color:var(--tx1);white-space:nowrap">分时走势</span>
         <span id="stk-mread" style="font-size:11px;color:var(--tx3);font-family:ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
       </div>
@@ -23641,8 +24905,8 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
      (用户: "舍弃界面中的四大指数因为我们顶栏有七大指数的数据了")。
      尺寸与 #board-win / #rps-win 一致, 四条边由 mktGeo() 算。
      监控中心是 8799 新增的(用户截图上红字), TSP 里没有。 -->
-<div id="mkt-win" style="display:none;flex-direction:column;position:fixed;z-index:10010;background:var(--win);border:1px solid var(--bd2);box-shadow:0 8px 40px rgba(0,0,0,.65);overflow:hidden">
-  <div style="display:flex;align-items:center;gap:8px;padding:5px 9px;border-bottom:1px solid var(--bd2);background:var(--bg2);flex:0 0 auto">
+<div id="mkt-win" class="market-window" style="display:none;flex-direction:column;position:fixed;z-index:10010;background:var(--win);border:1px solid var(--bd2);box-shadow:0 8px 40px rgba(0,0,0,.65);overflow:hidden">
+  <div class="market-bar" style="display:flex;align-items:center;gap:8px;padding:5px 9px;border-bottom:1px solid var(--bd2);background:var(--bg2);flex:0 0 auto">
     <!-- v2.312 (2026-11-14 用户 m18508): 三标签「市场总览 / 市场环境 / 情绪周期」。
          v2.330 (用户 m24172): 改成普通标签 —— 三个位置固定, 点哪个点亮哪个进对应页,
          不再移动、不再画左右箭头。
@@ -23792,9 +25056,9 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
   </div>
 
 </div>
-<div id="rps-win" style="display:none;flex-direction:column;position:fixed;z-index:10020;background:var(--win);border:1px solid var(--bd2);box-shadow:0 0 32px var(--sh-lg);border-radius:6px;overflow:hidden;font-size:10px;color:var(--tx0)">
+<div id="rps-win" class="market-window" style="display:none;flex-direction:column;position:fixed;z-index:10020;background:var(--win);border:1px solid var(--bd2);box-shadow:0 0 32px var(--sh-lg);border-radius:6px;overflow:hidden;font-size:10px;color:var(--tx0)">
   <!-- ── 标题栏 ── -->
-  <div style="display:flex;align-items:center;gap:7px;padding:4px 10px;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0">
+  <div class="market-bar" style="display:flex;align-items:center;gap:7px;padding:4px 10px;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0">
     <span id="rps-title" style="font-size:13px;font-weight:700;color:var(--gold)">行业涨幅轮动</span>
     <span id="rps-sub" style="font-size:9px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">加载中…</span>
     <span id="rps-level-wrap" style="display:flex;gap:3px;margin-left:6px">
@@ -23813,7 +25077,7 @@ window.ldrLhbPick = ldrLhbPick; window.ldrLhbInst = ldrLhbInst; window.ldrLhbDep
   </div>
 
   <!-- ── AI 轮动分析 (对应 TSP 顶部那块) ── -->
-  <div style="flex-shrink:0;border-bottom:1px solid var(--bd);background:var(--bg1)">
+  <div class="rotation-tools" style="flex-shrink:0;border-bottom:1px solid var(--bd);background:var(--bg1)">
     <div style="display:flex;align-items:center;gap:6px;padding:4px 10px">
       <span style="font-size:11px;font-weight:700;color:var(--cyan)">AI 轮动分析</span>
       <input id="rps-focus" placeholder="关注点 (可留空, 例: 有没有从冷门突然窜上来的方向)" style="flex:1;height:19px;box-sizing:border-box;font-size:10px;font-family:inherit;background:var(--bg2);color:var(--tx0);border:1px solid var(--bd2);border-radius:3px;padding:0 6px">
@@ -24175,7 +25439,7 @@ html[data-theme="light"] .lhb2-cpt>span{background:rgba(15,23,42,.05);color:var(
     <span id="alert-who" style="color:var(--tx2);font-size:9px;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
   </div>
   <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
-    <span style="color:var(--tx2);font-size:10px;flex:0 0 auto">预警价</span>
+    <label for="alert-px" style="color:var(--tx2);font-size:10px;flex:0 0 auto">预警价</label>
     <input id="alert-px" type="text" inputmode="decimal" style="flex:1 1 auto;min-width:0;background:var(--bg1);border:1px solid var(--bd2);color:var(--tx0);font-size:12px;padding:3px 6px;border-radius:2px;font-family:Consolas,monospace" placeholder="现价">
   </div>
   <div style="display:flex;align-items:center;gap:5px;margin-bottom:8px">
@@ -24185,7 +25449,7 @@ html[data-theme="light"] .lhb2-cpt>span{background:rgba(15,23,42,.05);color:var(
   <div style="display:flex;align-items:center;gap:6px">
     <span id="alert-hit" style="flex:1 1 auto;color:var(--tx3);font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
     <button class="btn sm" onclick="alertCancel()" style="font-size:10px;padding:2px 10px">取消</button>
-    <button class="btn sm" onclick="alertConfirm()" style="font-size:10px;padding:2px 10px;color:var(--gold);border-color:var(--gold)">确定</button>
+    <button class="btn sm alert-confirm" onclick="alertConfirm()" style="font-size:10px;padding:2px 10px;color:var(--gold);border-color:var(--gold)">确定</button>
   </div>
 </div>
 <div id="bank-tip"></div>
@@ -24307,16 +25571,6 @@ html[data-theme="light"] .lhb2-cpt>span{background:rgba(15,23,42,.05);color:var(
     }
   }, true);
 
-  /* 悬停高亮 */
-  document.addEventListener('mouseover', function(e){
-    var it = e.target && e.target.closest ? e.target.closest('.rm-item') : null;
-    var m = _el();
-    if(!m) return;
-    var all = m.querySelectorAll('.rm-item');
-    for(var i=0;i<all.length;i++) all[i].style.background = 'transparent';
-    if(it) it.style.background = 'rgba(240,192,64,0.14)';
-  }, true);
-
   /* ── v2.347 (用户 m27833): 「加入多股同列」二级子菜单 ──────────────────
      点主菜单那一项 → 在它右侧展开 2×1 / 2×2 / 3×3；选完调用 mtxAddTo(layout, code, name)。
      mtxAddTo 在 mtx 那块脚本里（后面才加载），所以运行时用 window.mtxAddTo 取。 */
@@ -24373,7 +25627,7 @@ async function openAlertWin(code, name, cx, cy){
   var rep = document.getElementById('alert-rep');
   if(rep) rep.checked = false;
   var inp = document.getElementById('alert-px');
-  if(inp) inp.value = '';
+  if(inp){inp.value = '';inp.placeholder = '请输入预警价';}
   w.style.display = 'block';
   /* 贴着右键位置放, 超出视口就往回收 */
   w.style.left = '0px'; w.style.top = '0px';
@@ -28505,7 +29759,7 @@ window.regToggleSig = regToggleSig;
      ⚠ 2x1 那两格是**固定的**上K下分时, 双击不改它们(布局本身就是"两个都看")
      ══════════════════════════════════════════════════════════════════════════════ -->
 <div id="mtx-win" style="display:none;position:fixed;z-index:10015;flex-direction:column;background:var(--win);border:1px solid var(--bd2);box-shadow:0 12px 40px var(--sh-lg),0 0 0 1px var(--bd);overflow:hidden">
-  <div style="display:flex;align-items:center;gap:8px;padding:4px 10px;background:var(--bg2);border-bottom:1px solid var(--bd2);flex-shrink:0">
+  <div class="chart-bar" style="display:flex;align-items:center;gap:8px;padding:4px 10px;background:var(--bg2);border-bottom:1px solid var(--bd2);flex-shrink:0">
     <span style="font-size:12px;font-weight:700;color:var(--gold);letter-spacing:.5px">多股同列</span>
     <div id="mtx-layouts" style="display:flex;border:1px solid var(--bd);border-radius:4px;overflow:hidden"></div>
     <div id="mtx-modes" style="display:flex;border:1px solid var(--bd);border-radius:4px;overflow:hidden"></div>
@@ -28603,7 +29857,7 @@ function mtxToggleMax() {
     b.setAttribute('data-tip-orig', _tp);
     b.classList.toggle('on', mtxSt.max);
   }
-  mtxRender();
+  mtxResize();
 }
 function mtxLabelOf(s) {
   if (!s) return '';
@@ -28635,17 +29889,23 @@ function mtxPaintBtns() {
   //   走 hdHi 同一套扫色高亮（左栏九颗按钮都是这个视觉语言），不再用 .btn 的 .on 类。
   try { if (typeof hdHi === 'function') hdHi('board-hd-con', !!mtxSt.open, '--cyan'); } catch (e) {}
 }
+// 仅调整窗口几何，保留所有 ECharts 实例与正在加载的请求。
+function mtxResize() {
+  if (!mtxSt.open) return;
+  var w=$('mtx-win'); if(!w) return;
+  var g=mtxGeo();
+  w.style.left=g.left+'px'; w.style.width=g.width+'px';
+  w.style.top=g.top+'px'; w.style.height=g.height+'px';
+  w.querySelectorAll('.mtx-xbox').forEach(function(el){el.style.display='none';});
+  for(var k in mtxSt.charts){
+    var chart=mtxSt.charts[k];
+    if(chart && !chart.isDisposed()) chart.resize();
+  }
+}
 function mtxBindResize() {
   if (mtxSt.bound) return;
-  mtxSt.bound = true;
-  window.addEventListener('resize', function () {
-    if (!mtxSt.open) return;
-    var w = $('mtx-win'); if (!w) return;
-    var g = mtxGeo();
-    w.style.left = g.left + 'px'; w.style.width = g.width + 'px';
-    w.style.top = g.top + 'px'; w.style.height = g.height + 'px';
-    for (var k in mtxSt.charts) { try { mtxSt.charts[k].resize(); } catch (e) {} }
-  });
+  mtxSt.bound=true;
+  window.addEventListener('resize',mtxResize);
 }
 function mtxToggle() { if (mtxSt.open) mtxClose(); else mtxOpen(); }
 function mtxOpen() {
@@ -28665,6 +29925,7 @@ function mtxOpen() {
 function mtxClose() {
   var w = $('mtx-win'); if (!w) return;
   mtxSt.open = false;
+  mtxSt.gen++;
   mtxKillCharts();
   try { if (typeof winShrink === 'function') winShrink(w, function () { w.style.display = 'none'; }); }
   catch (e) { w.style.display = 'none'; }
@@ -28673,7 +29934,7 @@ function mtxClose() {
   mtxWatchStop();          // v2.347: 关窗即停 10 秒轮询
 }
 function mtxSetLayout(L) {
-  if (MTX_LAYOUTS.indexOf(L) < 0) return;
+  if (MTX_LAYOUTS.indexOf(L) < 0 || L===mtxSt.layout) return;
   mtxSt.layout = L; mtxSave(); mtxPaintBtns(); mtxRender();
 }
 function mtxSetMode(m) {
@@ -28743,7 +30004,7 @@ function mtxPaneHtml(slot, mode, withCap, sty) {
   var dm = 'data-slot="' + slot + '" data-mode="' + mode + '"';
   if (!s) {
     return '<div class="mtx-pane" ' + dm + ' style="' + st + '">'
-         + '<div class="mtx-empty" onclick="mtxAsk(' + slot + ')"><span>＋</span>点这里添加</div></div>';
+         + '<div class="mtx-empty" onclick="mtxAsk(' + slot + ')"><span>＋</span>添加标的 · ' + (mode==='daily'?'日K':'分时') + '</div></div>';
   }
   var cap = withCap ? '<div class="mtx-cap"><b>' + escAttr(mtxLabelOf(s)) + '</b>'
                     + '<i>' + escAttr((s.t === 'stock' || s.t === 'index') ? s.c : mtxTagOf(s)) + '</i>'
@@ -29010,7 +30271,7 @@ function mtxDrawK(dom, dates, bars, vol) {
        axisLine: {lineStyle: {color: TH.bd}}}
     ],
     yAxis: [
-      {scale: true, gridIndex: 0, axisLabel: {color: TH.tx2, fontSize: 8}, splitLine: {lineStyle: {color: TH.split}}},
+      {scale: true, gridIndex: 0, axisLabel: {color: TH.tx2, fontSize: 9, hideOverlap: true}, splitLine: {lineStyle: {color: TH.split}}},
       {gridIndex: 1, axisLabel: {show: false}, splitLine: {show: false}}
     ],
     series: [
