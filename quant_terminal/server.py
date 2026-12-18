@@ -53,7 +53,7 @@ from quant_terminal import turnover  # v2.62: 成交额分钟落盘 (节流触�
 from quant_terminal import macro_daily  # v2.63: RSRS/情绪 日度落盘 (悬停浮窗历史)
 from quant_terminal.simulator import (SimAccount, simulate_history, simulate_sector_trend,
                                       ACCOUNT_LOCK, get_sim_history, clear_sim_history_cache)
-from quant_terminal import datasource as ds
+from quant_terminal import datasource as ds, source_catalog, portable
 # v2.131 (2026-10-01): 市值两列读写层 (总市值/流通市值, 单位亿元) —— 快照导入/详情页写回 + /api/mcap 下发
 from quant_terminal import mcap
 # v2.279 (用户 m10425): 统一 'sh600519' / 'sz000001' / 'bj920157' 拼法。
@@ -2104,7 +2104,7 @@ def _restart_server():
     import os
     import subprocess
     try:
-        subprocess.Popen([sys.executable, '-m', 'quant_terminal.server'],
+        subprocess.Popen([sys.executable, '-B', '-X', 'utf8', '-m', 'quant_terminal.server'],
                          cwd=str(BASE_DIR),
                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except Exception:
@@ -2485,6 +2485,7 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
                 'elapsed': _auc.get('elapsed'), 'log_path': _auc.get('log_path'),
                 # v2.253: locked=9:30 后读 day/query 还原的真实竞价值, 前端据此显示「已锁定」
                 'auct_src': _auc.get('auct_src'),
+                'rating_counts': _auc.get('rating_counts'),
             }
             # >>> AUCTION REF BEGIN (v2.376) 一字板参考名单 —— 只下发/展示
             #   ① 不进 results (所以 save_scan 的 rows、scan_cache 的 results 都碰不到它)
@@ -2662,57 +2663,73 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
         except Exception as _ae:
             _swlog('scan_archive', _ae)
 
-        # >>> AUCTION2 QQ BEGIN (v2.473 2026-12-14 用户 m39151)
-        # 「竞价转强」自动跑完 → ①结果推 QQ 群(米团/OneBot) ②链式起「竞价打板」(顺序对调)。
-        #   ★ 链式必须在这里(同一线程末尾)起 —— 旧方案用独立守护线程轮询
+        # >>> AUCTION QQ BEGIN (v2.473 2026-12-14 用户 m39151; v3.11.1 2026-12-18 双模式)
+        # 自动路径 (auto_chain=True) 下两种竞价模式各自跑完各自推一条 QQ 群消息:
+        #   竞价转强 → 列表里每只票带推荐度星级(≤5% ★5 / ≤7%且>5% ★4 / >7% ★1)
+        #   竞价打板 → 只推 核心/强选/潜力/推荐 四档(★★★★★/★★★★/★★★/★★)
+        # 手动点按钮不传 auto_chain ⇒ 不推送、不链式 (沿用旧规则)。
+        #   ★ 竞价转强推完再链式起「竞价打板」(同一线程末尾) —— 旧方案用独立守护线程轮询
         #     SCAN_STATE['running']: 线程刚起时它还是 False, 轮询立刻退出; 竞价转强
         #     实测跑 24.5 秒, 10 秒间隔一到打板就起跑(scan_id+1)把它顶死(结果全丢)。
-        #   ★ 只在自动路径生效 (auto_chain=True); 手动点按钮不推送、不链式。
-        if mode == 'auction2' and auto_chain:
-          if SCAN_STATE.get('scan_id') != my_id:
-            # v2.474: 推送条件被 scan_id 拦下时必须留痕（2026-12-15 静默丢失 QQ 推送）
-            _swlog('scan_cancelled', 'auction2 QQ 推送被跳过: scan_id 已被新扫描替换')
-            try:
-                auto_task.notify('竞价转强', '⚠ QQ 群推送未执行：扫描已被新扫描替换',
-                                 'warn', 'auction2')
-            except Exception:
-                pass
-          else:
-            try:
-                from quant_terminal import qq_push as _qp
-                _qok, _qwhy = _qp.send_group_text(_qp.build_message(results))
-                if _qok:
-                    auto_task.notify('竞价转强', '✓ 已推送 QQ 群 (%d 只)' % len(results),
-                                     'ok', 'auction2')
-                else:
-                    auto_task.notify('竞价转强', '⚠ QQ 群推送未发出: %s' % _qwhy,
-                                     'warn', 'auction2')
-            except Exception as _qe:
-                _swlog('auction2_qq_push', _qe)
-            try:
-                _gap = 10.0 - (time.time() - t_start)
-                if _gap > 0:
-                    time.sleep(_gap)
-                if SCAN_STATE.get('scan_id') == my_id:
-                    # 先起线程再发 ok 事件 —— 否则前端轮询第一拍可能读到上一轮
-                    # (竞价转强 done) 的 SCAN_STATE, 立刻误判完成并清掉轮询。
-                    threading.Thread(target=run_scan_async,
-                                     args=('auction', lines, 'auto'), daemon=True).start()
-                    auto_task.notify('竞价打板',
-                                     '▶ 竞价打板 自动发起 (竞价转强已跑完, 间隔 ≥10 秒)',
-                                     'ok', 'auction')
-            except Exception as _che:
-                _swlog('auction2_chain', _che)
-        # <<< AUCTION2 QQ END
+        #   ★ 链式起打板必须带 auto_chain=True, 否则打板跑完不会推 QQ 群。
+        if mode in ('auction', 'auction2') and auto_chain:
+            _qm = '竞价打板' if mode == 'auction' else '竞价转强'
+            if SCAN_STATE.get('scan_id') != my_id:
+                # v2.474: 推送条件被 scan_id 拦下时必须留痕（2026-12-15 静默丢失 QQ 推送）
+                _swlog('scan_cancelled', '%s QQ 推送被跳过: scan_id 已被新扫描替换' % mode)
+                try:
+                    auto_task.notify(_qm, '⚠ QQ 群推送未执行：扫描已被新扫描替换',
+                                     'warn', mode)
+                except Exception:
+                    pass
+            else:
+                try:
+                    from quant_terminal import qq_push as _qp
+                    if mode == 'auction':
+                        _qok, _qwhy, _qmsg = _qp.push_auction(results)
+                        _qn = len(_qp.auction_push_rows(results))
+                    else:
+                        _qok, _qwhy, _qmsg = _qp.push_auction2(results)
+                        _qn = len(results)
+                    if _qok:
+                        auto_task.notify(_qm, '✓ 已推送 QQ 群 (%d 只)' % _qn,
+                                         'ok', mode)
+                    else:
+                        auto_task.notify(_qm, '⚠ QQ 群推送未发出: %s' % _qwhy,
+                                         'warn', mode)
+                except Exception as _qe:
+                    _swlog('auction_qq_push' if mode == 'auction' else 'auction2_qq_push', _qe)
+                    try:
+                        auto_task.notify(_qm, '⚠ QQ 群推送失败: %s' % _qe, 'warn', mode)
+                    except Exception:
+                        pass
+            if mode == 'auction2':
+                try:
+                    _gap = 10.0 - (time.time() - t_start)
+                    if _gap > 0:
+                        time.sleep(_gap)
+                    if SCAN_STATE.get('scan_id') == my_id:
+                        # 先起线程再发 ok 事件 —— 否则前端轮询第一拍可能读到上一轮
+                        # (竞价转强 done) 的 SCAN_STATE, 立刻误判完成并清掉轮询。
+                        threading.Thread(target=run_scan_async,
+                                         args=('auction', lines, 'auto'),
+                                         kwargs={'auto_chain': True}, daemon=True).start()
+                        auto_task.notify('竞价打板',
+                                         '▶ 竞价打板 自动发起 (竞价转强已跑完, 间隔 ≥10 秒)',
+                                         'ok', 'auction')
+                except Exception as _che:
+                    _swlog('auction2_chain', _che)
+        # <<< AUCTION QQ END
 
     except _ScanCancelled:
-        # v2.474: 被新扫描替换时留痕；竞价转强的自动扫描被替换 → QQ 推送会丢，必须能看见
+        # v2.474: 被新扫描替换时留痕；两种竞价模式的自动扫描被替换 → QQ 推送会丢，必须能看见
         if mode in ('auction', 'auction2'):
             _swlog('scan_cancelled', 'mode=%s auto_chain=%s lines=%s' % (mode, auto_chain, lines))
-            if mode == 'auction2' and auto_chain:
+            if auto_chain:
                 try:
-                    auto_task.notify('竞价转强', '⚠ QQ 群推送未执行：扫描已被新扫描替换',
-                                     'warn', 'auction2')
+                    auto_task.notify('竞价打板' if mode == 'auction' else '竞价转强',
+                                     '⚠ QQ 群推送未执行：扫描已被新扫描替换',
+                                     'warn', mode)
                 except Exception:
                     pass
         return  # v2.23: 被替换的旧扫描 — 静默退出, 不污染新扫描状态/推送
@@ -3171,7 +3188,7 @@ def _up_zip_update(base, why='', want='code'):
       quant_terminal/concept_blocklist.txt / watchlist.json —— 用户自己维护的配置
       会话状态.md / *.bat —— 用户侧文档与启动脚本
 
-    被覆盖的原文件先整套备份到 <base>/_bak_zip_<时间戳>/ 下(保留相对路径),
+    被覆盖的原文件先整套备份到 终端目录外的更新备份文件夹/ 下(保留相对路径),
     万一新代码有问题, 用户能自己拷回去。
     v2.386: 备份**只针对代码文件** —— 数据文件几百 MB 且每天重生成, 备份它们纯属浪费磁盘。
     """
@@ -3192,7 +3209,10 @@ def _up_zip_update(base, why='', want='code'):
     keep = ('.py', '.html', '.js', '.vbs', '.ico', '.css')
     _what = {'data': '数据文件', 'all': '代码/数据文件'}.get(want, '代码文件')
     stamp = time.strftime('%Y%m%d_%H%M%S')
-    bak = os.path.join(base, '_bak_zip_%s' % stamp)
+    parent = portable.ROOT.parent
+    if parent.name == '_运行环境':
+        parent = parent.parent
+    bak = str(parent / '_终端8799维护' / '更新备份' / ('_bak_zip_%s' % stamp))
     n_same = n_write = n_skip = 0
     ver_new = ''
     wrote = []
@@ -3375,6 +3395,22 @@ def _rejudge_old_auction_rows(rows, mode, data_date=None):
     #   ★ 教训复述: v2.427 的守卫只看 prev_zt5 —— 那是上一个版本就有的字段,
     #     于是「规则改了、守卫仍判新」, 旧缓存一次都没重判, 用户先发现。
     #     现在比 rule_v (随规则改动递增), 规则一变旧行必然缺新版本号 → 必然重判。
+    if mode == 'auction':
+        if all(r.get('rating_v') == _A.RATING_VER and r.get('rule_v') == _A.RULE_VER
+               and r.get('legacy_verdict_tx') for r in rows):
+            return rows
+        # 旧槽可能仍在内存里被刷价。只改返回用的副本，先过滤再排位。
+        updated = [dict(r) for r in rows]
+        _A.backfill_prev_fields(updated, data_date)
+        updated = [r for r in updated if r.get('limitup_20') is not False]
+        _A.regrade(updated)
+        for r in updated:
+            r['rule_v'] = _A.RULE_VER
+            r['vgrp'] = r.pop('_vgrp', '')
+            if r.get('lianban_y') is None or r.get('prev_zt5') is None:
+                r['type_tx'] = '--'
+        return updated
+
     _RVER = getattr(_A, 'RULE_VER', '')
     if all((r.get('prev_zt5') is not None and r.get('prev') is not None
             and _RVER and r.get('rule_v') == _RVER)
@@ -4584,9 +4620,12 @@ def mini_minute_status():
     _mt = ds.get('online', 'minute', {})
     _tx = str(_mt.get('url_primary')
               or 'https://ifzq.gtimg.cn/appstock/app/minute/query?code={code}')
-    return {'source': '同花顺官方分时 (板块/概念/个股) · 腾讯 (大盘指数)',
+    return {'source': '板块、概念及同花顺指数用同花顺，个股与普通大盘用腾讯，海外指数用东财',
+            'url_overseas': 'http://push2his.eastmoney.com/api/qt/stock/trends2/get?secid={secid}',
+            'url_backup': _mt.get('url_backup') or _tx,
+            'url_stock_fallback': _THS_TIME_URL.format(code='hs_600519', kind='last'),
             'url_sector': _THS_TIME_URL.format(code='48_884176', kind='last'),
-            'url_stock': _THS_TIME_URL.format(code='hs_600519', kind='last'),
+            'url_stock': _tx,
             'url_index': _tx,
             'ttl': _MINI_TTL,
             'cached': len(_MINI_MEM),
@@ -6410,6 +6449,13 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     #   内核直接回 RST ⇒ 浏览器侧表现为「连接被拒 / 接口偶发失败」。
     #   daemon_threads 只决定"每个连接能开几个线程", 不决定"能排多少个等 accept"。
     request_queue_size = 128
+    if os.name == 'nt':
+        allow_reuse_address = False
+
+        def server_bind(self):
+            import socket
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
 
 def _chart_bars(code):
     # 原始日线与盘中末根隔离，防止覆盖价格时污染复用的数据。
@@ -6470,6 +6516,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if path == '/api/portable/preferences.js':
+            return portable.handle(self, post=False)
         qs = dict(urllib.parse.parse_qsl(parsed.query))
 
         # SSE 流
@@ -6550,7 +6598,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/health' or (path == '/api/status' and self.headers.get('User-Agent') == 'watchdog'):
                 # 兼容已常驻的旧看门狗。探活绝不联网，也不冒充页面心跳。
                 self.send_header('Cache-Control', 'no-store')
-                self._json({'ok': True, 'pid': os.getpid()})
+                self._json({'ok': True, 'pid': os.getpid(), 'instance': portable.INSTANCE})
             elif path == '/api/status':
                 # v2.152: 「终端开着」的唯一判据 —— 自动任务只在这一行被
                 #   走过 PAGEC_ALIVE 秒内才认为页面还开着 (用户定案: 没开就不触发)。
@@ -6681,7 +6729,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 cfg = ds.masked()
                 local_status = {}
                 for key in ('kline_dir', 'industry_map', 'concept_map',
-                            'sub_to_ind', 'tdx_export_dir', 'limit_history'):
+                            'sub_to_ind', 'limit_history'):
                     r = ds.test('local.' + key)
                     local_status[key] = {'path': ds.resolve(str(cfg['local'].get(key, ''))),
                                          'exists': r['ok'], 'detail': r['detail']}
@@ -6720,6 +6768,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                             'tdx_status': tdx_status,
                             'fuyao_status': fuyao_status,
                             'mini_status': mini_status,
+                            'catalog': source_catalog.describe(cfg),
                             'disabled_sources': ds.DISABLED_SOURCES})
 
             elif path == '/api/fundamental':
@@ -7338,14 +7387,29 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                                 'lines': key['lines'] if key else _norm_lines(qs.get('lines', '4')),
                                 'have_lines': key['have_lines'] if key else ''})
                     return
+                info = slot.get('auction_info')
+                slot_mode = slot.get('mode') or key['mode']
+                cached_rows = _rejudge_old_auction_rows(
+                    slot.get('results') or [], slot_mode, (info or {}).get('date'))
+                if slot_mode == 'auction' and info:
+                    # 缓存摘要和行使用同一次重判，不回写原始缓存。
+                    from quant_terminal.auction_scan import RATING_ORDER
+                    counts = dict.fromkeys(RATING_ORDER, 0)
+                    for stock in cached_rows:
+                        grade = stock.get('verdict_tx')
+                        if grade in counts:
+                            counts[grade] += 1
+                    info = dict(info, rating_counts=counts,
+                                note=' · '.join('%s%d' % (k, n) for k, n in counts.items()))
                 self._json({'found': True, 'key': key['pool'] + '_' + key['mode'] + '_' + key['lines'],
                             'slot': {'mode': slot.get('mode'), 'pool': slot.get('pool'),
                                      'lines': slot.get('lines'), 'scan_time': slot.get('scan_time'),
                                      # v2.106: 价最近一次回写时刻 (空=从没刷过, 价=扫描那一刻的)
                                      'px_time': slot.get('px_time', ''),
-                                     'total_results': slot.get('total_results', len(slot.get('results') or [])),
+                                     'total_results': (len(cached_rows) if slot_mode == 'auction' else
+                                                       slot.get('total_results', len(cached_rows))),
                                      # >>> AUCTION BEGIN (v2.249) 落盘里的结论下发给前端
-                                     'auction_info': slot.get('auction_info'),
+                                     'auction_info': info,
                                      # v2.376: 一字板参考名单 (读缓存路径也要还原)
                                      'auction_refs': slot.get('auction_refs'),
                                      # <<< AUCTION END
@@ -7356,13 +7420,6 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                                      'auction2_refs': slot.get('auction2_refs'),
                                      'w2spre_info': slot.get('w2spre_info'),
                                      # <<< AUCTION2 END
-                                     # >>> v2.425 (2026-12-01 用户 m16328): 旧缓存用新口径重判
-                                     #   ★ 落盘里的 verdict_tx 是旧口径(主推/备选/备选*/观察/淘汰),
-                                     #     而用户明确「不再有淘汰」—— 不重判的话打开终端还挂着"淘汰",
-                                     #     新规则要等下一次扫描才生效。这里 Cost 很低(纯内存, 79 行)。
-                                     #   ★ 「类型」判不了: 缓存行没有 lianban_y/prev_yin/prev_up_vol,
-                                     #     硬算会把所有票都判成"首板"。所以 type_tx 统一给 '--',
-                                     #     下一次真扫描就补齐。
                                      # >>> REBOUND BEGIN (v2.257 2026-11-07) 超跌反弹的观察日/漏斗
                                      #   ★ 上面这个 'slot' 字典是**白名单**, 不在这里列出的键
                                      #     一律不下发 —— 落盘里有、API 里没有就是这个原因
@@ -7377,10 +7434,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                                      #   直接换这个数组, 不必重新扫一遍
                                      'wave_combos': slot.get('wave_combos'),
                                      # <<< WAVE END
-                                     'results': _rejudge_old_auction_rows(
-                                         slot.get('results') or [],
-                                         slot.get('mode') or key['mode'],
-                                         (slot.get('auction_info') or {}).get('date'))}})
+                                     'results': cached_rows}})
 
             elif path == '/api/index/status':  # v2.57: 指数日K本地文件状态 (exists/count/first/last)
                 self._json(_index_local_status())
@@ -7917,7 +7971,13 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 _typ = (qs.get('typ', '') or '').strip()
                 _rows = (qs.get('rows', '1') or '1').strip() != '0'
                 try:
-                    self._json(_AH.stats(cap=_cap, want_rows=_rows, typ=_typ))
+                    if qs.get('view') == 'rating':
+                        self._json(_AH.rating_stats(
+                            cap=_cap, period=qs.get('days'), group=qs.get('group'),
+                            scope=qs.get('scope'), estimate=qs.get('estimate', '1') != '0',
+                            want_rows=_rows, pick=qs.get('pick')))
+                    else:
+                        self._json(_AH.stats(cap=_cap, want_rows=_rows, typ=_typ))
                 except Exception as _e:
                     import traceback
                     traceback.print_exc()
@@ -7926,7 +7986,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/w2spre/history':
                 try:
                     from quant_terminal import w2spre_hist
-                    self._json(w2spre_hist.stats(want_rows=qs.get('rows', '1') != '0'))
+                    self._json(w2spre_hist.stats(want_rows=qs.get('rows', '1') != '0',
+                        report=qs if qs.get('view')=='rating' else None))
                 except Exception as exc:
                     _swlog('w2spre_history', exc)
                     self._json({'ok': False, 'error': '读取转强预判战绩失败'})
@@ -7955,7 +8016,12 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 _cap2 = (qs.get('cap', 'zt') or 'zt').strip()
                 _rows2 = (qs.get('rows', '1') or '1').strip() != '0'
                 try:
-                    self._json(_AH2.stats(cap=_cap2, want_rows=_rows2))
+                    if qs.get('view') == 'rating':
+                        from quant_terminal.auction_hist import strength_stats
+                        records, meta = _AH2.build_records()
+                        self._json(strength_stats(qs, records, meta['archive_dates']))
+                    else:
+                        self._json(_AH2.stats(cap=_cap2, want_rows=_rows2))
                 except Exception as _e:
                     import traceback
                     traceback.print_exc()
@@ -9182,6 +9248,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if path == '/api/portable/preferences':
+            return portable.handle(self, post=True)
         qs = dict(urllib.parse.parse_qsl(parsed.query))
         try:
             # v2.116 (2026-09-25): AI 对话 —— **必须在 _dispatch_post 之前早返回**。
@@ -9375,6 +9443,16 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     _rep = _mrc.save_report(body or {})
                     self._json({'ok': True, 'report': _rep})
 
+            elif path == '/api/datasource/open-folder':
+                body = self._read_json_body()
+                if not source_catalog.local_request(self.headers.get('Host'), self.headers.get('Origin'),
+                                                    self.client_address[0], self.server.server_port):
+                    self._json({'ok': False, 'detail': '请从本机终端的设置页打开文件夹'})
+                elif not isinstance(body, dict) or set(body) != {'id'}:
+                    self._json({'ok': False, 'detail': '请选择登记的数据项目'})
+                else:
+                    self._json(source_catalog.open_folder(ds.load(), body['id']))
+
             elif path == '/api/datasource/save':
                 # v1 (2026-08-29): 保存数据源配置 (校验→备份.bak→原子写→即时生效)
                 body = self._read_json_body()
@@ -9402,9 +9480,13 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 source = body.get('source', '')
                 if source == 'all':
                     keys = ['realtime', 'kline', 'minute', 'sector_board',
-                            'limit_pool', 'fundamental',
-                            'local.kline_dir', 'local.tdx_export_dir']
+                            'limit_pool', 'fundamental', 'local.kline_dir']
                     self._json({k: ds.test(k) for k in keys})
+                elif source == 'catalog.all':
+                    cfg = ds.load()
+                    self._json({'ok': True, 'items': source_catalog.check_all(cfg)})
+                elif isinstance(source, str) and source.startswith('catalog.'):
+                    self._json(source_catalog.check(ds.load(), source[8:]))
                 elif source == 'mini_minute':
                     # v2.239: 浮窗分时横跨同花顺 + 腾讯两个源, 不在 data_sources.json 里 ⇒ 单独测
                     self._json(_mini_test())
@@ -9632,7 +9714,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
 
             def _run_and_track():
                 global UPDATE_STATE
-                proc = subprocess.Popen([sys.executable, '-u', script],
+                proc = subprocess.Popen([sys.executable, '-B', '-X', 'utf8', '-u', script],
                                        cwd=str(BASE_DIR),
                                        stdout=log_file,
                                        stderr=subprocess.STDOUT,
@@ -10352,7 +10434,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             def _run_and_track():
                 global HOLDER_UPDATE_STATE
                 try:
-                    proc = subprocess.Popen([sys.executable, '-u', script, '--incremental'],
+                    proc = subprocess.Popen([sys.executable, '-B', '-X', 'utf8', '-u', script, '--incremental'],
                                             cwd=str(BASE_DIR),
                                             stdout=log_file, stderr=subprocess.STDOUT,
                                             bufsize=0,
@@ -11164,8 +11246,6 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
         focus = qs.get('focus', '') or ''
         # 🔴 v2.282 (2026-11-12 用户 m11382): RPS 轮动分析**锁死 DeepSeek**, 前端传什么都不看。
         #    用户原话:「RPS轮动分析这个功能强制固定锁死用deepseek来分析, 这个需要更聪明的模型比较好一点」
-        #    DeepSeek 在 ai_news.SLOTS 里是 'backup'; 之前走 primary(智谱 GLM-4-Flash)。
-        slot = _bra.RPS_SLOT
 
         self.send_response(200)
         self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
@@ -11199,6 +11279,10 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 self.close_connection = True
                 return
             # v2.282: 只跑这一个槽, **不降级**。以前是 (slot,)+其它槽, 智谱挂着就悄悄换了家。
+            slot = _bra.rps_slot(_cfg)
+            if not slot:
+                _send('err', {'code':'no_deepseek', 'msg':'RPS 轮动仅使用 DeepSeek，请在设置中配置对应模型'})
+                return
             _order = (slot,)
             _why = []
             _done = False
@@ -11278,12 +11362,9 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
            每轮泄漏一个线程。
 
         ⚠️ 与 RPS 的区别: RPS 锁死 DeepSeek **不降级**(用户 m11382);
-           复盘允许降级(backup → primary), 因为复盘是每天要看的东西, 宁可换个模型也别空白。
+           复盘默认按 ai.order 降级（本地AI → DeepSeek → 智谱），因为复盘是每天要看的东西, 宁可换个模型也别空白。
         """
         focus = (qs.get('focus', '') or '').strip()
-        _slot_pref = (qs.get('slot', '') or '').strip()
-        if _slot_pref not in _an2.SLOTS:
-            _slot_pref = _mrc.RECAP_SLOT
 
         self.send_response(200)
         self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
@@ -11319,8 +11400,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 self.close_connection = True
                 return
 
-            # 允许降级: 首选槽 → 其余槽（与 RPS 的 _order=(slot,) 不同）
-            _order = (_slot_pref,) + tuple(s for s in _an2.SLOTS if s != _slot_pref)
+            _order = _an2.chain_order(_cfg)
             _why = []
             _done = False
             _full = []
@@ -11370,6 +11450,9 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 except Exception as _e:
                     _why.append('%s(%s)' % (_slot['name'], type(_e).__name__))
                     _full = []
+                if _got:
+                    # 复盘内容已发送，不能把第二个模型的回答拼到半截文字后。
+                    break
             if not _done:
                 _send('err', {'code': 'ai', 'msg': ' / '.join(_why) or 'AI 数据源失败'})
             else:
@@ -11400,7 +11483,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
         """
         body = self._read_json_body()
         slot = body.get('slot') or 'primary'
-        if slot not in ('primary', 'backup'):
+        if slot not in ('primary', 'backup', 'local', 'auto'):
             slot = 'primary'
         messages = body.get('messages') or []
 
@@ -11481,6 +11564,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
 # 启动
 # ============================================================
 if __name__ == '__main__':
+    # 在预热、补数据和调度之前取得唯一监听权。
+    server = ThreadingHTTPServer(('127.0.0.1', PORT), QuantHandler)
     print('=' * 55)
     print('  BS King Quant Terminal v2.0')
     print('  六大验证理论 | 33条量化规则 | 4模块引擎')
@@ -11808,7 +11893,6 @@ if __name__ == '__main__':
         return '%d 日' % (_h.get('total') or 0)
 
     threading.Thread(target=_prewarm_board, daemon=True).start()
-    server = ThreadingHTTPServer(('127.0.0.1', PORT), QuantHandler)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

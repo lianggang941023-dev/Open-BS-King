@@ -246,18 +246,25 @@ def summary_of(sig):
 # ================================================================ 调用
 #: v2.282 (2026-11-12 用户 m11382): RPS 轮动分析**锁死**用这个槽。
 #: 用户原话:「RPS轮动分析这个功能强制固定锁死用deepseek来分析, 这个需要更聪明的模型比较好一点」
-#: —— DeepSeek 在 ai_news 的 SLOTS 里是 'backup' (终端设置里用户自己填的付费 key)。
-#: 🔴 这里**故意不降级**: 以前 analyze() 是 (slot,) + 其它槽 逐级降级, 智谱挂着就会
-#:    悄悄换成智谱答, 用户以为用的是 DeepSeek。锁死就是宁可报错也不换家。
-RPS_SLOT = 'backup'
+def rps_slot(cfg=None):
+    """按模型或厂商地址定位 DeepSeek。显示名可自定义，不能单凭名称判断。"""
+    c = cfg if isinstance(cfg, dict) else _an.ai_cfg()
+    for s in _an.SLOTS:
+        p = c.get(s) or {}
+        if not isinstance(p, dict):
+            continue
+        model = str(p.get('model') or '').lower().strip()
+        host = _an._host(p.get('base'))
+        if model.startswith('deepseek') or '/deepseek' in model or host == 'deepseek.com' or host.endswith('.deepseek.com'):
+            return s
+    return None
 
 
 def analyze(kind, level, days, dates, columns, mkt=None, focus='', slot=None,
             timeout=180):
     """同步跑一次 AI 分析（拿全文）。返回 {ok, text, provider, model, err, summary}
 
-    v2.282: slot 参数默认 None = 用 RPS_SLOT; 传了也只认 RPS_SLOT 存在与否,
-    **不再降级到别的槽** —— 见 RPS_SLOT 上面那段说明。
+    锁定 DeepSeek，缺少该模型时报错，不降级。
     """
     sys_p, usr_p, sig = build_prompts(kind, level, days, dates, columns, mkt, focus)
     cfg = _an.ai_cfg()
@@ -266,11 +273,11 @@ def analyze(kind, level, days, dates, columns, mkt=None, focus='', slot=None,
     c = dict(cfg)
     c['max_tokens'] = 6000                 # 七节报告比新闻点评长得多
     c['timeout'] = max(int(timeout), 120)
-    s = RPS_SLOT                            # 锁死, 不看 slot 参数
+    s = rps_slot(c)                         # 锁死 DeepSeek; 不看 slot 参数
     sc = c.get(s)
     if not isinstance(sc, dict):
         return {'ok': False, 'text': '',
-                'err': 'AI 槽 [%s] 没配置' % s, 'summary': summary_of(sig)}
+                'err': 'RPS 轮动仅使用 DeepSeek，请在设置中配置对应模型', 'summary': summary_of(sig)}
     slot_cfg = dict(sc)
     slot_cfg['_slot'] = s
     if not _an.slot_state(slot_cfg)['ready']:

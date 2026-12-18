@@ -258,7 +258,7 @@ def vr_tier(v):
     return None
 
 
-def _judge_one(code, td, r):
+def _judge_one(code, td, r, next_day):
     """单笔 → 记录 dict；被剔除时返回 (None, drop_key)
 
     ★ 这是 build_records 的**唯一**逐笔逻辑 —— 转强存档与打板补录都走它，
@@ -302,7 +302,7 @@ def _judge_one(code, td, r):
     apct = (op - prev) / prev * 100.0
     # 收益：当日开盘买 → 次日开盘 / 次日收盘
     r1o = r1c = None
-    if i + 1 < len(kp):
+    if i + 1 < len(kp) and kp[i+1]["date"] == next_day and kp[i+1].get("vol",0)>0:
         nb = kp[i + 1]
         if nb['open'] > 0:
             r1o = (nb['open'] - op) / op * 100.0
@@ -311,12 +311,13 @@ def _judge_one(code, td, r):
     rec = {
         'date': td, 'code': code, 'name': r.get('name') or '',
         'apct': round(apct, 2),
+        'amt': r.get('auct_amt'), 'yamt': r.get('auct_amt_yday'),
         'vr': r.get('vol_ratio'), 'ar': r.get('auct_ratio'),
         'vr5': (round(vr5, 2) if vr5 is not None else None),
         'tier': tier,
         'verdict': r.get('verdict_tx') or '',
-        'r1o': (round(r1o, 2) if r1o is not None else None),
-        'r1c': (round(r1c, 2) if r1c is not None else None),
+        'r1o': r1o,
+        'r1c': r1c,
     }
     # 存档里的竞价涨幅（只用于交叉校验，不参与统计）
     try:
@@ -341,7 +342,7 @@ def build_records(force=False):
     paths = _files()
     ppaths = _pad_files()
     key = _fingerprint(paths) + ' || ' + _fingerprint(ppaths) + ' || ' + ('1' if PAD_SUPPLEMENT else '0')
-    key=_cc.digest((key,_cc.stamp('daily','index','maps'),_cc.session()))
+    key=_cc.digest(('hist3100b',key,_cc.stamp('daily','index','maps'),_cc.session()))
     now = datetime.datetime.now().timestamp()
     if (not force) and _CACHE['key'] == key and _CACHE['recs'] \
             and (_cc.session() or (now - _CACHE['at']) < _TTL):
@@ -356,6 +357,11 @@ def build_records(force=False):
     drop = {'无K线': 0, 'K线无决策日': 0, '历史不足21根': 0, '昨收不符': 0,
             '一字板(买不进)': 0, '非弱转强(旧存档残留)': 0, '昨VR5 未达 1.2': 0}
     days = _load_archives(paths)
+    pdays = _load_archives(ppaths) if ppaths else []
+    from quant_terminal.auction_hist import _trade_calendar
+    dates = sorted({d for d, _ in days + pdays})
+    calendar = _trade_calendar([(d, []) for d in dates])
+    following = dict(zip(calendar, calendar[1:]))
     n_raw = 0
     apct_diff = []
 
@@ -363,7 +369,7 @@ def build_records(force=False):
     for td, rows in days:
         for r in rows:
             n_raw += 1
-            rec, dd = _judge_one(str(r.get('code') or ''), td, r)
+            rec, dd = _judge_one(str(r.get('code') or ''), td, r, following.get(td))
             if rec is None:
                 drop[dd] = drop.get(dd, 0) + 1
                 continue
@@ -379,14 +385,13 @@ def build_records(force=False):
     pad_drop = {'无K线': 0, 'K线无决策日': 0, '历史不足21根': 0, '昨收不符': 0,
                 '一字板(买不进)': 0, '非弱转强(旧存档残留)': 0, '昨VR5 未达 1.2': 0}
     if ppaths:
-        pdays = _load_archives(ppaths)
         for td, rows in pdays:
             for r in rows:
                 n_pad_raw += 1
                 code = str(r.get('code') or '')
                 if (td, code) in seen:
                     continue          # 本模式自己出过，不重复计
-                rec, dd = _judge_one(code, td, r)
+                rec, dd = _judge_one(code, td, r, following.get(td))
                 if rec is None:
                     pad_drop[dd] = pad_drop.get(dd, 0) + 1
                     continue
@@ -406,6 +411,8 @@ def build_records(force=False):
 
     meta = {
         'days': len(days),                # 本模式自己的存档天数（保留原义）
+        'dates': dates,
+        'archive_dates': {'w2s':[td for td, _ in days], 'pad':[td for td, _ in pdays], 'all':dates},
         'days_all': n_days,               # 含补录后的总交易日数
         'from': d_from,
         'to': d_to,

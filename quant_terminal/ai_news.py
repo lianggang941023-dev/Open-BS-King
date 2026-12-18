@@ -44,8 +44,31 @@ except Exception:                                    # pragma: no cover
 MODLENS_CFG = os.path.join(os.path.expanduser('~'), '.modlens', 'config.json')
 
 # 两个槽位 → (环境变量名, 内置默认值)。**key 永不进日志/响应/异常消息。**
-SLOTS = ('primary', 'backup')
-ENV_KEY = {'primary': 'AI_PRIMARY_KEY', 'backup': 'AI_BACKUP_KEY'}
+SLOTS = ('primary', 'backup', 'local')
+ENV_KEY = {'primary': 'AI_PRIMARY_KEY', 'backup': 'AI_BACKUP_KEY', 'local': 'AI_LOCAL_KEY'}
+
+# 默认调用顺序（2026-12-18 用户要求）: 本地AI 优先 → DeepSeek 槽 → 智谱 槽。
+#   配置住在 data_sources.json 的 ai.order（槽名列表，三槽的任意排列）。
+#   缺省/损坏时退回这个默认；未列出的槽按 SLOTS 顺序补在最后（永不丢槽）。
+DEFAULT_ORDER = ('local', 'primary', 'backup')
+
+
+def chain_order(cfg=None):
+    """返回调用顺序 tuple(槽名)。cfg = ai_cfg() 的结果（带 'order'）或 None。
+
+    只认 SLOTS 里的名字；重复项忽略；坏配置退回 DEFAULT_ORDER。纯函数，不抛异常。
+    """
+    order = (cfg or {}).get('order') if isinstance(cfg, dict) else None
+    if not isinstance(order, (list, tuple)):
+        order = DEFAULT_ORDER
+    names = []
+    for s in order:
+        if isinstance(s, str) and s in SLOTS and s not in names:
+            names.append(s)
+    for s in DEFAULT_ORDER:
+        if s not in names:
+            names.append(s)
+    return tuple(names)
 
 BODY_FIELD = {'cls': ('content', 'brief'), 'ths': ('digest', 'short')}
 BODY_MAX = 1500          # 实测最长 315, 留足余量兜住"早报聚合"类
@@ -203,10 +226,11 @@ def ai_cfg():
     c = ds.load().get('ai') or {}
     out = {'enabled': bool(c.get('enabled', True)),
            'timeout': int(c.get('timeout', 60) or 60),
-           'max_tokens': int(c.get('max_tokens', 1200) or 1200)}
+           'max_tokens': int(c.get('max_tokens', 1200) or 1200),
+           'order': list(chain_order({'order': c.get('order')}))}
     for s in SLOTS:
         p = c.get(s) or {}
-        out[s] = {'name': str(p.get('name') or ('智谱' if s == 'primary' else 'DeepSeek')),
+        out[s] = {'name': str(p.get('name') or ('本地AI' if s == 'local' else '智谱' if s == 'primary' else 'DeepSeek')),
                   'base': str(p.get('base') or '').strip(),
                   'model': str(p.get('model') or '').strip(),
                   'key': str(p.get('key') or '').strip(),
@@ -276,6 +300,8 @@ def resolve_key(slot_cfg):
     env = os.environ.get(ENV_KEY.get(slot_cfg.get('_slot') or '', '') or '')
     if env and env.strip():
         return env.strip(), 'env'
+    if slot_cfg.get('_slot') == 'local':
+        return '', ''
     ph = _host(slot_cfg.get('base'))
     if ph:
         for mh, mk in _modlens_keys().items():
@@ -297,13 +323,13 @@ def slot_state(slot_cfg):
 def status():
     c = ai_cfg()
     chain = []
-    for s in SLOTS:
+    for s in chain_order(c):
         d = dict(c[s])
         d['_slot'] = s
         st = slot_state(d)
         st['slot'] = s
         chain.append(st)
-    return {'ok': True, 'enabled': c['enabled'], 'chain': chain,
+    return {'ok': True, 'enabled': c['enabled'], 'chain': chain, 'order': c['order'],
             'in_flight': len(_INFLIGHT), 'cache_n': len(_CACHE), 'body_n': body_n()}
 
 
@@ -615,6 +641,13 @@ def _http_err(r):
     return code, 'HTTP %d %s' % (st, body.replace('\n', ' ')[:160])
 
 
+def _proxy_routes(url):
+    direct = {'http': None, 'https': None, 'all': None, 'no_proxy': '*'}
+    if _host(url) in ('127.0.0.1', 'localhost', '::1'):
+        return (direct,)
+    return (direct, None)
+
+
 def _open_stream(url, key, payload, timeout):
     """POST + stream=True。
 
@@ -627,7 +660,7 @@ def _open_stream(url, key, payload, timeout):
         raise _AIErr('no_dep', 'requests 不可用')
     hdr = {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key}
     last = None
-    for proxies in ({'http': None, 'https': None}, None):
+    for proxies in _proxy_routes(url):
         try:
             r = requests.post(url, json=payload, headers=hdr, stream=True,
                               timeout=(10, timeout), proxies=proxies)
@@ -664,7 +697,7 @@ def probe(slot_cfg, timeout=8):
     payload.update(_thinking_field(slot_cfg))   # v2.115: 「测试」必须跟真实调用同形
     hdr = {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key}
     t0, r, last = time.time(), None, None
-    for proxies in ({'http': None, 'https': None}, None):
+    for proxies in _proxy_routes(url):
         try:
             r = requests.post(url, json=payload, headers=hdr,
                               timeout=(6, timeout), proxies=proxies)
@@ -744,6 +777,9 @@ def _stream_once(slot, key, msgs, cfg, tools=None):
                     e['name'] += str(fn['name'])     # 理论上只首片, 但拼着更稳
                 if fn.get('arguments'):
                     e['args'].append(str(fn['arguments']))
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, IndexError) as exc:
+        # iter_lines 在建立连接后也可能读超时或断流，统一交由调用方判断能否降级。
+        raise _AIErr('stream', type(exc).__name__) from exc
     finally:
         try:
             r.close()
@@ -777,9 +813,11 @@ def _meta(news_id, slot, cached, body, extra=None):
 
 
 def _run_chain(news_id, msgs, cfg):
-    """按 primary → backup 顺序试。**已经吐过 delta 就不再降级** —— 半截答案收不回来。"""
+    """按保存的调用顺序试。**已经吐过 delta 就不再降级** —— 半截答案收不回来。"""
     tried, why = [], []
-    for s in SLOTS:
+    for s in chain_order(cfg):
+        if not isinstance(cfg.get(s), dict):
+            continue
         slot = dict(cfg[s])
         slot['_slot'] = s
         st = slot_state(slot)
@@ -829,7 +867,8 @@ def analyze_stream(item, force=False):
     news_id = str(item.get('id') or '')
     cfg = ai_cfg()
     body = body_of(news_id)
-    blank = {'name': cfg['primary']['name'], 'model': cfg['primary']['model'], '_slot': 'primary'}
+    _bs = chain_order(cfg)[0]
+    blank = {'name': cfg[_bs]['name'], 'model': cfg[_bs]['model'], '_slot': _bs}
 
     if not cfg['enabled']:
         yield ('err', {'code': 'disabled', 'msg': 'AI 分析已在数据源设置里关闭', 'partial': False})
@@ -869,10 +908,11 @@ def analyze_stream(item, force=False):
 
     try:
         # meta 先发: 前端据此显示"哪家/哪个模型", 以及这条新闻的正文
-        slot = dict(cfg['primary'])
-        slot['_slot'] = 'primary'
+        _co = chain_order(cfg)
+        slot = dict(cfg[_co[0]])
+        slot['_slot'] = _co[0]
         first_ready = None
-        for s in SLOTS:
+        for s in _co:
             d = dict(cfg[s])
             d['_slot'] = s
             if slot_state(d)['ready']:
@@ -1058,16 +1098,14 @@ def _complete(msgs, cfg, max_tokens, slots=None):
     返回 (text, 用了哪家, 错误说明)。错误说明里**绝不含 key**。
 
     v2.219: 加 `slots` —— **显式指定降级顺序**。
-        · 不传 (None) 仍按 SLOTS 配置顺序 ⇒ 与加这个参数之前逐字节同行为；
-        · 新闻跨源去重传「免费源优先」的顺序 (见 news_dedup._ai_slots) ——
-          用户可以在数据源设置里「主备互换」, 那时 primary 是付费源,
-          按配置顺序走会先烧钱。
+        · 不传 (None) 走 chain_order(cfg)（配置 ai.order；默认 本地AI→DeepSeek→智谱）；
+        · 新闻跨源去重传自己的顺序 (news_dedup._ai_slots，同样来自 ai.order)。
     """
     c = dict(cfg)
     c['max_tokens'] = max_tokens
     c['timeout'] = max(int(cfg.get('timeout') or 60), 90)   # 一批 40 条, 比单条慢
     why = []
-    _order = tuple(slots) if slots else SLOTS
+    _order = tuple(slots) if slots else chain_order(c)
     for s in _order:
         if not isinstance(c.get(s), dict):
             # slots 传了不存在的槽名 (或配置里缺这一槽): 跳过, 不是 KeyError
@@ -1277,7 +1315,8 @@ def _selftest():
     import sys
     print('providers:')
     c = ai_cfg()
-    for s in SLOTS:
+    print('  order: ' + ' -> '.join(chain_order(c)))
+    for s in chain_order(c):
         d = dict(c[s])
         d['_slot'] = s
         st = slot_state(d)

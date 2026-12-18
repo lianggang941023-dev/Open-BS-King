@@ -1,44 +1,9 @@
 # -*- coding: utf-8 -*-
-"""竞价打板 · 历史战绩统计（v2.462 2026-12-11 用户 m31696）
-
-用途：「竞价打板」按钮**右键**弹出的战绩窗口。数据 = data_archive/scan/ 的全部
-竞价打板存档 + 本地 K 线（kline_data/daily/）—— 这两样在 9:25 那一刻都已经在
-磁盘上，所以这是**纯离线复盘**：零网络、零未来函数、随时可跑。
-
-───────────────────────────────────────────────────────────────────────────
-★ 为什么必须「追判类型」，不能直接读存档里的 type_tx
-───────────────────────────────────────────────────────────────────────────
-  ① 存档的 type_tx 是 2026-12-01（v2.425）才开始写的 —— 11-13 ~ 11-30 那 12 份
-     一个字段都没有（整列不存在）。
-  ② 12-01 ~ 12-03 那三份是**旧规则**落的：当时还没有「反包」这个类型（v2.457 才加），
-     弱转强门槛还是 1.5（v2.445 才降到 1.2），也没有「5 日内必须有涨停」那条。
-  所以直接读 = 同一套规则被算成三种口径，比不出来。
-  ⇒ 这里**一律按当前规则从 K 线重算**：判据不另写一份，直接调用 auction_scan 的
-    _lianban_before / _limitup_within / type_text —— 以后规则再改，这里自动跟着改，
-    不会出现"两处各写一套、慢慢分家"。
-  ⇒ 与存档自带的 type_tx 做交叉校验（stats() 返回 chk 字段），结果：随存档版本
-     从旧到新是 73% → 100%，差异**全部**来自旧规则，不是追判算错。
-
-───────────────────────────────────────────────────────────────────────────
-★ 口径（每一项都跟生产代码对齐，不自己发明）
-───────────────────────────────────────────────────────────────────────────
-  决策日      = 存档里的 trade_date（不是文件名、不是今天）
-  昨日        = 决策日之前那根 K 线（hist[-1]），hist 严格排除决策日
-  一字板      = 决策日**开盘价 == 涨停价** ⇒ 买不进，不进统计
-                涨停价用 auction_scan.zt_price()（round-half-up，不是 Python round）
-  收益「开→次开」= (次日开盘 - 当日开盘) / 当日开盘 ×100   ← 用户口径「今日买明日开盘必卖」
-  收益「开→次收」= (次日收盘 - 当日开盘) / 当日开盘 ×100   ← 多拿一天（对齐用）
-  缺次日行情   = 最后一两个交易日的票，收益算不出来 ⇒ 不计入笔数，单独报数
-
-★ 为什么收益用本地 K 线而不是存档里的 price:
-  存档的 price 在 9:30 之后会被实时行情覆盖成收盘价（_patch_scan_slot 的已知行为），
-  拿它算收益等于"用收盘价当买入价"。K 线的 open 才是那一天真正的开盘价。
-
-★ 性能：583 笔 × 读 K 线 CSV 尾部 90 行 ≈ 0.4 秒（read_csv_tail 是 seek 倒读，
-  不是把 1650 行全解析）。窗口打开时现算完全够用，没必要落盘一份会过期的中间文件；
-  但档位切换（≤3%/≤5%/≤7%/全部）不该重新算一遍 ⇒ 记录缓存在内存里，只重算聚合。
-"""
+"""竞价打板战绩。排除开盘涨停，严格按市场次日计价，缺价不顺延。
+旧接口仍提供开到次开、开到次收。评级视图可用最近已收盘交易日的收盘价单列代估。
+按日恢复 v457 排位和新评级，保留存档原文。"""
 import datetime
+import math
 import json
 import os
 
@@ -134,7 +99,7 @@ def _load_archives(paths):
 # ============================================================
 # 单笔：从 K 线追判类型 + 算收益
 # ============================================================
-def _kl(code):
+def _kl(code, count=90):
     """读这只票的 K 线尾部（90 根够用：追判最多看 6 根、收益看次日 1 根）"""
     c = str(code or '')
     if len(c) != 6:
@@ -143,7 +108,7 @@ def _kl(code):
     p = os.path.join(_A.kline_dir(), pre + c + '.csv')
     if not os.path.exists(p):
         return []
-    return _A.read_csv_tail(p, 90)
+    return _A.read_csv_tail(p, count)
 
 
 def _prev5_before(hist):
@@ -171,137 +136,133 @@ def _judge(code, hist):
     return _A.type_text(fake), fake
 
 
+def _trade_calendar(days):
+    """指数日线决定实际 T+1。日历可补个股停牌日，不能用个股复牌日冒充次日。"""
+    if not days:
+        return []
+    idx = os.path.join(os.path.dirname(_A.kline_dir()), 'index_daily', 'SH000001.csv')
+    dates = {k['date'] for k in _A.read_csv_tail(idx, max(100, len(days) * 2 + 30))}
+    dates.update(td for td, _ in days)
+    planned = _cc._calendar(_cc.stat(_cc.K/'fuyao_cache'/'trading_days.json'))
+    last = max(dates)
+    dates.update(d for d in planned if days[0][0] <= d <= last)
+    return sorted(dates)
+
+
+def _replay(td, row, bars, next_date, allow_close, drop):
+    """价格用同一复权序列，涨停用当时的分价，特征只看决策日前的日线。"""
+    if not bars:
+        drop['无K线'] += 1
+        return
+    bar = bars.get(td)
+    if not bar or bar['open'] <= 0 or bar['vol'] <= 0:
+        drop['K线无决策日'] += 1
+        return
+    hist = [k for d,k in bars.items() if d < td]
+    if len(hist) < 21:
+        drop['历史不足21根'] += 1
+        return
+    yclose, op = hist[-1]['close'], bar['open']
+    prev = _A._f(row.get('prev')) or yclose
+    if prev <= 0 or abs(yclose - prev) / prev > .02:
+        drop['昨收不符'] += 1
+        return
+    code = row['code']
+    ap = row.get('auct_pct')
+    ap = float(ap) if ap is not None else round((op/yclose-1)*100, 2)
+    # 某些早期实时档只有 price，须与竞涨和日线交叉校验，不能把盘后刷价当开盘。
+    raw_open = _A._f(row.get('open'))
+    if not row.get('prev'):
+        quote = raw_open or _A._f(row.get('price'))
+        if quote > 0 and abs(quote/op-1) < .02:
+            ref = round(quote / (1 + ap/100), 2)
+            if ref > 0 and abs((quote/ref-1)*100-ap) < .006:
+                prev, raw_open = ref, quote
+    if not raw_open:
+        raw_open = round(prev*(1+ap/100), 2) if row.get('prev') else op
+    if abs(raw_open - _A.zt_price(code, prev)) < .005:
+        drop['一字板(买不进)'] += 1
+        return
+    typ, factors = _judge(code, hist)
+    factors.update(limitup_20=_A.had_limit_up(hist), type_tx=typ, prev=prev,
+                   open=raw_open, price=raw_open, auct_pct=ap)
+    candidate = dict(row, **factors)
+    passed, _ = _A.hard_gate(candidate)
+    nb = bars.get(next_date)
+    valid = nb and nb['open'] > 0 and nb['vol'] > 0
+    rec = dict(date=td, code=code, name=row.get('name') or '', apct=ap,
+               vr=row.get('vol_ratio'), ar=row.get('auct_ratio'), amt=row.get('auct_amt'),
+               yamt=row.get('auct_amt_yday'),
+               vr5=factors['prev_vr5'], typ=typ, verdict=row.get('verdict_tx') or '',
+               gate=passed, grade='未过门槛', old='未过门槛',
+               r1o=(nb['open']/op-1)*100 if valid else None,
+               r1c=(nb['close']/op-1)*100 if valid and nb['close'] > 0 else None,
+               estimate=(bar['close']/op-1)*100 if allow_close and bar['close'] > 0 else None)
+    return rec, candidate, abs(round((op/yclose-1)*100, 2) - ap)
+
+
 def build_records(force=False):
-    """全部历史逐笔记录（缓存 180 秒 / 存档变动即失效）
+    """不改存档。按日重判后缓存，切换区间或维度只需分组。"""
+    with _cc.lock('auction_hist'):
+        return _build_records(force)
 
-    每条: {date, code, name, apct, vr, ar, typ, verdict, r1o, r1c}
-      apct  竞价涨幅（用 K 线真实开盘价重算，存档那份做交叉校验用）
-      r1o/r1c 两种卖法的收益(%)；None = 缺次日行情
-    返回 (recs, meta)
-    """
+
+def _build_records(force):
     paths = _files()
-    key = _fingerprint(paths)
-    key=_cc.digest((key,_cc.stamp('daily','index','maps'),_cc.session()))
+    session = _cc.session()
+    key = _cc.digest(('hist3100', _A.RULE_VER, _A.RATING_VER, _fingerprint(paths),
+                      _cc.stamp('daily', 'index'), session))
     now = datetime.datetime.now().timestamp()
-    if (not force) and _CACHE['key'] == key and _CACHE['recs'] \
-            and (_cc.session() or (now - _CACHE['at']) < _TTL):
+    if not force and _CACHE['key'] == key and (session or now - _CACHE['at'] < _TTL):
         return _CACHE['recs'], _CACHE['meta']
-
-    if not force and _cc.session():
-        saved=_cc.get('auction_hist',key)
-        if saved and saved.get('recs') and saved.get('meta'):
-            _CACHE.update(key=key,at=now,recs=saved['recs'],meta=saved['meta'])
-            return saved['recs'],saved['meta']
-    recs = []
-    drop = {'无K线': 0, 'K线无决策日': 0, '历史不足21根': 0, '昨收不符': 0,
-            '一字板(买不进)': 0}
+    if not force and session:
+        saved = _cc.get('auction_hist', key)
+        if saved and saved.get('meta'):
+            _CACHE.update(key=key, at=now, recs=saved['recs'], meta=saved['meta'])
+            return saved['recs'], saved['meta']
     days = _load_archives(paths)
-    n_raw = 0
-    apct_diff = []
-    chk = {'compared': 0, 'agree': 0, 'bad': []}
-
+    calendar = _trade_calendar(days)
+    following = dict(zip(calendar, calendar[1:]))
+    recs, diffs, stocks = [], [], {}
+    drop = dict.fromkeys(('无K线','K线无决策日','历史不足21根','昨收不符','一字板(买不进)'), 0)
+    chk = dict(compared=0, agree=0, bad=[])
     for td, rows in days:
-        for r in rows:
-            n_raw += 1
-            code = str(r.get('code') or '')
-            kp = _kl(code)
-            if not kp:
-                drop['无K线'] += 1
+        today = []
+        for row in rows:
+            code = row.get('code') or ''
+            if code not in stocks:
+                stocks[code] = {k['date']: k for k in _kl(code, max(90, len(days)*2+32))}
+            result = _replay(td, row, stocks[code], following.get(td),
+                             td == session and td == calendar[-1], drop)
+            if not result:
                 continue
-            dates = [x['date'] for x in kp]
-            if td not in dates:
-                drop['K线无决策日'] += 1
-                continue
-            i = dates.index(td)
-            if i < 21:                       # 与 evaluate_one 同门槛（要 21 根历史才判）
-                drop['历史不足21根'] += 1
-                continue
-            hist = kp[:i]                    # 决策日之前 —— 严格不含当日，无未来函数
-            bar = kp[i]
-            yday = hist[-1]
-            prev = yday['close']
-            if prev <= 0 or bar['open'] <= 0:
-                drop['昨收不符'] += 1
-                continue
-            # 交叉校验：本地昨收 必须 ≈ 存档快照里的昨收（防除权/数据不同步）
-            qprev = r.get('prev')
-            try:
-                qprev = float(qprev) if qprev else 0.0
-            except Exception:
-                qprev = 0.0
-            if qprev > 0 and abs(prev - qprev) / qprev > 0.02:
-                drop['昨收不符'] += 1
-                continue
-            op = bar['open']
-            # 一字板（开盘即涨停）⇒ 买不进，不进统计。涨停价用生产的 zt_price()
-            zt = _A.zt_price(code, prev)
-            if zt and abs(op - zt) < 0.005:
-                drop['一字板(买不进)'] += 1
-                continue
-            apct = (op - prev) / prev * 100.0
-            # 存档里的竞价涨幅（只用于交叉校验，不参与统计）
-            try:
-                _as = float(r.get('auct_pct')) if r.get('auct_pct') is not None else None
-            except Exception:
-                _as = None
-            if _as is not None:
-                apct_diff.append(abs(round(apct, 2) - _as))
-            typ, fake = _judge(code, hist)
-            # 追判 vs 存档自带 type_tx（只有 12-01 起的存档才有这个字段）
-            _st = r.get('type_tx')
-            if _st:
+            rec, candidate, diff = result
+            recs.append(rec)
+            diffs.append(diff)
+            if rec['gate']:
+                today.append((rec, candidate))
+            if row.get('type_tx'):
                 chk['compared'] += 1
-                if _st == typ:
+                if row['type_tx'] == rec['typ']:
                     chk['agree'] += 1
                 elif len(chk['bad']) < 40:
-                    chk['bad'].append({'date': td, 'code': code, 'name': r.get('name'),
-                                       'saved': _st, 'calc': typ,
-                                       'rule_v': r.get('rule_v')})
-            # 收益：当日开盘买 → 次日开盘 / 次日收盘
-            r1o = r1c = None
-            if i + 1 < len(kp):
-                nb = kp[i + 1]
-                if nb['open'] > 0:
-                    r1o = (nb['open'] - op) / op * 100.0
-                if nb['close'] > 0:
-                    r1c = (nb['close'] - op) / op * 100.0
-            # v2.463 (用户 m32896): 逐笔要显示「昨VR5」—— 追判时已经算出来了
-            #   （fake['prev_vr5']，就是昨量 ÷ 前5日均量），之前没往记录里存，现在补上。
-            _v5 = fake.get('prev_vr5')
-            recs.append({
-                'date': td, 'code': code, 'name': r.get('name') or '',
-                'apct': round(apct, 2),
-                'vr': r.get('vol_ratio'), 'ar': r.get('auct_ratio'),
-                'vr5': (round(_v5, 2) if _v5 is not None else None),
-                'typ': typ, 'verdict': r.get('verdict_tx') or '',
-                'r1o': (round(r1o, 2) if r1o is not None else None),
-                'r1c': (round(r1c, 2) if r1c is not None else None),
-            })
-
-    meta = {
-        'days': len(days),
-        'from': days[0][0] if days else '',
-        'to': days[-1][0] if days else '',
-        'n_raw': n_raw,
-        'n_used': len(recs),
-        'drop': drop,
-        'apct_max_diff': (round(max(apct_diff), 3) if apct_diff else None),
-        'chk': {'compared': chk['compared'], 'agree': chk['agree'],
-                'pct': (round(chk['agree'] * 100.0 / chk['compared'], 1)
-                        if chk['compared'] else None),
-                'bad': chk['bad']},
-        'built_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        'scan_dir': scan_dir(),
-    }
-    if _cc.session() and recs:
-        _cc.put('auction_hist',key,dict(recs=recs,meta=meta))
-    _CACHE.update({'key': key, 'at': now, 'recs': recs, 'meta': meta})
+                    chk['bad'].append(dict(date=td, code=code, name=rec['name'],
+                                           saved=row['type_tx'], calc=rec['typ'], rule_v=row.get('rule_v')))
+        _A.regrade([r for _, r in today])
+        for rec, candidate in today:
+            rec.update(grade=candidate['verdict_tx'], old=candidate['legacy_verdict_tx'])
+    chk['pct'] = round(chk['agree']*100/chk['compared'], 1) if chk['compared'] else None
+    meta = {'days': len(days), 'dates': [d for d, _ in days],
+            'from': days[0][0] if days else '', 'to': days[-1][0] if days else '',
+            'n_raw': sum(len(rows) for _, rows in days), 'n_used': len(recs), 'drop': drop,
+            'apct_max_diff': round(max(diffs), 3) if diffs else None, 'chk': chk,
+            'built_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'scan_dir': scan_dir()}
+    _CACHE.update(key=key, at=now, recs=recs, meta=meta)
+    if session and recs:
+        _cc.put('auction_hist', key, dict(recs=recs, meta=meta))
     return recs, meta
 
 
-# ============================================================
-# 聚合
-# ============================================================
 def _stat(vals):
     """均值 / 胜率 / 最好 / 最差 —— vals 里 None 已剔除"""
     v = [x for x in vals if x is not None]
@@ -343,6 +304,151 @@ def _cap_ok(rec, cap):
     if lim is None:
         return True
     return rec['apct'] <= lim
+
+
+# 闭区间下限，金额以元存储。7% 按评级的闭区间上沿独立处理。
+_GROUPS = {
+    'grade': _A.RATING_ORDER + ('未过门槛',),
+    'old': ('主推','推荐','备选','备选*','观察','谨慎','未过门槛'),
+    'compare': ('新核心＋强选','原主推＋推荐＋备选','共同命中','仅新命中','仅原命中'),
+    'amount': ('＜3000万','3000–5000万','5000–7000万','7000万–1亿','≥1亿','缺数据'),
+    'yamount': ('＜100万','100–300万','300–500万','500–1000万','1000–3000万','≥3000万','缺数据'),
+    'volume': ('＜10','10–20','20–30','30–50','≥50','缺数据'),
+    'gap': ('≤3%','3%–5%','5%–7%','＞7%')
+}
+
+
+def _labels(r, group):
+    if group in ('grade', 'old', 'typ'):
+        return [r[group]]
+    labels = _GROUPS[group]
+    if group == 'compare':
+        new = r['grade'] in ('核心','强选')
+        old = r['old'] in ('主推','推荐','备选')
+        return [k for k, ok in zip(labels, (new, old, new and old, new and not old, old and not new)) if ok]
+    if group == 'gap':
+        return [labels[sum(r['apct'] > v for v in (3, 5, 7))]]
+    if group == 'yamount':
+        return [_bucket(r.get('yamt'), (1e6,3e6,5e6,10e6,30e6), labels)]
+    amount = group == 'amount'
+    value = r['amt' if amount else 'vr']
+    cuts = (30e6, 50e6, _A.TRACK_AMOUNT, _A.RATING_AMOUNT) if amount else (10, 20, 30, 50)
+    return [_bucket(value, cuts, labels)]
+
+
+def _performance(rows, label):
+    vals = [r['ret'] for r in rows if r['ret'] is not None]
+    losses = -sum(v for v in vals if v < 0)
+    gains = sum(v for v in vals if v > 0)
+    extra = {}
+    if rows and 'secondary' in rows[0]:
+        valid = [r['repair_hit'] for r in rows if r.get('repair_hit') is not None]
+        extra = dict(hits=sum(valid), signals=len(valid),
+                     hit_rate=round(100*sum(valid)/len(valid), 2) if valid else None)
+    return dict(**extra, label=label, n=len(vals), wins=sum(v > 0 for v in vals),
+                win=round(sum(v > 0 for v in vals)*100/len(vals), 2) if vals else None,
+                avg=round(sum(vals)/len(vals), 2) if vals else None,
+                worst=round(min(vals), 2) if vals else None,
+                pf=round(gains/losses, 2) if losses else None, no_loss=not losses and gains>0,
+                estimated=sum(r['ret'] is not None and 'r1o' in r and r['r1o'] is None for r in rows),
+                close=_stat([r.get('secondary', r['r1c']) for r in rows]))
+
+
+
+# v3.10.0 共享分组及下钻逻辑。只从历史快照取因子，收益独立核算。
+def _bucket(value, cuts, labels):
+    try:
+        value = float(value)
+    except (ValueError, TypeError):
+        return '缺数据'
+    return labels[sum(value >= cut for cut in cuts)] if math.isfinite(value) else '缺数据'
+
+
+def _report(selected, dates, group, labels, order, pick, want_rows, period, **extra):
+    groups = {}
+    for row in selected:
+        for key in labels(row, group):
+            groups.setdefault(key, []).append(row)
+    if group == 'date':
+        order = sorted(groups, reverse=True)
+    elif group == 'typ':
+        order = sorted(groups, key=_type_key)
+    if pick not in groups:
+        pick = '合计'
+    stats = [_performance(groups[k], k) for k in order if k in groups]
+    total = _performance(selected, '合计')
+    out = dict(ok=True, group=group, pick=pick, days=period, start=dates[0] if dates else '',
+               end=dates[-1] if dates else '', sessions=len(dates), stats=stats, total=total,
+               pending=len(selected)-total['n'], estimated=total['estimated'], **extra)
+    if want_rows:
+        rows = sorted(groups.get(pick, selected), key=lambda r:(r['date'], r['code']), reverse=True)
+        out['rows'] = rows[:ROWS_MAX]
+        out['rows_total'] = len(rows)
+    return out
+
+
+def _period(period):
+    return int(period) if str(period) in ('5', '10', '20') else 0
+
+
+def rating_stats(cap='zt', period=None, group=None, scope=None, estimate=True, want_rows=True, pick=None):
+    records, meta = build_records()
+    group = group if group in _GROUPS or group == 'typ' else 'grade'
+    cap = cap if cap in CAPS else 'zt'
+    period = _period(period)
+    dates = meta['dates'][-period:]
+    scope = 'all' if scope == 'all' else 'current'
+    selected = [dict(r, ret=r['r1o'] if r['r1o'] is not None or not estimate else r['estimate'])
+                for r in records if dates and r['date'] >= dates[0] and
+                (scope == 'all' or r['gate']) and _cap_ok(r, cap)]
+    return _report(selected, dates, group, _labels, _GROUPS.get(group), pick, want_rows,
+                   period, cap=cap, scope=scope, estimate=estimate)
+
+
+def strength_stats(qs, records, dates):
+    """转强的昨量档按原始 VR5 判定，来源可追溯，补录不与实选重复计数。"""
+    tiers = {'h15':'＞1.5', 'm13':'1.3–1.5', 'l12':'1.2–1.3'}
+    sources = {'w2s':'转强存档', 'pad':'打板补录'}
+    order = {'tier':tuple(tiers.values()), 'source':tuple(sources.values()),
+             **{k:_GROUPS[k] for k in ('amount','yamount','volume','gap')}}
+    group = qs.get('group') if qs.get('group') in order else 'tier'
+    period = _period(qs.get('days'))
+    cap = qs.get('cap') if qs.get('cap') in CAPS else 'zt'
+    src = qs.get('source') if qs.get('source') in sources else 'all'
+    if isinstance(dates, dict):
+        dates = dates[src]
+    dates = sorted(set(dates))[-period:]
+    def labels(row, field):
+        if field == 'source':
+            return [sources[row['src']]]
+        if field == 'tier':
+            return [tiers[row['tier']]]
+        return _labels(row, field)
+    selected = [dict(r, ret=r['r1o']) for r in records if dates and r['date'] >= dates[0]
+                and (src == 'all' or src == r['src']) and _cap_ok(r, cap)]
+    return _report(selected, dates, group, labels, order[group], qs.get('pick'),
+                   qs.get('rows') != '0', period, source=src, cap=cap,
+                   pads=sum(r['src']=='pad' for r in selected))
+
+
+def prediction_stats(qs, records, dates):
+    # 预判只用选出日已知因子分组。转强判定和两种卖法有各自的有效分母。
+    specs = {
+        'vr5': ((1.5, 2, 3, 5), ('＜1.5','1.5–2','2–3','3–5','≥5')),
+        'repair': ((2, 4, 6, 8), ('＜2%','2%–4%','4%–6%','6%–8%','≥8%')),
+        'pct': ((-5, -2, 0, 3), ('＜−5%','−5%–−2%','−2%–0%','0%–3%','≥3%')),
+        'zt_age': ((2, 3, 4, 5), ('前1日','前2日','前3日','前4日','前5日')),
+        'cap_f': ((30, 60, 100, 200), ('＜30亿','30–60亿','60–100亿','100–200亿','≥200亿'))
+    }
+    group = qs.get('group') if qs.get('group') in specs else 'date'
+    period = _period(qs.get('days'))
+    dates = sorted(set(dates))[-period:]
+    selected = [dict(r, ret=r['r1c'], secondary=r['r2o']) for r in records
+                if dates and r['date'] >= dates[0]]
+    def labels(row, field):
+        return [row['date'] if field == 'date' else _bucket(row.get(field), *specs[field])]
+    order = specs[group][1] + ('缺数据',) if group in specs else ()
+    return _report(selected, dates, group, labels, order, qs.get('pick'), qs.get('rows')!='0', period)
 
 
 def stats(cap='zt', want_rows=True, typ=None):

@@ -18,6 +18,7 @@ function extract(name){
 }
 const functions=`bareCode dtlIsIndexCode dtlNameOf chartCanBuy syncChartControls chartStatus
   beginChart commitChart loadKline loadSectorKline pickIndex showMaMembers scanStamp485 viewCached
+  scanProgress scanRunning startScan startScanPoll listenSSE poolMeter484 _bmsg
   applyTierFilter simAdd klineSimBuy stopIntraday switchChart loadIntraday
   cancelStockSearch searchStockInput reselectByCode klRightInset klDensityMarkData`;
 const page=new vm.Script(functions.split(/\s+/).map(extract).join('\n'));
@@ -621,4 +622,105 @@ test('dragged windows stay reachable after switching to a smaller display',()=>{
   assert.deepEqual({...fit(1500,860,660,450,1280,696)},{x:620,y:246});
   assert.deepEqual({...fit(-40,-10,720,880,1280,696)},{x:0,y:0});
   assert.deepEqual({...fit(195,223,660,450,1707,1043)},{x:195,y:223});
+});
+
+test('empty scans and missing slots share one short message, populated slots keep the timestamp',async()=>{
+  const c=scene(),msg=c.$('scan-msg');
+  c.w2RestoreFactors=noop;
+  for(const [mode,data] of [['auction2',{found:false,have_lines:'3'}],['100',{found:true,slot:{results:[]}}],
+    ['w2spre',{found:true,slot:{results:[],scan_time:'2026-12-17 19:36'}}]]){
+    c.api=async()=>data;
+    await c.viewCached(mode);
+    assert.equal(msg.innerHTML,'<span class="scan-empty">无结果，双击再次选股</span>');
+  }
+  c.api=async()=>({found:true,slot:{results:[{}],scan_time:'2026-12-17 19:36'}});
+  await c.viewCached('20');
+  assert.match(msg.innerHTML,/数据时刻.*12-17.*19:36/);
+});
+test('scan progress follows the stream and restores the divider on zero hits or rejection',async()=>{
+  const c=scene(),bar=c.$('prog-bar'),events={},msg=c.$('scan-msg');
+  Object.assign(c,{API:'',sndScan:noop,setInterval:()=>1,clearInterval:noop,
+    EventSource:class {addEventListener(k,fn){events[k]=d=>fn({data:JSON.stringify(d)})}close(){}},
+    api:async()=>({started:true})});
+  await c.startScan('auction2');
+  assert.equal(bar.style.width,'0%');
+  events.init({running:true,progress:1,total:4});
+  assert.equal(bar.style.width,'25%');
+  events.progress({progress:3,total:5,msg:'3 / 5'});
+  assert.equal(bar.style.width,'60%');
+  events.done({count:0});
+  assert.equal(bar.style.width,'100%');
+  assert.match(msg.innerHTML,/无结果，双击再次选股/);
+  c.api=async()=>({started:false,msg:'启动失败'});
+  await c.startScan('20');
+  assert.equal(bar.style.width,'100%');
+  assert.match(msg.innerHTML,/启动失败/);
+});
+test('poll fallback and batch cancellation return to a full bar, preserving actual errors',async()=>{
+  const c=scene(),bar=c.$('prog-bar'),msg=c.$('scan-msg');
+  let poll,scan;
+  Object.assign(c,{api:async()=>({scan}),setInterval:fn=>{poll=fn;return 1},clearInterval:noop,
+    sndScan:noop,rbSet:noop,BATCH_LABEL:{'20':'趋势反转'}});
+  for(const error of [null,'扫描异常']){
+    c.startScanPoll();
+    scan={running:true,progress:1,total:2};
+    await poll();assert.equal(bar.style.width,'50%');
+    scan={done:true,running:false,result_count:0,error};
+    await poll();assert.equal(bar.style.width,'100%');
+    assert.match(msg.innerHTML,error?/扫描异常/:/无结果，双击再次选股/);
+  }
+  const batch=c._batch={i:0,list:['20','55']};
+  c.poolMeter484(batch,0);assert.equal(bar.style.width,'0%');
+  c.poolMeter484(batch,0.5);assert.equal(bar.style.width,'25%');
+  c._batch=null;c.poolMeter484(null);assert.equal(bar.style.width,'100%');
+  c.poolMeter484(batch,1);assert.equal(bar.style.width,'100%');
+});
+
+test('auction grade ordering keeps manual sorts until changing mode',()=>{
+  const c={window:{},AUC_GRADES:['核心','强选','潜力','推荐','观察','谨慎','回避'],
+    isAucMode:m=>m==='auction'||m==='auction2',renderTable:noop};
+  vm.runInNewContext(['aucGradeCompare','aucGradeCounts','aucGradeColor','aucRestoreOrder','sortResetIfModeChanged'].map(extract).join('\n'),c);
+  c.window._scanMode='auction';
+  c.sortResetIfModeChanged('auction');
+  assert.equal(c.sortCol,'aucGrade');
+  const rows=['回避','强选','观察','核心','强选'].map((verdict_tx,i)=>({verdict_tx,auct_pct:i}));
+  assert.deepEqual(rows.sort(c.aucGradeCompare).map(x=>x.auct_pct),[3,4,1,2,0]);
+  c.AUC_GRADE_COLORS=[];
+  assert.match(c.aucGradeCounts(rows),/核心 <b>1.*强选 <b>2.*潜力 <b>0/);
+  c.sortCol='vol_ratio';
+  c.sortResetIfModeChanged('auction');
+  assert.equal(c.sortCol,'vol_ratio');
+  c.aucRestoreOrder();
+  assert.equal(c.sortCol,'aucGrade');
+  c.sortResetIfModeChanged('auction2');
+  assert.equal(c.sortCol,'auct_pct');
+});
+
+test('auction amount preferences are independent from auction2',()=>{
+  const store=new Map([['qt_auc_amt_side','yday']]);
+  const c={window:{},AUC_AMT_LS:'qt_auc_amt_side',localStorage:{getItem:k=>store.get(k)}};
+  vm.runInNewContext(['hdrAmtKey','hdrAmtRead'].map(extract).join('\n'),c);
+  c.hdrAmtRead('auction');
+  assert.equal(c.AUC_AMT_SIDE,'now');
+  c.hdrAmtRead('auction2');
+  assert.equal(c.AUC_AMT_SIDE,'yday');
+  store.set(c.hdrAmtKey('auction'),'yday');
+  store.set(c.hdrAmtKey('auction2'),'now');
+  c.hdrAmtRead('auction');
+  assert.equal(c.AUC_AMT_SIDE,'yday');
+  c.hdrAmtRead('auction2');
+  assert.equal(c.AUC_AMT_SIDE,'now');
+});
+
+test('slow auction history response cannot replace a newer filter',async()=>{
+  const pending=[],painted=[];
+  const c={URLSearchParams,AbortSignal,AUC_HIS:{seq:0,group:'grade',pick:'合计'},mwBody:()=>({querySelector:()=>true}),
+    mwMet:noop,api:()=>new Promise(resolve=>pending.push(resolve)),aucHisPaint:d=>painted.push(d.pick)};
+  vm.runInNewContext(extract('aucHisLoad'),c);
+  c.aucHisLoad();
+  c.aucHisLoad();
+  pending[1]({ok:true,stats:[],pick:'核心'});
+  pending[0]({ok:true,stats:[],pick:'观察'});
+  await tick();
+  assert.deepEqual(painted,['核心']);
 });

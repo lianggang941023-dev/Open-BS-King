@@ -60,8 +60,16 @@ def alive():
 
 def start_server():
     """无窗口拉起 server.py; 端口被占用时新进程自行报错退出, 下轮再判"""
+    if os.path.exists(OFF_FILE):
+        return
+    # 其他目录的终端或尚未就绪的服务占用端口时，保留当前进程。
+    try:
+        with socket.create_connection(('127.0.0.1', 8799), timeout=1):
+            return
+    except OSError:
+        pass
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-    subprocess.Popen([sys.executable, '-m', 'quant_terminal.server'],
+    subprocess.Popen([sys.executable, '-B', '-X', 'utf8', '-m', 'quant_terminal.server'],
                      cwd=BASE, creationflags=flags,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -88,4 +96,11 @@ def main():
 
 
 if __name__ == '__main__':
+    if os.name == 'nt':
+        import ctypes
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.CreateMutexW.restype = ctypes.c_void_p
+        _mutex = kernel.CreateMutexW(None, False, r'Local\BSKing8799Watchdog')
+        if not _mutex or ctypes.get_last_error() == 183:
+            sys.exit(0)
     main()

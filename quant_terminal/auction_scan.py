@@ -263,6 +263,10 @@ def zt_price(code, prev):
     if not prev or prev <= 0:
         return None
     pct = limit_up_pct(code)
+    # 昨收为分价时按整数计算，避免 17.15 × 1.1 被浮点数舍成 18.86。
+    cents = round(prev * 100)
+    if abs(prev * 100 - cents) < 1e-7:
+        return ((cents * (100 + int(pct)) + 50) // 100) / 100.0
     return math.floor(prev * (1 + pct / 100.0) * 100.0 + 0.5) / 100.0
 
 
@@ -1246,6 +1250,58 @@ def type_text(r):
     return '首板'
 
 
+# v3.8 只调整打板的展示评级，v457 的分组、排序和原始入池门槛仍独立保留。
+RATING_VER = '3.8.0'
+RATING_ORDER = ('核心', '强选', '潜力', '推荐', '观察', '谨慎', '回避')
+RATING_AMOUNT = 100_000_000
+TRACK_AMOUNT = 70_000_000
+RATING_VOLUME = 20
+
+
+def priority_rating(row):
+    """传入已完成 v457 组内排位的单行。只能使用竞价时点的字段。"""
+    old = row.get('legacy_verdict_tx') or row.get('verdict_tx') or '观察'
+    kind = row.get('type_tx')
+    pct = _f(row.get('auct_pct'))
+    amt = _f(row.get('auct_amt'))
+    vr = _f(row.get('vol_ratio'))
+    if old == '参考':
+        return '参考', '开盘即涨停，排除在评级和战绩之外'
+    if pct > CAUT_LO:
+        return '谨慎', '竞价涨幅超过7%，优先提示高开风险'
+    if amt >= RATING_AMOUNT and vr >= RATING_VOLUME:
+        return '核心', '今竞额≥1亿元，量比≥20，竞涨≤7%'
+    if kind == '弱转强':
+        return '强选', '昨日放量收阴，昨五日量比>1.2，近5日有涨停，竞涨≤7%'
+    if TRACK_AMOUNT <= amt < RATING_AMOUNT and vr >= RATING_VOLUME:
+        return '潜力', '今竞额≥7000万且不足1亿，量比≥20，竞涨≤7%，仅跟踪'
+    if old in ('主推', '推荐', '备选'):
+        return '推荐', '沿用原评级“%s”，未命中更高等级' % old
+    if kind == '反包':
+        return '回避', '昨日缩量收阴，属于反包，未命中优先条件'
+    return '观察', '未命中优先条件，保留观察'
+
+
+def apply_priority(rows):
+    """实时、读缓存和历史重判共用。参考行不参与主表计数。"""
+    counts = dict.fromkeys(RATING_ORDER, 0)
+    for row in rows:
+        grade, why = priority_rating(row)
+        row.setdefault('legacy_verdict_tx', row.get('verdict_tx') or '观察')
+        row.update(verdict_tx=grade, rating_v=RATING_VER, rating_reason=why)
+        if grade in counts:
+            counts[grade] += 1
+    return counts
+
+
+def regrade(rows):
+    """对同一决策日的现行入池股票重算旧评级，再做新评级。"""
+    for row in rows:
+        row.pop('legacy_verdict_tx', None)
+    judge_verdicts(rows)
+    return apply_priority(rows)
+
+
 def judge_verdicts(rows, log=None):
     """v2.425 给每行写 verdict_tx / type_tx / vgrp / vrank (原地改 rows 里的 dict)
 
@@ -1863,16 +1919,12 @@ def scan(progress_callback=None, log=None, with_ann=False, limit=0):
         res['n_caut'] = _vstat.get('谨慎', 0)
         res['n_obs'] = _vstat.get('观察', 0)
         res['n_ref_in_list'] = _vstat.get('参考', 0)
-        # 可买 = 主推 + 推荐 (A 组), 这是新口径下真正"按规则该动手"的那批
+        # 旧接口兼容字段，评级不直接生成买卖指令。
         res['buy'] = (_vstat.get('主推', 0) + _vstat.get('推荐', 0)) > 0
-        _half_txt = ''
-        if res.get('half'):
-            _half_txt = ' · 上证竞价 %+.3f%% < %g%% → 降半仓' % (
-                (idx or 0.0), INDEX_DROP_HALF)
-        res['note'] = ('主推%d · 推荐%d · 备选%d · 备选*%d · 谨慎%d · 观察%d%s'
-                       % (_vstat.get('主推', 0), _vstat.get('推荐', 0),
-                          _vstat.get('备选', 0), _vstat.get('备选*', 0),
-                          _vstat.get('谨慎', 0), _vstat.get('观察', 0), _half_txt))
+    # 与历史重判共用，保留旧分组字段供旧接口读。
+    counts = apply_priority(res.get('sample') or [])
+    res['rating_counts'] = counts
+    res['note'] = ' · '.join('%s%d' % (grade, counts[grade]) for grade in RATING_ORDER)
     # 模式三态: live(9:25~9:30 快照) / locked(9:30 后用 09:30 bar 还原) / replay(取不到)
     if mode == 'replay' and auct_src == 'day0930':
         mode = 'locked'
@@ -2311,6 +2363,8 @@ def to_scan_rows(res):
             'verdict_tx': (r.get('verdict_tx') or '观察'),
             # v2.439: 规则版本 —— 供 _rejudge_old_auction_rows() 判断要不要按新规则重算
             'rule_v': RULE_VER,
+            # 竞价转强也使用本转换器，不为其附加打板评级。
+            **{k: r[k] for k in ('rating_v', 'legacy_verdict_tx', 'rating_reason') if k in r},
             # v2.425: 五条规则的中间量 —— 前端浮窗要解释"为什么是这个结论"
             'vgrp': (r.get('_vgrp') or ''),
             'vrank': (r.get('vrank') if r.get('vrank') is not None else 0),

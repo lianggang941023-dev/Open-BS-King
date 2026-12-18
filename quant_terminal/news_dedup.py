@@ -204,38 +204,19 @@ PROMPT = (
 )
 
 
-_FREE_HINT = ('bigmodel', 'zhipu', 'glm', '智谱')     # 免费源特征 (base/name/model 任意命���)
-_PAID_HINT = ('deepseek',)                             # 付费源特征
 
 
 def _ai_slots(cfg):
-    """v2.219: 决定性去重的降级顺序 —— **免费源优先, 付费源垫底**。
+    """调用的降级顺序 —— 直接听数据源设置里的 ai.order。
 
-    用户定案: 「优先用免费的智谱做合并去重的任务, 如果智谱调用失败, 再切付费的
-    deepseek, deepseek 也失败就暂时放弃去重功能」。
-
-    🔴 为什么不直接用配置里的 SLOTS 顺序: 数据源设置里可以「主备互换」,
-       换过之后 primary 就是付费源 —— 按配置顺序走会先烧钱。这里**按源特征判断**,
-       不看槽位名 (与 v2.215「获取key 按钮按源识别网址」同一条思路)。
-
-    返回 tuple(槽名...), 只含 config 里确实存在的槽; 一个都认不出时退回 SLOTS 全序
-    (宁可多试一次, 也不要因为改名就整个不判)。
+    v2.219 曾是「免费源优先、付费源垫底」（按名字猜智谱免费、DeepSeek 付费）；
+    2026-12-18 用户要求本地AI(WorkBuddy 中转) 当主力 → 改成与新闻分析同一条链：
+        默认 本地AI → DeepSeek 槽(primary) → 智谱 槽(backup)，可在设置里调整。
+    只返回 config 里确实存在的槽；一个都不存在时返回 ()。
     """
-    known = [s for s in ('primary', 'backup') if isinstance((cfg or {}).get(s), dict)]
-    if not known:
-        return ()
-    free, paid, other = [], [], []
-    for s in known:
-        p = cfg[s]
-        blob = ('%s %s %s' % (p.get('name') or '', p.get('base') or '', p.get('model') or '')).lower()
-        if any(h in blob for h in _FREE_HINT):
-            free.append(s)
-        elif any(h in blob for h in _PAID_HINT):
-            paid.append(s)
-        else:
-            other.append(s)
-    order = tuple(free + other + paid)      # 认不出的居中: 既不敢当免费, 也不至于排最后
-    return order or tuple(known)
+    from quant_terminal import ai_news as A
+    cfg = cfg or {}
+    return tuple(s for s in A.chain_order(cfg) if isinstance(cfg.get(s), dict))
 
 
 def _judge_chunk(chunk, cfg, slots=None):
@@ -284,7 +265,7 @@ def _bg(chunk, cfg, slots=None):
                              'prov': prov or '', 'fail_ts': 0.0})
         else:
             _RUNNING.update({'err': err or '判定失败', 'prov': '', 'fail_ts': time.time(),
-                             'msg': '判定失败 (免费源与付费源都挂了, 本轮不合并): %s' % (err or '')})
+                             'msg': '判定失败 (所有 AI 源都失败, 本轮不合并): %s' % (err or '')})
     except Exception as e:
         _RUNNING.update({'err': '%s: %s' % (type(e).__name__, e), 'fail_ts': time.time()})
     finally:
@@ -321,7 +302,7 @@ def kick(items):
         _RUNNING.update({'msg': '没有待判配对', 'err': ''})
         return dict(_RUNNING, ok=False)
     chunk = unknown[:BATCH]
-    _slots = _ai_slots(cfg)          # v2.219: 免费优先
+    _slots = _ai_slots(cfg)          # 按 ai.order（默认 本地AI→DeepSeek→智谱）
     if not _slots:
         _RUNNING.update({'err': '无可用 AI 槽', 'msg': '无可用 AI 槽, 本轮跳过跨源去重'})
         return dict(_RUNNING, ok=False)
@@ -360,7 +341,7 @@ def apply(items):
                 kick(items)          # 后台补判, 不阻塞本次返回
             except Exception:
                 pass
-            # v2.219: 上轮 AI 判定彻底失败 (免费源与付费源都挂了) **且就在刚才**,
+            # 上轮 AI 判定彻底失败 (所有 AI 源都失败) **且就在刚才**,
             #   把原因带进 warn 让前端日志栏看见 —— 用户要的是「失败要有提示」。
             #   ⚠️ 限 10 分钟内: 过期的失败不该每 5 分钟轮询都刷一条。
             _e, _fts = _RUNNING.get('err') or '', float(_RUNNING.get('fail_ts') or 0)

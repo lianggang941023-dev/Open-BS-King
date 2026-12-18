@@ -139,7 +139,7 @@ DEFAULT_CONFIG = {
         'industry_map': 'kline_data/industry_map.csv',   # 🔒 只读 (map铁律)
         'concept_map': 'kline_data/concept_map.csv',     # 🔒 只读
         'sub_to_ind': 'kline_data/sub_to_ind.csv',
-        'tdx_export_dir': 'D:/tdx/T0002/export',   # 通达信导出 (兜底K线源)
+        'tdx_export_dir': 'tdx/T0002/export',   # 通达信导出 (兜底K线源)
     },
     # v2.112 (2026-09-25): 新闻 AI 影响分析。跟其它数据源**同一个文件** ⇒ 天然共用
     # 那个「数据源设置」窗口 (用户要求 key 填在那儿, 而不是手改 JSON)。
@@ -151,6 +151,9 @@ DEFAULT_CONFIG = {
         #   37.6s。现主源是 4-flash, 但 thinking 开关已预置 (见下), 换 4.7 即生效。
         'timeout': 60,
         'max_tokens': 1200,
+        # 调用顺序（2026-12-18）: 本地AI 优先 → primary 槽 → backup 槽。
+        #   primary/backup/local 只是槽的代名；谁先谁后看这个列表（三槽的排列）。
+        'order': ['local', 'primary', 'backup'],
         # 主源（智谱免费档）。key 留空 → 自动回退 ~/.modlens/config.json 里同 host 的 key，
         # 所以**开箱即用**：不填也能跑，想换成自己的号再填。
         # 为什么还是 glm-4-flash 而不是 4.7-flash：4.7 是新的免费模型、全球都在挤 ——
@@ -166,6 +169,11 @@ DEFAULT_CONFIG = {
         # ⚠ 非智谱系用不上 thinking, 留空 = **不发该字段** (别瞎塞给别家)。
         'backup': {'name': 'DeepSeek', 'base': 'https://api.deepseek.com',
                    'model': 'deepseek-chat', 'key': '', 'thinking': ''},
+        # 本地AI：用户自备的 OpenAI 兼容中转。
+        #   base 指向本机 8811 端口；key 是中转口令 (config.json 的 token)。
+        #   2026-12-18 起默认排在最前（ai.order 第一位），即本地AI 优先、失败再降级到云端槽。
+        'local': {'name': '本地AI', 'base': 'http://127.0.0.1:8811/v1',
+                  'model': 'workbuddy-auto', 'key': '', 'thinking': ''},
     },
 }
 
@@ -248,7 +256,7 @@ def masked() -> dict:
     """
     cfg = json.loads(json.dumps(load()))
     ai = cfg.get('ai') or {}
-    for slot in ('primary', 'backup'):
+    for slot in ('primary', 'backup', 'local'):
         p = ai.get(slot)
         if isinstance(p, dict) and str(p.get('key') or '').strip():
             p['key'] = MASK
@@ -309,7 +317,7 @@ def _preserve_keys(cfg: dict) -> dict:
         old = {}
     ai = cfg.get('ai')
     if isinstance(ai, dict):
-        for slot in ('primary', 'backup'):
+        for slot in ('primary', 'backup', 'local'):
             cur = ai.get(slot)
             if not isinstance(cur, dict):
                 continue
@@ -356,24 +364,13 @@ def swap_ai(cfg: dict) -> tuple:
     if not isinstance(p, dict) or not isinstance(b, dict):
         return False, ['ai.primary / ai.backup 结构不对']
 
-    old = {}
-    try:
-        if os.path.exists(CFG_FILE):
-            with open(CFG_FILE, 'r', encoding='utf-8') as fh:
-                old = ((json.load(fh) or {}).get('ai') or {})
-    except Exception:
-        old = {}
-
-    def _eff(form_slot, name):
-        v = str(((form_slot or {}).get('key')) or '').strip()
-        if v and v != MASK:
-            return v                                       # 表单真填了新 key
-        return str(((old.get(name) or {}).get('key')) or '')
-
-    kp, kb = _eff(p, 'primary'), _eff(b, 'backup')
-    np_, nb = json.loads(json.dumps(b)), json.loads(json.dumps(p))   # 整槽对调
-    np_['key'], nb['key'] = kb, kp                                   # key 跟着槽一起走
-    ai['primary'], ai['backup'] = np_, nb
+    # 先恢复所有留空或掩码字段，再交换槽位。避免误清本地 AI 和行情源的密钥。
+    _preserve_keys(cfg)
+    ai['primary'], ai['backup'] = b, p
+    # 2026-12-18: order 里的主/备名也跟着对调 —— “谁在第几位”的含义不变
+    _od = ai.get('order')
+    if isinstance(_od, list):
+        ai['order'] = [('backup' if x == 'primary' else 'primary' if x == 'backup' else x) for x in _od]
     return save(cfg, preserve_keys=False)
 
 
@@ -513,6 +510,12 @@ def validate(cfg: dict) -> tuple:
             continue
         if not str(v).strip():
             errs.append(f'本地路径 {k} 不能为空')
+    # AI 调用顺序: 可选；给了就必须是 primary/backup/local 三槽的一个排列
+    _aio = (cfg.get('ai') or {}).get('order')
+    if _aio is not None:
+        if (not isinstance(_aio, list) or len(_aio) != 3
+                or sorted(str(x) for x in _aio) != ['backup', 'local', 'primary']):
+            errs.append('ai.order 必须是 local/primary/backup 三槽的排列')
     return (len(errs) == 0), errs
 
 
@@ -1015,7 +1018,7 @@ def test(source: str) -> dict:
             #   ⚠ 绝不回显 key，只回「可用/失败 + 数据日期」。
             from quant_terminal import tdx_fetch as _tf
             import subprocess as _sp
-            r = _sp.run([sys.executable, '-m', 'quant_terminal.tdx_fetch', '--selftest'],
+            r = _sp.run([sys.executable, '-B', '-X', 'utf8', '-m', 'quant_terminal.tdx_fetch', '--selftest'],
                         cwd=BASE_DIR, capture_output=True, text=True, timeout=90,
                         creationflags=getattr(_sp, 'CREATE_NO_WINDOW', 0))
             out = ((r.stdout or '') + (r.stderr or '')).strip()
@@ -1026,7 +1029,7 @@ def test(source: str) -> dict:
             hq = m.group(1) if m else ''
             return {'ok': True, 'latency_ms': ms,
                     'detail': ('通达信可用 数据日期 ' + hq) if hq else '通达信可用'}
-        if source in ('ai.primary', 'ai.backup'):
+        if source in ('ai.primary', 'ai.backup', 'ai.local'):
             # v2.112: 发一次真实最小请求 (max_tokens=1)。**只回文本, 绝不回显 key。**
             from quant_terminal import ai_news
             p = dict((load().get('ai') or {}).get(source.split('.')[1]) or {})

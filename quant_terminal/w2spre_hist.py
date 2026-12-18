@@ -98,8 +98,22 @@ def _records():
             if (row.get('w2_closed') is not False and t_open and o1 and c1 and
                     next_day <= today and seq[1].get('vol', 0)>0):
                 signal = int(c1 > o1 and c1 >= t_open)
+            # 战绩窗口使用市场日历，停牌时不顺延；旧接口收益字段保持兼容。
+            day2 = _next_session(next_day, calendar)
+            by_date = {b['date']: b for b in seq}
+            def trade_price(date, key):
+                bar = by_date.get(date)
+                if not bar or date > today or bar.get('vol', 0) <= 0:
+                    return None
+                return price(bar,key)
+            x1, x2 = trade_price(next_day,'close'), trade_price(day2,'open')
+            factors = row.get('w2_factors') or {}
             records.append(dict(code=code, name=row.get('name') or code, date=day,
-                                buy=buy, close1=c1, open2=o2,
+                                buy=buy, close1=c1, open2=o2, strict_close=x1, strict_open=x2,
+                                vr5=factors.get('vr5',row.get('vr5')),
+                                repair=factors.get('repair'), zt_age=factors.get('zt_age'),
+                                pct=factors.get('pct',row.get('change_pct')),
+                                cap_f=factors.get('cap_f',row.get('cap_f')),
                                 repair_hit=signal, open1=o1, t_open=t_open,
                                 day1=next_day if o1 else None,
                                 w2_schema=row.get('w2_schema'), w2_closed=row.get('w2_closed'),
@@ -108,7 +122,7 @@ def _records():
                                 r2o=(o2-buy)/buy*100 if buy and o2 else None))
     records.sort(key=lambda r: r['code'])
     records.sort(key=lambda r: r['date'], reverse=True)
-    return records, len(days)
+    return records, sorted(days)
 
 
 def _stat(rows, field):
@@ -122,10 +136,10 @@ def _stat(rows, field):
 from quant_terminal import close_cache as _cc
 
 def _record_key():
-    return _cc.digest((_cc.stamp('daily','index'), _cc.stat(_cc.K/'index_daily'/'SZ399001.csv'), _cc.folder(archive.W2SPRE_DIR,True),
+    return _cc.digest(('hist3100',_cc.stamp('daily','index'), _cc.stat(_cc.K/'index_daily'/'SZ399001.csv'), _cc.folder(archive.W2SPRE_DIR,True),
                        str(_cc.now().date()), _cc.now().hour>=15))
 
-def stats(want_rows=True):
+def stats(want_rows=True, report=None):
     with _cc.lock('history_w2spre'):
         key = _record_key()
         hit = _cc.get('history_w2spre',key)
@@ -135,6 +149,18 @@ def stats(want_rows=True):
             rows,days=_records()
             if days and key==_record_key():
                 _cc.put('history_w2spre',key,dict(days=days,rows=rows))
+    if report is not None:
+        from quant_terminal.auction_hist import prediction_stats
+        records = []
+        for r in rows:
+            price = r['buy']
+            c1, o2 = r['strict_close'], r['strict_open']
+            valid = price and r.get('w2_closed') is not False
+            records.append({**{k:r.get(k) for k in ('date','code','name','buy','repair_hit','vr5','repair','pct','zt_age','cap_f','w2_closed')},
+                            'r1c':(c1-price)/price*100 if valid and c1 else None,
+                            'r2o':(o2-price)/price*100 if valid and o2 else None})
+        return prediction_stats(report, records, days)
+    days = len(days)
     total = dict(n=len(rows), c1=_stat(rows, 'r1c'), o2=_stat(rows, 'r2o'))
     valid = [r['repair_hit'] for r in rows if r['repair_hit'] is not None]
     repair = dict(n=len(valid), hits=sum(valid),

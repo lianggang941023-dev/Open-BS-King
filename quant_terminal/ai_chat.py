@@ -11,10 +11,7 @@ K 线工具栏的「AI」按钮 → 弹窗自由对话。与 ai_news 的分工:
 
 设计要点
 --------
-- **不跨槽降级**: 用户在窗口里选了「主」就只跑主, 主挂了直接报错。
-  理由: 手动选槽这个动作本身就是在说"这次用它", 再偷偷换备 = 把选择静默作废。
-  (ai_news 那边相反, 那边是自动降级链 —— 两条语义, 别互相套。)
-- 选「备」= **付费**(DeepSeek), 前端要标出来, 这里不管钱只管调用。
+- 自动使用 ai.order。手选只试当前模型，失败直接报错。
 - 对话**不落盘、不缓存**: 历史由前端每轮全量带上, 服务端零状态。
 - 工具执行交给调用方传入的 `exec_fn` —— 本模块**不认识行情**,
   这样它不依赖 server, 也就没有循环导入 (同 ai_news 不 import server 的理由)。
@@ -331,12 +328,35 @@ def _clip_history(messages):
 
 
 def chat_stream(slot_name, messages, exec_fn):
-    """产出 (event, payload)。event ∈ {meta, tool, think, delta, done, err}。
-
-    slot_name: 'primary' | 'backup' —— **用户选的**, 不做跨槽降级。
-    exec_fn:   exec_fn(name, args_dict) -> str, 由 server 传入 (本模块不认识行情)。
-    """
+    """自动按保存的顺序试。首个思考、正文或工具事件后锁槽，避免重复输出和执行工具。"""
     cfg = _an.ai_cfg()
+    if slot_name != 'auto':
+        yield from _chat_single(slot_name, messages, exec_fn, cfg)
+        return
+    failures = []
+    for name in _an.chain_order(cfg):
+        meta, started = None, False
+        for event, payload in _chat_single(name, messages, exec_fn, cfg):
+            if event == 'meta':
+                meta = payload
+                continue
+            if (event == 'err' and not started and not payload.get('partial')
+                    and payload.get('code') not in ('disabled', 'empty', 'too_long', 'no_dep')):
+                failures.append('%s（%s）' % (cfg[name]['name'], payload['msg']))
+                break
+            if meta:
+                yield 'meta', meta
+                meta = None
+            started = True
+            yield event, payload
+            if event in ('done', 'err'):
+                return
+        if started:
+            return
+    yield 'err', {'code':'unavailable', 'msg':'自动调用失败 · ' + ' → '.join(failures)}
+
+
+def _chat_single(slot_name, messages, exec_fn, cfg):
     if not cfg.get('enabled'):
         yield ('err', {'code': 'disabled', 'msg': 'AI 已在数据源设置里关闭'})
         return

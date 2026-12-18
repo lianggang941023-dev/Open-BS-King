@@ -5,7 +5,7 @@
 
   1) 已经在跑       → 把窗口切到前台, 不再开第二个窗口
   2) 没在跑         → 无窗口拉起 server (127.0.0.1:8799), 等它就绪, 再打开应用窗口
-  3) 端口被占但没响应 → 清掉残留进程后重起
+  3) 端口被占但没响应 → 提示冲突，保留已有进程
   4) 起不来         → 弹窗说明原因 + 给出日志位置
 
 命令行:
@@ -19,7 +19,7 @@
     http://127.0.0.1:8799 也交给代理转发, 代理一 hang 就恒判「服务器死了」。
     (watchdog.py 里有同样一段注释, 同一个坑)
   * 拉起服务用 pythonw.exe + CREATE_NO_WINDOW, 绝不闪黑窗。
-  * 只在「探测失败」时才清理端口, 健康时绝不动它(否则每次点击都重启服务)。
+  * 只连接本目录的服务，避免多份副本共用数据。
 """
 import os
 import sys
@@ -33,12 +33,15 @@ import datetime
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = 8799
 URL = 'http://127.0.0.1:%d' % PORT
-API_STATUS = URL + '/api/status'
+API_STATUS = URL + '/api/health'
+if __package__ or sys.flags.isolated:
+    from quant_terminal.portable import INSTANCE
+else:
+    from portable import INSTANCE
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG_FILE = os.path.join(HERE, 'launcher.log')
-ICO = os.path.join(os.path.dirname(BASE), '_开发产物', '文档', '图标', 'BSKing8799.ico')
+ICO = os.path.join(HERE, 'desktop.ico')
 if not os.path.isfile(ICO):
-    # 开源版/别的机器上没有自用版的图标目录 → 退回仓库自带的 favicon
     ICO = os.path.join(HERE, 'favicon.ico')
 
 PYW = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
@@ -91,7 +94,8 @@ def probe(timeout=3.0):
         req = urllib.request.Request(API_STATUS, headers={'User-Agent': 'bsking-launcher'})
         op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with op.open(req, timeout=timeout) as r:
-            return r.status == 200
+            info = json.loads(r.read(1024))
+            return r.status == 200 and info.get('ok') and info.get('instance') == INSTANCE
     except Exception:
         return False
 
@@ -130,22 +134,10 @@ def pid_on_port():
     return pids
 
 
-def kill_port():
-    pids = pid_on_port()
-    for pid in pids:
-        try:
-            subprocess.run(['taskkill', '/F', '/PID', str(pid)],
-                           capture_output=True, timeout=15, creationflags=CREATE_NO_WINDOW)
-            log('已清理占用端口的残留进程 pid=%d' % pid)
-        except Exception as e:
-            log('清理 pid=%d 失败: %s' % (pid, e))
-    return pids
-
-
 def start_server():
     flags = CREATE_NO_WINDOW | DETACHED
     log('拉起服务器: %s -m quant_terminal.server  (cwd=%s)' % (PYW, BASE))
-    p = subprocess.Popen([PYW, '-m', 'quant_terminal.server'],
+    p = subprocess.Popen([PYW, '-B', '-X', 'utf8', '-m', 'quant_terminal.server'],
                          cwd=BASE, creationflags=flags,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          close_fds=True)
@@ -251,6 +243,9 @@ def app_browser():
     ee = edge_exe()
     if ee:
         return ee, 'Edge'
+    bundled = os.path.join(BASE, 'runtime', 'browser', 'chrome.exe')
+    if os.path.isfile(bundled):
+        return bundled, 'Bundled'
     return None, ''
 
 
@@ -263,10 +258,14 @@ def open_app():
         return 'focus'
     exe, nm = app_browser()
     if exe:
-        subprocess.Popen([exe, '--start-maximized', '--app=' + URL],
+        args = [exe, '--start-maximized', '--app=' + URL]
+        if nm == 'Bundled':
+            profile = os.path.join(os.getenv('LOCALAPPDATA') or os.path.expanduser('~'), 'BSKing8799', 'Browser')
+            args.extend(['--no-first-run', '--no-default-browser-check', '--user-data-dir=' + profile])
+        subprocess.Popen(args,
                          creationflags=CREATE_NO_WINDOW, close_fds=True)
         log('已用 %s --app 打开 %s' % (nm, URL))
-        return ('chrome' if nm == 'Chrome' else 'edge')
+        return nm.lower()
     try:
         os.startfile(URL)
         log('没找到 Chrome/Edge, 已用默认浏览器打开 %s (会是普通标签页)' % URL)
@@ -363,7 +362,7 @@ def make_shortcut(lnk_path):
         "$sh = New-Object -ComObject WScript.Shell",
         "$s = $sh.CreateShortcut(%s)" % _ps_quote(lnk_path),
         "$s.TargetPath = %s" % _ps_quote(pythonw_path()),
-        "$s.Arguments = '\"%s\"'" % os.path.join(HERE, 'launcher.py'),
+        "$s.Arguments = '-B -X utf8 -m quant_terminal.launcher'",
         "$s.WorkingDirectory = %s" % _ps_quote(BASE),
         ("$s.IconLocation = %s" % _ps_quote(ico + ',0')) if ico else '',
         "$s.Description = 'BS King 量化看盘选股终端'",
@@ -395,15 +394,15 @@ def make_shortcuts():
         sys.stderr.reconfigure(errors='replace')
     except Exception:
         pass
-    name = 'BS King 量化终端.lnk'
+    name = 'BS King量化看盘选股终端.lnk'
     made = []
     targets = []
     desk = ''
     try:
         desk = subprocess.run(['powershell', '-NoProfile', '-Command',
-                               '[Environment]::GetFolderPath("Desktop")'],
+                               '[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Environment]::GetFolderPath("Desktop")'],
                               capture_output=True, timeout=30,
-                              creationflags=CREATE_NO_WINDOW).stdout.decode('utf-8', 'replace').strip()
+                              creationflags=CREATE_NO_WINDOW).stdout.decode('utf-8-sig', 'replace').strip()
     except Exception:
         pass
     if not desk:
@@ -457,11 +456,14 @@ def bring_up(no_open=False, splash=None, timeout=90):
         return result
 
     if port_busy():
-        log('端口 %d 被占用但对 /api/status 无响应 → 判定残留进程, 清理后重起' % PORT)
-        if splash:
-            splash.text('正在清理上一份残留进程…', '需要几秒钟')
-        kill_port()
-        time.sleep(1.2)
+        ok, secs = wait_ready(4)
+        if ok:
+            result.update(ok=True, action='already', secs=secs)
+        else:
+            result.update(action='busy', secs=secs,
+                          msg='8799 已被其他程序或另一份终端占用。请先关闭原服务再启动这份终端。')
+            log(result['msg'])
+        return result
 
     pid = start_server()
     if splash:

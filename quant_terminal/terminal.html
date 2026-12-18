@@ -14,6 +14,7 @@
 <link rel="icon" type="image/x-icon" href="favicon.ico">
 <link rel="shortcut icon" type="image/x-icon" href="favicon.ico">
 <link rel="apple-touch-icon" href="favicon.ico">
+<script src="/api/portable/preferences.js"></script>
 <script>/* v2.102 防 FOUC: 主题属性必须在第一个 <style> **之前**落到 <html> 上, 否则浅色用户
    会先看到一帧深色再跳。只设属性、**不调 readTheme()** —— 这一刻 :root 还没解析。 */
 try{if(localStorage.getItem('qt_theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
@@ -1366,7 +1367,98 @@ html :is(#ds-win,#sim-win,#hist-win,#alert-win){
   font-size:12px!important;font-weight:600
 }
 #ds-win-sub,#hist-sub,#sim-win-nav{font-size:10px!important;font-weight:400}
+/* 设置页的数据目录。工具栏固定，行内详情按需展开。 */
+#ds-win-content [hidden]{display:none!important}
+#ds-win-content [data-pane=online],#ds-win-content [data-pane=files]{padding-top:0}
+#ds-win-content :is(.ds-switch,.ds-filter){
+  position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:7px;
+  min-height:34px;background:var(--win);border-bottom:1px solid var(--bd);padding:4px 0;box-sizing:border-box
+}
+#ds-win-content .ds-switch button{
+  border:0;background:none;color:var(--tx2);cursor:pointer;font:inherit;padding:4px 8px;border-radius:4px
+}
+#ds-win-content .ds-switch button[aria-pressed=true]{
+  color:var(--cyan);background:color-mix(in srgb,var(--cyan) 10%,var(--win));font-weight:600
+}
+#ds-win-content [data-index=online] .ds-filter{top:34px;z-index:2}
+#ds-win-content .ds-filter{padding:7px 0}
+#ds-win-content .ds-filter :is(select,input),#ds-win-content input.ds-path{
+  color:var(--tx1);background:var(--bg1);border:1px solid var(--bd2);border-radius:4px;
+  font:inherit;font-size:11px!important;min-height:24px;min-width:0;padding:2px 7px;box-sizing:border-box
+}
+#ds-win-content .ds-filter select{width:137px}
+#ds-win-content .ds-filter input{flex:1}
+.ds-count{min-width:64px;text-align:center;color:var(--tx2);font-variant-numeric:tabular-nums}
+.ds-statusline{color:var(--tx2);line-height:1.6;margin-top:6px;overflow-wrap:anywhere}
+#ds-win-content .ds-index .prefs-section{margin:6px 0 0!important;font-weight:600}
+[data-index=files] .ds-statusline{position:sticky;top:39px;background:var(--win);z-index:2;padding:4px 0;margin-top:0}
+[data-index=files] .ds-entry{scroll-margin-block-start:68px}
+[data-index=online] .ds-entry{scroll-margin-block-start:78px}
+.ds-entry{padding:7px 4px;color:var(--tx1);border-bottom:1px solid var(--bd);font-variant-numeric:tabular-nums}
+.ds-entry:hover{background:var(--bg2)}
+.ds-entry summary,.ds-mini summary{cursor:pointer;list-style:none;line-height:22px;outline-offset:1px}
+.ds-entry summary::before,.ds-mini summary::before{content:'›';display:inline-block;font-size:14px;margin-right:6px;line-height:1;color:var(--tx2)}
+.ds-entry details[open] summary::before,.ds-mini details[open] summary::before{transform:rotate(90deg);color:var(--cyan)}
+.ds-entry summary:hover,.ds-entry details[open] summary,.ds-mini summary{color:var(--cyan)}
+.ds-entry details>div,.ds-mini details>div{
+  padding:7px 10px;border-radius:4px;background:var(--bg1);margin-top:6px;
+  color:var(--tx2);line-height:1.65;overflow-wrap:anywhere;user-select:text
+}
+.ds-entry p{margin:0 0 3px}
+.ds-entry code,.ds-mini code{color:var(--tx1);font:inherit}
+.ds-entry small,.ds-mini small{display:block;margin-top:3px;font-size:10px}
+[data-index=online] .ds-entry{padding-block:4px}
+[data-index=online] .ds-entry b{display:inline-block;width:168px;font-weight:500}
+[data-index=online] .ds-entry summary span{color:var(--tx2)}
+[data-index=files] .ds-entry{
+  display:grid;grid-template-columns:139px minmax(0,1fr) 87px auto auto;column-gap:6px;align-items:start
+}
+[data-index=files] .ds-entry>*{grid-row:1;min-width:0}
+[data-index=files] .ds-entry details{grid-column:1/-1}
+[data-index=files] .ds-entry summary{width:139px}
+[data-index=files] .ds-entry .ds-path{grid-column:2;z-index:1;display:block;min-width:0}
+[data-index=files] .ds-entry span.ds-path{color:var(--tx2);line-height:23px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:text}
+[data-index=files] .ds-file-status{grid-column:3;color:var(--tx3);text-align:center;font-size:10px;line-height:23px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-index=files] .ds-open{grid-column:4;z-index:1;color:var(--cyan)}
+[data-index=files] .ds-test{grid-column:5;z-index:1}
+.ds-mini{display:grid;grid-template-columns:minmax(0,1fr) auto auto;column-gap:9px;line-height:22px;color:var(--tx2);font-size:10px}
+.ds-mini details{grid-row:1;grid-column:1/-1}
+.ds-mini summary{width:max-content;margin-left:auto}
+.ds-mini details b{display:inline-block;min-width:66px;color:var(--tx2);font-weight:400}
+.ds-mini label,.ds-mini>span{grid-row:1;z-index:1;align-self:start}
+.ds-mini label{grid-column:2;display:flex;gap:3px;align-items:center;cursor:pointer;margin-right:4px;color:var(--tx1)}
+.ds-mini>span{grid-column:1}
+.ds-mini::after{content:'';grid-column:3;grid-row:1;width:54px;pointer-events:none}
+
 #ds-win-body{max-height:calc(100vh - 50px)!important}
+#ds-win-content{display:flex;flex-direction:column;max-height:calc((100vh - 60px)/var(--lg-pane,1));box-sizing:border-box}
+#ds-win-content [data-pane]{overflow:auto;overscroll-behavior:contain;height:min(418px,60vh);min-height:0;scrollbar-width:thin;padding:8px 3px}
+#ds-win-content [data-pane][hidden]{display:none!important}
+.prefs-nav{display:flex;gap:6px;padding:6px 0;border-bottom:1px solid var(--bd)}
+.prefs-nav button{flex:1;color:var(--tx2);cursor:pointer;font:inherit;font-weight:600;border:1px solid transparent;background:none;padding:6px 3px;border-radius:5px}
+.prefs-nav button:hover{color:var(--tx0);background:var(--bg2)}
+.prefs-nav button[aria-pressed=true]{color:var(--gold);border-color:color-mix(in srgb,var(--gold) 42%,var(--bd));background:color-mix(in srgb,var(--gold) 8%,var(--bg1))}
+.prefs-hint{color:var(--tx2);line-height:1.7;padding:7px 9px;background:var(--bg2);border-radius:5px;margin:5px 0 12px}
+#ds-ai-order-txt{width:100%;padding:5px 0 0 102px;overflow-wrap:anywhere}
+#ds-win-content [id^=ds-ai-o]:is(select){max-width:132px}
+#ds-win-content [data-pane=ai] .prefs-row>span:nth-child(2){display:grid;grid-template-columns:68px minmax(46px,1fr) minmax(0,1.5fr);gap:5px}
+#ds-win-content [data-pane=ai] .prefs-row input{width:100%!important;min-width:0!important;box-sizing:border-box}
+#ds-win-content [data-pane=ai] input[id$="-b"]{grid-column:2/4}
+#ds-win-content [data-pane=ai] input[id$="-m"]{grid-column:1/3}
+#ds-win-content [data-pane=ai] #ds-ai-l-m{grid-column:1/2}
+#ds-win-content [data-pane=ai] [id^=ds-st-]{width:134px;min-width:0!important}
+#ds-win-content [data-pane=ai] [id="ds-st-ai.local"]{margin-right:63px}
+#ds-win-content [data-pane=ai] .prefs-row>span:first-child{width:88px!important}
+#ds-win-content [data-pane=ai] .prefs-row>span:nth-child(2):has(#ds-ai-l-m){grid-template-columns:105px 50px 1fr}
+#ds-win-content [data-pane=ai] #ds-ai-l-b{grid-column:2/4}
+#ds-win-content [data-pane=ai] #ds-ai-l-p{text-align:center}
+#ds-win-content [data-pane=ai] .prefs-row{padding:10px 3px!important}
+#ds-ver-box>div,.prefs-actions{flex-wrap:wrap}
+.prefs-support{margin-top:16px;color:var(--tx2)}
+#ds-win-content .prefs-actions{border-top:1px solid var(--bd);align-items:center}
+#ds-win-content .prefs-actions button:nth-child(3){order:-2}
+#ds-win-content .prefs-actions button:nth-child(4){order:-1;margin-right:auto}
+#ds-win-content .prefs-actions .go{order:1}
 #ds-win-content{padding:4px 14px 12px!important;font-size:11px!important}
 #ds-win-content .prefs-section{
   margin:10px 0 2px!important;padding:5px 8px!important;border-left:2px solid var(--gold);
@@ -1988,6 +2080,9 @@ html :is(#news-win,#bk-win,#auc-his-win,#auc2-his-win,#w2spre-his-win)>div:first
 #term .msg.ok{color:var(--green)}
 
 /* Progress bar */
+#scan-msg{line-height:calc(1em + 2px)}
+#scan-msg .scan-running{display:block;color:var(--cyan);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#scan-msg .scan-empty{display:block;text-align:center;color:var(--tx3);white-space:nowrap}
 #scan-msg .scan-stamp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;text-align:center;align-items:center;color:var(--gold);white-space:nowrap;font-variant-numeric:tabular-nums}
 #pnl-left .kline-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;align-items:center;font-size:8px;color:var(--tx2);margin-bottom:2px;font-variant-numeric:tabular-nums}
 #pnl-left #kline-count{text-align:center;position:relative}
@@ -2001,8 +2096,8 @@ html :is(#news-win,#bk-win,#auc-his-win,#auc2-his-win,#w2spre-his-win)>div:first
   background-color:rgba(0,190,210,.10);border-color:var(--cyan);color:var(--cyan)
 }
 #pnl-left :is(#btn-update-snap,#btn-sdata):enabled:active{box-shadow:inset 0 1px 3px rgba(0,0,0,.24)}
-#prog-wrap{height:3px;background:var(--bg3);border-radius:1px;margin:4px 0;overflow:hidden}
-#prog-bar{height:100%;background:var(--cyan);width:0;transition:width .3s;border-radius:1px}
+#prog-wrap{flex-shrink:0;height:3px;background:var(--bg3);border-radius:1px;margin:4px 0;overflow:hidden}
+#prog-bar{height:100%;background:var(--cyan);width:100%;transition:width .3s;border-radius:1px}
 
 /* Score badge */
 .badge{padding:1px 4px;border-radius:2px;font-size:8px;font-weight:700}
@@ -2980,6 +3075,7 @@ function klShowML(){
   klOvDrop();
   if(!ch||!kd||!chartTarget||chartMode!=='kline')return;
   try{ch.setOption({series:[{id:'k',markLine:{symbol:'none',data:buildDrawLines()}}]});}catch(e){}
+  if(window.lgFitPriceLabels)lgFitPriceLabels();
 }
 </script>
 <script>/* v2.80: 开屏开关 — 带 ?nosplash 直接跳过动画 (调试用) */
@@ -3275,7 +3371,7 @@ th.th-flip:hover .hdr-swap > i{ text-decoration: underline; text-underline-offse
   #main #pnl-ctr #result-table td{padding-block:3px}
 }
 @container (max-width:190px){
-  #pnl-left>div:not(.pnl-hd){padding-inline:4px!important}
+  #pnl-left>div:not(.pnl-hd,:where(#prog-wrap)){padding-inline:4px!important}
   #pnl-left>.pnl-hd.modbtn{padding-inline:6px!important}
   #pnl-left .btn{padding-inline:2px!important}
   #pnl-left>div:has(>#btn-pool-auto){gap:2px!important}
@@ -3360,6 +3456,155 @@ body :is([id$="-win"],#ma-modal):not(#dnt-win){max-width:100vw;max-height:100vh}
 @media(max-width:1500px){
   :is(#ma-modal,#bk-win,#news-win,#ai-win)>div:first-child{flex-wrap:wrap;row-gap:3px}
   :is(#ma-modal-body,#bk-cols,#news-list,.mw-bd){overflow-x:auto}
+}
+</style>
+<style>
+/* 竞价打板 v3.8 */
+#pnl-ctr>.pnl-hd:has(.auc-rank){flex-wrap:wrap;gap:3px 5px;letter-spacing:0}
+#auction-bar-wrap:has(.auc-rank){position:static!important;transform:none!important}
+#pnl-ctr>.pnl-hd:has(.auc-rank)>span:has(>#tbl-count){white-space:nowrap}
+@container(max-width:662px){
+  #pnl-ctr>.pnl-hd:has(.auc-rank)>span:has(>#tbl-count){flex:1 0 100%}
+  #pnl-ctr>.pnl-hd:has(.auc-rank) #tbl-count{margin-right:auto}
+}
+#auction-bar .auc-rank{display:inline-flex;gap:7px;font:inherit;align-items:center;background:transparent;border:0;padding:0 0 0 6px;border-left:1px solid var(--bd2);cursor:pointer}
+#auction-bar .auc-rank:hover{filter:brightness(1.14)}
+#tv-tip:has(.auc-grade-sample){line-height:1.52;min-width:min(302px,92vw)}
+#tv-tip .auc-grade-sample{font-variant-numeric:tabular-nums}
+#result-table td.auc-core{font-weight:700;color:var(--gold)}
+@media(prefers-reduced-motion:no-preference){
+  @keyframes auc-glint{0%,65%{background-position:100% 50%}100%{background-position:0 50%}}
+  #result-table td.auc-core:not(.rainbow){
+    background-image:linear-gradient(110deg,var(--gold) 38%,var(--tx0) 50%,var(--gold) 62%);
+    background-size:300% 100%;background-clip:text;-webkit-text-fill-color:transparent;
+    animation:auc-glint 5.4s ease-in-out infinite
+  }
+}
+:is(#auc-his-win,#auc2-his-win,#w2spre-his-win) .mw-bd{container-type:inline-size}
+.ar38{--ar-bd:color-mix(in srgb,var(--bd) 65%,transparent);display:flex;flex:1;flex-direction:column;min-height:0;
+  gap:7px;font-size:clamp(11px,1.73cqw,14px);font-variant-numeric:tabular-nums;color:var(--tx1)}
+.ar38 .controls,.ar38 .caption,.ar38 .foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.94em;color:var(--tx2)}
+.ar38 .controls{gap:6px}
+.ar38 select{font:inherit;border-radius:4px;border:1px solid var(--bd2);color:var(--tx1);background:var(--bg2);padding:2px 5px;cursor:pointer}
+.ar38 label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.ar38 .tail{margin-left:auto}
+.ar38 .scroll{overflow:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
+.ar38 .summary{flex:0 1 auto;max-height:49%}
+.ar38 .trades{flex:1 1 25%}
+.ar38 .trades :is(td,th){padding-inline:.32em}
+.ar38 .summary tbody tr:last-child td{position:sticky;bottom:0;background:var(--bg2);border-top:1px solid var(--bd2)}
+.ar38 .summary tbody tr.chosen:last-child td{background:color-mix(in srgb,var(--cyan) 9%,var(--bg2))}
+.ar38 table{border-collapse:separate;border-spacing:0;white-space:nowrap;text-align:right;width:100%;font-size:inherit}
+.ar38 :is(td,th){font-size:inherit;padding:.34em .55em;border-bottom:1px solid var(--ar-bd);line-height:1.35;text-align:right}
+.ar38 th{position:sticky;top:0;z-index:1;color:var(--tx2);background:var(--rt-head,var(--bg2));font-weight:500}
+.ar38 :is(td,th):first-child,.ar38 .stock{text-align:left}
+.ar38 .stock{white-space:nowrap;max-width:11em;text-overflow:ellipsis;overflow:hidden}
+.ar38 .stock span{margin-right:.55em;color:var(--tx2)}
+.ar38 tr[data-pick],.ar38 tr[data-code]{cursor:pointer}
+.ar38 tbody tr:nth-child(even){background:color-mix(in srgb,var(--tx1) 3%,transparent)}
+.ar38 .summary tbody tr:last-child{font-weight:700}
+.ar38 .summary tr.chosen{box-shadow:inset 2px 0 var(--cyan);background:color-mix(in srgb,var(--cyan) 10%,transparent)}
+.ar38 tbody tr:hover{background:color-mix(in srgb,var(--cyan) 15%,transparent)}
+.ar38 .caption{padding-top:3px}
+.ar38 .caption b{color:var(--cyan);font-size:1.04em}
+.ar38 .foot{font-size:.89em;line-height:1.4;gap:3px 8px;border-top:1px solid var(--bd);padding-top:5px}
+#auc-his-win .mw-tabs{overflow-x:auto;flex-shrink:0;scrollbar-width:none}
+#auc-his-win .mw-tabs button{white-space:nowrap;flex-shrink:0}
+@container(max-width:650px){
+ .ar38{gap:4px}
+ .ar38 :is(td,th){padding:.3em .32em}
+ .ar38 .controls{gap:4px}
+ .ar38 .controls select{padding:1px}
+ .ar38 .stock span{display:none}
+}
+@container(max-width:515px){
+ .ar38 .caption .tail{display:none}
+ .ar38 .trades :is(td,th){padding-inline:.14em;letter-spacing:-.025em}
+ .ar38 .trades th{white-space:normal;word-break:keep-all;line-height:1.15}
+ .ar38 .stock{max-width:4.2em}
+ .ar38 .trades{font-size:10.5px}
+ .ar38 .summary :is(th,td){padding-inline:.2em}
+ .ar38 :is(td,th){padding:.3em .23em}
+ .ar38 .controls{font-size:10px}
+}
+</style>
+<script>
+/* v3.8.2 多屏幕适配，27 英寸 QHD。以窗口能用的 CSS 像素为准，系统已缩放的部分不再乘一次。
+   文字和控件单独放大，ECharts 画布及各浮窗的位置保留原坐标。 */
+var lgUIScale=1;
+function lgPx(n){return Math.round(n*lgUIScale);}
+function lgFitUI(){
+  var w=window.innerWidth,h=window.innerHeight;
+  // 约 1780 × 915 的有效工作区。缩小窗口回到 v3.7 原有的窄屏规则。
+  var scale=w>=2000 && h>=1000 ? Math.min(1.43,Math.round(Math.min(w/1780,h/915)*20)/20) : 1;
+  if(scale===lgUIScale)return false;
+  lgUIScale=scale;
+  var root=document.documentElement;
+  root.toggleAttribute('data-lg-qhd',scale>1);
+  root.style.setProperty('--lg-ui',String(scale));
+  return true;
+}
+lgFitUI();
+</script>
+<style id="qhd-layout">
+/* 不放大图表画布、弹窗外框和锚点，鼠标始终使用视口坐标。 */
+html[data-lg-qhd]{
+  --mono:'Consolas','Cascadia Code','Microsoft YaHei UI','Microsoft YaHei',monospace;
+  --lg-pane:calc(1 + (var(--lg-ui) - 1)*.8)
+}
+html[data-lg-qhd] #main{
+  --rail-w:calc(206px * var(--lg-ui));
+  --chart-w:43.5vw;
+  grid-template-rows:minmax(0,1fr) calc(34px * var(--lg-ui));
+}
+html[data-lg-qhd] :is(#hd,#pnl-left,#pnl-ctr,#pnl-bottom,#pnl-right>.pnl-hd,#kline-tip,#stock-detail){zoom:var(--lg-ui)}
+html[data-lg-qhd] #hd #idx-bar .idx{font-size:11px}
+html[data-lg-qhd] #main #result-table{font-size:12px}
+html[data-lg-qhd] #main #result-table th{font-size:10.5px}
+html[data-lg-qhd] #main #result-table td{padding:4px 5px}
+html[data-lg-qhd] #main #result-table td.concept-cell[data-con]{font-size:10px!important;max-width:clamp(100px,18cqw,175px);overflow:hidden;text-overflow:ellipsis}
+html[data-lg-qhd] #main #stock-detail{font-size:12px}
+html[data-lg-qhd] #main #pnl-right>.pnl-hd .ma-tg button{font-size:9.5px!important;padding:1px 3px!important;min-width:0}
+html[data-lg-qhd] #main #pnl-right>.pnl-hd .ma-tg{gap:2px}
+html[data-lg-qhd] #main #pnl-right>.pnl-hd{flex-wrap:wrap;row-gap:3px}
+html[data-lg-qhd] #main #pnl-right #k-target{font-size:10.5px}
+html[data-lg-qhd] #main #pnl-left>.pnl-hd.modbtn{min-height:22px}
+html[data-lg-qhd] #pnl-left>div:has(>#btn-pool-auto){gap:4px!important}
+html[data-lg-qhd] #main #pnl-left #btn-pool-auto+span{white-space:nowrap;margin-left:0!important;font-size:9px}
+html[data-lg-qhd] #main #pnl-left #lines-sel{flex:1;min-width:38px;max-width:49px}
+html[data-lg-qhd] #main #pnl-left #btn-pool-auto{min-width:56px;font-size:9.5px!important}
+html[data-lg-qhd] #main #pnl-left .btn.go.dim{font-size:10px!important}
+html[data-lg-qhd] #main #pnl-left :is(#sector-ma,#concept-ma)>.ma-row :is(.lbl,.val){font-size:10px!important}
+html[data-lg-qhd] #main #pnl-left :is(#sma-time,#cma-time,#sect-time,#sim-hd-pnl,.kline-meta,#btn-update-snap,#btn-sdata,#btn-reconnect){font-size:9px!important}
+html[data-lg-qhd] #main #pnl-left #sector-list .hot-row>:is(.hot-name,.hot-pc,.hot-heat){font-size:9.5px}
+html[data-lg-qhd] #main #pnl-left #sector-list .hot-row{grid-template-columns:14px minmax(0,1fr) 46px max-content}
+html[data-lg-qhd] :is(#tv-tip,#bs-tip,#bank-tip,#concept-tip,#lsel-pop){font-size:calc(10px * var(--lg-ui))}
+html[data-lg-qhd] #lsel-pop>div{padding:4px 8px}
+/* 浮窗的正文单独缩放，保留新闻阅读已有的五档控制和原生拖动坐标。 */
+html[data-lg-qhd] :is(#news-list,#news-chips,#ai-msgs,#nto-list,#ma-modal-body,#pma-modal-body,#bk-cols),
+html[data-lg-qhd] :is(#auc-his-win,#auc2-his-win,#w2spre-his-win,#hot-win,#pool-win) > :is(.mw-tabs,.mw-bd){zoom:var(--lg-pane)}
+html[data-lg-qhd] :is(#ds-win-content,#news-win,#ai-win,.mw-win,#bk-win,#ma-modal,#pma-modal) :is(.frame-title,.mw-hd .t,#bk-title){font-size:calc(12px * var(--lg-pane))!important}
+html[data-lg-qhd] :is(#news-win,#bk-win,.mw-win) :is(#news-meta,#bk-msg,.mw-k){font-size:calc(10px * var(--lg-pane))!important}
+html[data-lg-qhd] #pnl-left .kline-meta{grid-template-columns:minmax(max-content,1.18fr) minmax(0,1fr);white-space:nowrap}
+html[data-lg-qhd] #pnl-left #kline-count{padding-right:8%}
+html[data-lg-qhd] #ds-win{width:calc(745px * var(--lg-pane))!important}
+html[data-lg-qhd] #sim-win{width:calc(660px * var(--lg-pane))!important}
+html[data-lg-qhd] :is(#ds-win-content,#sim-win #sim-panel,#sim-win-records){zoom:var(--lg-pane)}
+html[data-lg-qhd] #ds-win-content .prefs-row>span:first-child{min-width:106px}
+html[data-lg-qhd] :is(#ds-win,#sim-win,#alert-win)>div:first-child,
+html[data-lg-qhd] :is(#ma-modal,#pma-modal,#news-win,#ai-win)>div:first-child{font-size:calc(11px * var(--lg-pane))!important}
+html[data-lg-qhd] :is(#alert-win,#ai-inp){font-size:calc(11px * var(--lg-pane))!important}
+html[data-lg-qhd] :is(#ma-modal,#pma-modal) :is(.ma-tab,#qf-ma),
+html[data-lg-qhd] :is(#news-win,#bk-win,#alert-win) :is(#btn-news-fetch,#btn-bk-run,.btn,input:not([type=checkbox])){font-size:calc(10px * var(--lg-pane))!important}
+/* 半屏时模式标题让出计数行，避免长计数盖住标题。 */
+@container (max-width:740px){
+  #pnl-ctr>.pnl-hd{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 6px}
+  #pnl-ctr>.pnl-hd>span:first-child{grid-area:1/1}
+  #pnl-ctr>.pnl-hd>span:not(:first-child,:last-child){
+    position:static!important;transform:none!important;grid-area:1/2;justify-self:end;
+    overflow:hidden;max-width:100%;text-overflow:ellipsis
+  }
+  #pnl-ctr>.pnl-hd>span:last-child{grid-area:2/1/3/-1;justify-content:flex-end;flex-wrap:wrap}
 }
 </style>
 </head>
@@ -3841,7 +4086,7 @@ body :is([id$="-win"],#ma-modal):not(#dnt-win){max-width:100vw;max-height:100vh}
         <!-- >>> AUCTION BEGIN (v2.249 2026-11-06 竞价打板) -->
         <!-- 竞价打板: 只在 09:25~09:29 有效; 单击=读上次落盘 / 双击=现在选股(手动) -->
         <!-- v2.264: 标记块只包这一颗按钮 —— 行业突破/概念突破 现在同排, 摘除竞价打板不能把人家带走 -->
-        <button class="btn go dim" onclick="viewCached('auction')" ondblclick="startScan('auction')" oncontextmenu="return aucHisCtx(event)" id="btn-scan-auction" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--up);color:var(--up)" title="竞价打板 (移植自 F:\竞价选股 v2.14) · 9:25 集合竞价定格后选股, 当日买、次日开盘必卖 · 单击=看上次结果 / **双击=现在开始选股**(须在 09:25~09:29 之间跑, 过 9:30 数据就不是竞价口径了) · 硬条件: 沪深主板+非ST+流通市值&lt;160亿+现价&lt;50元+昨收阳线+20日内涨停+量比&gt;=5+竞价涨幅&gt;=1%+竞总比&gt;=2%(不设上限)+昨成交额&gt;=5000万+今开≠涨停价 · 主推/备选/备选*=竞价涨幅4.5%~6%按**竞总比**降序取前三, &gt;=7%淘汰、1%~4.5%只观察、无票则空仓">竞价打板</button>
+        <button class="btn go dim" onclick="viewCached('auction')" ondblclick="startScan('auction')" oncontextmenu="return aucHisCtx(event)" id="btn-scan-auction" style="font-size:8px;padding:2px 5px;flex:1;border-color:var(--up);color:var(--up)" title="竞价打板 · 单击看上次结果，双击扫描，右键看历史战绩。竞价涨停仅供参考，超过7%列为谨慎。核心要求今竞额≥1亿且量比≥20，强选为其余弱转强，潜力要求7000万≤今竞额＜1亿且量比≥20。评级用于排序，历史表现不代表未来收益。">竞价打板</button>
         <!-- <<< AUCTION END -->
         <!-- v2.264 2026-11-08: 行业突破/概念突破 从上面那行(自选行)换到本行 —— 与超跌反弹/波段低吸对调 -->
         <!-- >>> AUC2 BEGIN v2.448 (2026-12-05 竞价选股 占位按钮 / v2.464 改名竞价转强) -->
@@ -4092,7 +4337,7 @@ body :is([id$="-win"],#ma-modal):not(#dnt-win){max-width:100vw;max-height:100vh}
     <div class="news-tick" id="news-tick-l" onclick="newsOpenWin()" title="单击: 打开/关闭新闻窗口 · 要闻 (财联社 A/B级+置顶 · 同花顺 import≠0) · 自动慢滚, 悬停暂停"><div id="news-tick-l-in"><div class="nt-empty">单击获取新闻</div></div></div>
     <div id="log-zone">
       <span class="log-caption">系统日志</span>
-      <span id="term-msg">BS King Quant Terminal v3.7.0 · 六大验证理论 · 33条量化规则 · 就绪</span>
+      <span id="term-msg">BS King Quant Terminal v3.9.0 · 六大验证理论 · 33条量化规则 · 就绪</span>
     </div>
     <div class="news-tick" id="news-tick-r" onclick="newsOpenWin()" title="单击: 打开/关闭新闻窗口 · 快讯 (其余全量) · 自动慢滚, 悬停暂停"><div id="news-tick-r-in"><div class="nt-empty">单击获取新闻</div></div></div>
   </div>
@@ -4196,8 +4441,10 @@ news/bk/ma/pma 那四个 (见 aiCloseSiblings)。
     </div>
     <div class="chat-settings">
       <span style="font-size:9px;color:var(--tx3)" title="这是聊天窗口自己的选择, 不影响 ⚙ 设置里的主/备">模型</span>
+      <button class="btn sm" id="ai-slot-auto" onclick="aiSetSlot('auto')" style="padding:1px 8px" title="按设置顺序尝试，开始回答或调用工具后锁定模型">自动</button>
       <button class="btn sm" id="ai-slot-primary" onclick="aiSetSlot('primary')" style="padding:1px 8px" title="主模型（以设置为准）">主</button>
       <button class="btn sm" id="ai-slot-backup" onclick="aiSetSlot('backup')" style="padding:1px 8px" title="备用模型（以设置为准）">备</button>
+      <button class="btn sm" id="ai-slot-local" onclick="aiSetSlot('local')" style="padding:1px 8px" title="本地AI（本机 WorkBuddy 中转，以设置为准）">本地</button>
       <span id="ai-slot-hint" style="font-size:9px;color:var(--tx3)"></span>
       <span style="flex:1"></span>
       <span onclick="aiClear()" style="cursor:pointer;font-size:9px;color:var(--tx3)" title="清空对话 (不动位置和模型选择)">清空</span>
@@ -4430,7 +4677,7 @@ document.querySelectorAll('.ma-tg button[data-p]').forEach(function(b){
 function fitCompactLabels(buttons){
   var boxes=Array.from(buttons,function(b){
     // 设置窗在缩放动画中插入按钮，不能把变换后的尺寸写回布局。
-    return b.classList.contains('ds-test') ? {width:b.offsetWidth,height:b.offsetHeight} : b.getBoundingClientRect();
+    return (typeof lgUIScale==='number'&&lgUIScale>1)||b.classList.contains('ds-test') ? {width:b.offsetWidth,height:b.offsetHeight} : b.getBoundingClientRect();
   });
   buttons.forEach(function(b,i){
     var box=boxes[i];
@@ -6061,6 +6308,10 @@ async function loadInitData(initial){
 
   const opening=document.getElementById('splash');
   if(opening)opening.scanReady=typeof s.scan?.running==='boolean';
+  if(s.scan?.running&&!window._batch){
+    scanProgress(s.scan.progress,s.scan.total);
+    startScanPoll();
+  }
   // 首屏复用状态请求已有的国内报价，完整快照返回后再补趋势与海外指数。
   if(!window._lastSentiment&&s.indices&&Object.keys(s.indices).length)renderIndices(s.indices,{});
   fetchSentiment();
@@ -6129,7 +6380,8 @@ restoreMhFilter();   // v2.96: 档位勾选框状态 (localStorage)
         await w2RestoreFactors(r.all_results||r.top30,(r.w2spre_info||{}).date);
         if(w2ResultSeq!==_listSeq)return;
       }
-      scanResults=r.all_results||r.top30;dispCount=PAGE_N;_pgHold=false;renderTable();updateStats(r);scanStamp485(r.scan_time);
+      scanResults=r.all_results||r.top30;dispCount=PAGE_N;_pgHold=false;renderTable();updateStats(r);scanStamp485(r.scan_time,scanResults.length);
+      if(bm==='auction')renderAuctionBar(r.auction_info);
       // v2.4: 徽章标注结果档位
       if(r.lines){var b=$('tier-badge');if(b)b.textContent=r.lines+'线档'}}
   }else{
@@ -6148,17 +6400,13 @@ restoreMhFilter();   // v2.96: 档位勾选框状态 (localStorage)
       setStMode(window._scanMode);  // v2.54b: boot恢复也联动"当前模式"
       if(rc.slot.mode==='dragon')setDragonHead();else resetTableHead(rc.slot.mode);
       renderTable();
+        if(rc.slot.mode==='auction')renderAuctionBar(rc.slot.auction_info);
       var nn=rc.slot.total_results||scanResults.length;
       ($('sig-n')||{}).textContent=nn;
       if(rc.slot.lines){var b=$('tier-badge');if(b)b.textContent=rc.slot.lines+'线档'}
-      var e=$('scan-msg');
-      // v2.215 (2026-10-24 用户 m06690): 模式状态栏只留「数据时刻 MM-DD HH:MM」——
-      //   只数 / 档位 / 价格刷新时刻 / 双击提示 全部去掉, 7 种模式共用这一处。
-      scanStamp485(rc.slot.scan_time);
-    }else if(!rc._err&&rc.have_lines&&rc.have_lines!==curLines()){
-      // v2.107: last 记的那组合扫过, 但**不是当前档位** → 明说哪一档有, 不自动切档
-      var e=$('scan-msg');
-      if(e)e.innerHTML='<span style="color:var(--tx3)">当前 '+curLines()+'线档暂无落盘结果 ('+rc.have_lines+'线档有) — <b style="color:var(--tx0)">双击按钮</b> 开始本档首次扫描</span>';
+      scanStamp485(rc.slot.scan_time,scanResults.length);
+    }else if(!rc._err){
+      scanStamp485(null,0);
     }
   }
 
@@ -6496,9 +6744,26 @@ async function w2RestoreFactors(rows, day){
   finally{clearTimeout(timer)}
 }
 
-function scanStamp485(value){
+// 空闲时恢复整条分隔线。单次扫描用已处理数/总数，批量扫描用整批百分比。
+function scanProgress(progress=100,total=100){
+  var bar=$('prog-bar');
+  if(!bar)return;
+  var pct=total>0?Math.min(100,Math.max(0,(progress||0)*100/total)):0;
+  bar.style.width=pct+'%';
+}
+function scanRunning(text){
   var el=$('scan-msg');
   if(!el)return;
+  var msg=escAttr(text);
+  el.innerHTML='<span class="scan-running" title="'+msg+'">'+msg+'</span>';
+}
+function scanStamp485(value,count){
+  var el=$('scan-msg');
+  if(!el)return;
+  if(count===0){
+    el.innerHTML='<span class="scan-empty">无结果，双击再次选股</span>';
+    return;
+  }
   var m=String(value||'').trim().match(/^(?:\d{4}-)?(\d{2}-\d{2})[ T]+(\d{2}:\d{2})/);
   el.innerHTML='<span class="scan-stamp"><span>数据时刻</span><span>'+(m?m[1]:'--/--')+
     '</span><span>'+(m?m[2]:'--:--')+'</span></span>';
@@ -6546,13 +6811,11 @@ async function viewCached(mode){
   }
   if(!r.found||!r.slot||(mode!=='w2spre'&&!_wvAny&&!(r.slot.results||[]).length)){
     window._dispLines=null;  // v2.107: 屏上没有槽 → 刷价回写无处可写 (绝不往别档写)
-    var e=$('scan-msg');
-    // v2.107: "该档没扫过" ≠ "该组合从没扫过" —— 若别的档有结果就明说哪一档有, 但**不自动切档**
-    var other=(r.have_lines&&r.have_lines!==ln)?' <span style="color:var(--tx2)">'+r.have_lines+'线档有结果</span>':'';
-    if(e)e.innerHTML='<span style="color:var(--tx3)">'+tag+' 暂无历史结果'+other+' — <b style="color:var(--tx0)">双击按钮</b> 开始本档首次扫描</span>';
+    scanStamp485(null,0);
     term('⚠ '+tag+' 无历史结果, 双击执行扫描','warn');
     // 表区清空占位 (renderTable 空数组无占位, 直接清避免残留上一模式行误导)
     scanResults=[];
+    if(mode==='auction')renderAuctionBar(r.slot&&r.slot.auction_info);
     $('tbl-body').innerHTML='<tr><td style="color:var(--tx3);text-align:center;padding:24px" colspan="'+13+'">'+tag+' 暂无历史结果 — <b style="color:var(--tx0)">双击按钮</b> 开始本档首次扫描</td></tr>';
     $('tbl-count').textContent='0只';
     ($('sig-n')||{}).textContent='0';
@@ -6588,9 +6851,7 @@ async function viewCached(mode){
   if(mode==='wave')renderWaveBar(slot.wave_info);
   // <<< WAVE END
   renderTable();
-  var e=$('scan-msg');
-  // v2.215 (2026-10-24 用户 m06690): 只留「数据时刻 MM-DD HH:MM」(见上, 两处同改)
-  scanStamp485(slot.scan_time);
+  scanStamp485(slot.scan_time,scanResults.length);
   term('📂 载入上次结果 '+n+'只 '+tag+' · '+slot.scan_time,'ok');
 }
 
@@ -6609,15 +6870,21 @@ async function startScan(mode){
   // v2.16 龙头战法: 切换专用表头 (评分|代码|简称|涨幅|现价|妖性|封板/回撤|缩量/止损|行业|信号|操作)
   if(mode==='dragon')setDragonHead();else resetTableHead(mode);  // v2.66/67: ai首列=峰期, smart首列=类型
   term('▶ 启动: '+labels[mode],'');
-  $('scan-msg').innerHTML='<span style="color:var(--cyan)">⏳ '+labels[mode]+' 扫描中...</span>';
-  $('prog-bar').style.width='0%';
+  scanRunning('⏳ '+labels[mode]+' 扫描中...');
+  scanProgress(0);
   window._isWatch=false;  // 切回扫描模式
   // v2.31: 股池来源 — v2.177 起全部恒用启动选股池 (导出股池已下线)
   var ps=(mode==='ai'||mode==='smart'||mode==='dragon'||mode==='glue'||mode==='auction'||mode==='auction2'||mode==='w2spre'||mode==='rebound')?'auto':curPoolSource();
   var r=await api('/api/scan/start?mode='+mode+'&lines='+curLines()+'&pool='+ps);
   // v2.23: 服务端永远接受并替换旧扫描 (旧线程自我退出), 提示"已取消旧扫描"
   if(r.msg)term(r.msg,r.started?'ok':'err');
-  if(!r.started){return}
+  if(!r.started){
+    if(!window._batch){
+      scanProgress();
+      _bmsg('✗ '+(r._err||r.msg||'扫描未启动'),'var(--red)');
+    }
+    return;
+  }
   listenSSE();
   startScanPoll();  // v2.3 SSE兜底: 3秒轮询检查完成
 }
@@ -6625,9 +6892,10 @@ async function startScan(mode){
 // v2.3 扫描完成轮询兜底 (SSE done可能丢失, 每3秒查status)
 function startScanPoll(){
   if(window._pollTimer)clearInterval(window._pollTimer);
-  window._pollTimer=setInterval(async function(){
+  var timer=window._pollTimer=setInterval(async function(){
     try{
       var st=await api('/api/status');
+      if(timer!==window._pollTimer)return;
       if(st._err){
         // v2.14: 扫描期间掉线要显式提示, 不再静默等待
         if(srvState==='disconnected'){
@@ -6647,36 +6915,27 @@ function startScanPoll(){
       rbSet('btn-scan-auction2','scan',!!(st.scan&&st.scan.running&&st.scan.mode==='auction2'));   // v2.449
       rbSet('btn-scan-w2spre','scan',!!(st.scan&&st.scan.running&&st.scan.mode==='w2spre'));
       // v2.4: 轮询期间实时显示进度 (SSE断开时也能看到进度条在动, 不会误以为卡死)
-      if(st.scan&&st.scan.running&&st.scan.total>0){
-        var bar=$('prog-bar'),msg=$('scan-msg');
-        if(bar)bar.style.width=Math.min(100,st.scan.progress/st.scan.total*100)+'%';
-        if(msg)msg.innerHTML='<span style="color:var(--cyan)">⏳ 扫描中 '+st.scan.progress+'/'+st.scan.total+'...</span>';
+      var scan=st.scan;
+      if(!scan)return;
+      if(scan.running){
+        scanProgress(scan.progress,scan.total);
+        if(scan.total>0)scanRunning('⏳ 扫描中 '+scan.progress+'/'+scan.total+'...');
+        return;
       }
-      if(st.scan&&!st.scan.running&&st.scan.done&&st.scan.result_count>0){
-        clearInterval(window._pollTimer);
-        // v2.3 轮询兜底也更新状态栏 (SSE done丢失时不再卡在'加载xx只')
-        var bar=$('prog-bar'),msg=$('scan-msg');
-        if(bar)bar.style.width='100%';
-        scanStamp485(st.scan.scan_time);
-        await loadResults();
-        sndScan(st.scan.result_count);   // v2.94: 扫描完成音
-      }else if(st.scan&&!st.scan.running&&st.scan.done&&st.scan.error){
-        // P2-3 fix: 扫描失败也必须终止轮询并显示原因 (原来 error 时永远轮询下去)
-        clearInterval(window._pollTimer);
-        var bar=$('prog-bar'),msg=$('scan-msg');
-        if(bar)bar.style.width='0%';
-        if(msg)msg.innerHTML='<span style="color:var(--red)">✗ 扫描失败: '+escAttr(st.scan.error)+'</span>';
-        term('✗ 扫描失败: '+st.scan.error,'err');
-      }else if(st.scan&&!st.scan.running&&st.scan.done){
-        // P2-3 fix: 完成但0只也终止轮询
-        clearInterval(window._pollTimer);
-        var bar=$('prog-bar'),msg=$('scan-msg');
-        if(bar)bar.style.width='100%';
-        scanStamp485(st.scan.scan_time);
-        term('⚠ 扫描完成 0 只 (可能是板块铁律过滤)','warn');
-        sndScan(0);   // v2.94: 0只单音
+      scanProgress();
+      if(!scan.done)return;
+      clearInterval(timer);
+      window._pollTimer=null;
+      if(scan.error){
+        _bmsg('✗ 扫描失败: '+scan.error,'var(--red)');
+        term('✗ 扫描失败: '+scan.error,'err');
+        return;
       }
-    }catch(e){clearInterval(window._pollTimer)}
+      scanStamp485(scan.scan_time,scan.result_count);
+      if(scan.result_count>0)await loadResults();
+      else term('⚠ 扫描完成 0 只 (可能是板块铁律过滤)','warn');
+      sndScan(scan.result_count);
+    }catch(e){clearInterval(timer);if(timer===window._pollTimer&&!window._batch)scanProgress()}
   },3000);
 }
 
@@ -6698,8 +6957,10 @@ function _bmsg(t,c){var m=$('scan-msg');if(m)m.innerHTML='<span style="color:'+c
 // v2.484 每个模式占一份，阶段切换时不倒退。只允许当前批次写按钮。
 function poolMeter484(me,units){
   var el=$('btn-pool-auto');
-  if(!el||window._batch!==me)return;
+  if(window._batch!==me)return;
   if(!me){
+    scanProgress();
+    if(!el)return;
     el.removeAttribute('aria-busy');
     el.textContent='启动选股';
     el.title='双击启动全模式选股';
@@ -6707,6 +6968,8 @@ function poolMeter484(me,units){
   }
   var pct=Math.floor(100*units/me.list.length);
   me.percent=Math.max(me.percent||0,Math.min(99,Number.isFinite(pct)?pct:0));
+  scanProgress(me.percent);
+  if(!el)return;
   el.setAttribute('aria-busy','true');
   el.textContent='》》'+me.percent+'%》》';
   el.title='批量扫描 '+me.percent+'% · '+(me.i+1)+'/'+me.list.length+' '+BATCH_LABEL[me.list[me.i]]+' · 双击取消';
@@ -6759,7 +7022,7 @@ async function _batchOneInner(me,mode){
   if(me.abort||window._batch!==me){me.stop='abort';return false}
   window._scanMode=mode;
   term('▶ ['+tag+'] 启动: '+BATCH_LABEL[mode]);
-  _bmsg(tag+' · '+BATCH_LABEL[mode]+' 启动中...','var(--cyan)');
+  scanRunning(tag+' · '+BATCH_LABEL[mode]+' 启动中...');
   var r=await api('/api/scan/start?mode='+mode+'&lines='+me.lines+'&pool='+pool);
   if(r._err||!r.started){
     me.stop='error';me.failMode=mode;
@@ -6805,11 +7068,9 @@ function _bchanged(b,s){
   return s.scan_time!==b.scan.scan_time||s.result_count!==b.scan.result_count;
 }
 function _bprog(me,tag,mode,s){
-  var bar=$('prog-bar');
   var sub=(s.total>0)?Math.min(1,(s.progress||0)/s.total):0;
   poolMeter484(me,me.i+sub);
-  if(bar)bar.style.width=me.percent+'%';   // 整批进度
-  _bmsg(tag+' · '+BATCH_LABEL[mode]+' '+(s.progress||0)+'/'+(s.total||0),'var(--cyan)');
+  scanRunning(tag+' · '+BATCH_LABEL[mode]+' '+(s.progress||0)+'/'+(s.total||0));
 }
 
 function _batchFinish(me){
@@ -6817,8 +7078,6 @@ function _batchFinish(me){
   window._batch=null;poolMeter484(null);
   var N=me.list.length,ran=me.stop?me.i:N;
   var secs=Math.round((Date.now()-me.t0)/1000);
-  var bar=$('prog-bar');
-  if(bar)bar.style.width=me.stop?'0%':'100%';
   if(me.stop==='abort'){
     term('⏹ 批量扫描已中止 — 跑完 '+ran+'/'+N+' 个, 用时 '+secs+' 秒','warn');
     _bmsg('⏹ 批量已中止 ('+ran+'/'+N+')','var(--gold)');
@@ -6837,28 +7096,33 @@ function _batchFinish(me){
 function listenSSE(){
   var es=new EventSource(API+'/api/stream');
   es.addEventListener('init',function(e){
-    if(!JSON.parse(e.data).running)es.close(); // 已结束的任务交由现有轮询收尾
+    var d=JSON.parse(e.data);
+    if(!d.running)es.close(); // 已结束的任务交由现有轮询收尾
+    if(!window._batch){
+      if(d.running)scanProgress(d.progress,d.total);
+      else scanProgress();
+    }
   });
   es.addEventListener('progress',function(e){
     if(window._batch)return;   // v2.110: 批量期间进度条归 _batchProg (写"第N/M个")
     var d=JSON.parse(e.data);
-    $('prog-bar').style.width=(d.total>0?d.progress/d.total*100:0)+'%';
-    $('scan-msg').innerHTML='<span style="color:var(--cyan)">⏳ '+d.msg+'</span>';
+    scanProgress(d.progress,d.total);
+    scanRunning('⏳ '+d.msg);
     term(d.msg);
   });
   es.addEventListener('done',function(e){
     var d=JSON.parse(e.data);
     es.close();   // v2.110: 先关连接 —— 批量期间也必须关, 否则连接泄漏
     if(window._batch)return;   // 批量期间不抢刷表格/不响铃, 完成判定归 _batchOne
-    $('prog-bar').style.width='100%';
-    scanStamp485(d.scan_time);
+    scanProgress();
+    scanStamp485(d.scan_time,d.count);
     term('✓ 扫描完成: '+d.count+'只','ok');
-    es.close();
-    loadResults();
+    if(d.count>0||window._scanMode==='w2spre')loadResults();
     sndScan(d.count);   // v2.94: 扫描完成音 (与轮询共用窗口去重)
   });
   es.addEventListener('error',function(e){
     if(!e.data)return;
+    if(!window._batch)scanProgress();
     try{var d=JSON.parse(e.data);term('✗ '+d.msg,'err')}catch(ex){term('✗ 扫描出错','err')}
     es.close();
   });
@@ -6890,7 +7154,7 @@ async function loadResults(){
     }
     dispCount=PAGE_N; _pgHold=false;   // v2.268: 新扫描结果 = 回到第一页
     applyTierFilter();
-    updateStats(r);scanStamp485(r.scan_time);
+    updateStats(r);scanStamp485(r.scan_time,scanResults.length);
   var _isA2r=(bm==='auction2');   // v2.449: 竞价选股读自己的键
   aurSetRefs(_isA2r?r.auction2_refs:r.auction_refs);   // v2.376: 一字板参考名单 (与 results 完全独立的字段)
     // >>> AUCTION BEGIN (v2.249) 竞价打板结论条
@@ -6969,6 +7233,50 @@ function barDrillApply(){
 }
 // >>> AUCTION BEGIN (v2.249 2026-11-06) 竞价打板结论状态条
 // 把 auction_info 直接摆在表头右侧: 数据模式 / 上证竞价 / 降半仓 / 结论 / 耗时 / 日志路径
+var AUC_GRADES=['核心','强选','潜力','推荐','观察','谨慎','回避'];
+var AUC_GRADE_COLORS=['var(--gold)','var(--mode-purple)','var(--cyan)','color-mix(in srgb,var(--up) 68%,var(--tx0))','var(--tx1)','var(--orange)','var(--tx3)'];
+function aucGradeColor(k){return AUC_GRADE_COLORS[AUC_GRADES.indexOf(k)]||'var(--tx2)';}
+function aucGradeCompare(a,b){
+  var ai=AUC_GRADES.indexOf(a.verdict_tx), bi=AUC_GRADES.indexOf(b.verdict_tx);
+  return (ai<0?99:ai)-(bi<0?99:bi) || (+b.auct_pct||0)-(+a.auct_pct||0);
+}
+function aucRestoreOrder(){
+  if(window._scanMode!=='auction'||window._isWatch)return;
+  sortCol='aucGrade';sortDir=-1;
+  renderTable();
+}
+var aucGradeView=null;
+function aucGradeCounts(rows){
+  var counts=[0,0,0];
+  rows.forEach(function(r){
+    var i=AUC_GRADES.indexOf(r.verdict_tx);
+    if(i>=0&&i<3)counts[i]++;
+  });
+  return counts.map(function(n,i){
+    return '<span style="color:'+aucGradeColor(AUC_GRADES[i])+'">'+AUC_GRADES[i]+' <b>'+n+'</b></span>';
+  }).join('');
+}
+var aucGradeCache={at:0,data:null,loading:null};
+function aucGradeSummary(){
+  var c=aucGradeCache;
+  if(c.data&&Date.now()-c.at<60000)return Promise.resolve(c.data);
+  if(!c.loading)c.loading=api('/api/auction/history?view=rating&rows=0',AbortSignal.timeout(15000)).then(function(d){
+    if(d&&d.ok&&d.stats){c.at=Date.now();c.data=d;return d;}
+    return null;
+  }).catch(function(){return null;}).finally(function(){c.loading=null;});
+  return c.loading;
+}
+function aucGradeTip(r){
+  var slot=document.querySelector('#tv-tip .auc-grade-sample');
+  if(!slot)return;
+  aucGradeSummary().then(function(d){
+    if(!slot.isConnected)return;
+    var item=d&&d.stats.find(function(t){return t.label===r.verdict_tx;});
+    slot.textContent=!d?'历史统计暂不可用':!item||!item.n?'暂无已结算样本':
+      item.n+' 笔 · 胜率 '+aucHisW(item.win)+' · 均值 '+aucHisPct(item.avg)
+      +' · 盈亏比 '+aucHisPF(item)+(item.estimated?'（含估算 '+item.estimated+' 笔）':'');
+  });
+}
 function renderAuctionBar(info){
   var el=$('auction-bar'), wr=$('auction-bar-wrap'), sm=$('st-mode');
   if(!el)return;
@@ -6997,9 +7305,15 @@ function renderAuctionBar(info){
   tips.push(info.mode==='live'?'● 实盘竞价(9:25~9:30 快照)':(_lk?'🔒 竞价已锁定(读 09:30 竞价 bar, 与实盘同口径)':'⚠ 非竞价口径(取不到 09:30 bar)'));
   if(info.date)tips.push('决策日 '+(info.date||'--'));
   tips.push('上证竞价 '+(info.index_pct==null?'--':((info.index_pct>0?'+':'')+fmt(info.index_pct,2)+'%')));
+  if(_isA2){
   tips.push(info.half?'降半仓(只买主推50%, 备选空仓)':'正常仓位');
   tips.push(info.buy?'可买':'今日空仓');
   tips.push('执行'+(info.n_exec==null?'--':info.n_exec)+' / 观察'+(info.n_watch==null?'--':info.n_watch));
+  }else{
+    var counts=aucGradeView&&aucGradeView.source===scanResults?aucGradeView.html:aucGradeCounts(scanResults);
+    el.innerHTML+='<button class="auc-rank" type="button" onclick="aucRestoreOrder()" aria-label="恢复评级排序">'+counts+'</button>';
+    tips.push('数量按当前筛选统计。默认按评级优先，同级按竞涨降序。点数字恢复评级排序。','右键左侧竞价打板查看历史战绩');
+  }
   if(info.auct_src)tips.push('竞价数据来源 '+(info.auct_src==='day0930'?'day/query 09:30 bar(定格值)':'9:25 实时快照'));
   if(info.elapsed!=null)tips.push('耗时 '+fmt(info.elapsed,1)+'s');
   if(_isA2){
@@ -7017,9 +7331,10 @@ function renderAuctionBar(info){
     //   (与打板的 scan/ 同级、不同名), 绝不碰打板那份不可再生的真竞价快照。
     tips.push('存档: data_archive/scan_auction2/ (独立目录, 与打板 scan/ 同级, 互不覆盖)');
   }
-  if(info.note)tips.push('', info.note);
+  if(_isA2&&info.note)tips.push('',info.note);
   if(info.log_path)tips.push('日志: '+info.log_path);
   el.title=tips.join('\n');
+  el.setAttribute('data-bs-tip',el.title);
   if(window._barDrill)el.innerHTML=barDrillHtml();   // v2.298: 板块下钻后改显示下钻标题
   el.style.display='flex';
   if(wr)wr.style.display='block';
@@ -9148,6 +9463,7 @@ function atoAfterOk(ev,fresh){
       //   完成判定**(不另写一套，两套判定迟早不一致)。事件是「任务已发起」时发的(不等扫描完) ⇒ 只能起轮询。
       //   v2.331i：先立刻点灯 —— 竞价扫描只要 1.5 秒，而轮询 3 秒一跳，第一跳落地时扫描多半已结束(实测全程 flow=false)。
       rbSet('btn-scan-auction','scan',true);
+      if(!window._batch)scanProgress(0);
       startScanPoll();
     }
   }catch(e){}
@@ -9573,12 +9889,12 @@ function aiPaint(d){
 //   模型能**自己调工具**查终端(实时价 / 日K均线 / 板块成分)，工具在 server._ai_tool_exec 执行 —— 前端不用喂任何行情。
 // ⚠ 服务端零状态: 历史每轮由前端全量带上(ai_chat 自己裁到最近 40 条)；对话只在内存(AIW.msgs)，刷新即空。
 // ⚠ 全局名 AI / aiClose / aiRun / aiPaint 是**新闻窗口**的，本窗口一律用 AIW / aiXxxWin。
-var AIW={pos:'right',slot:'primary',msgs:[],busy:false,abort:null,st:null};
+var AIW={pos:'right',slot:'auto',msgs:[],busy:false,abort:null,st:null};
 var AI_POS_KEY='qt_ai_pos', AI_SLOT_KEY='qt_ai_slot';
 
 function aiLoadPrefs(){
   try{var p=localStorage.getItem(AI_POS_KEY);if(p==='left'||p==='right')AIW.pos=p}catch(e){}
-  try{var s=localStorage.getItem(AI_SLOT_KEY);if(s==='primary'||s==='backup')AIW.slot=s}catch(e){}
+  try{var s=localStorage.getItem(AI_SLOT_KEY);if(['auto','primary','backup','local'].includes(s))AIW.slot=s}catch(e){}
 }
 function aiSavePrefs(){
   try{localStorage.setItem(AI_POS_KEY,AIW.pos)}catch(e){}
@@ -9645,9 +9961,10 @@ function aiPaintPosBtn(){
 }
 // ── 主/备 ────────────────────────────────────────────────
 // 🔒 只写 localStorage。**绝不碰 data_sources.json, 绝不调 swap_ai()** ——
-//    用户明确定过: 这是聊天窗口的独立选项, 与「设置」里的主备切换无关。
+//    自动模式遵守设置顺序，手选只使用指定模型。
 function aiSetSlot(s){
-  AIW.slot=(s==='backup')?'backup':'primary';
+  AIW.slot=['auto','primary','backup','local'].includes(s)?s:'auto';
+  AIW.actual='';
   aiSavePrefs();aiPaintSlot();
 }
 function aiStatusLoad(){
@@ -9658,13 +9975,22 @@ function aiStatusLoad(){
 function aiPaintSlot(){
   var chain=(AIW.st&&AIW.st.chain)||[],map={},i;
   for(i=0;i<chain.length;i++)map[chain[i].slot]=chain[i];
-  var bp=$('ai-slot-primary'),bb=$('ai-slot-backup');
-  if(bp){bp.style.borderColor=(AIW.slot==='primary')?'var(--cyan)':'';bp.style.color=(AIW.slot==='primary')?'var(--cyan)':''}
-  if(bb){bb.style.borderColor=(AIW.slot==='backup')?'var(--cyan)':'';bb.style.color=(AIW.slot==='backup')?'var(--cyan)':''}
-  if(bp)bp.setAttribute('aria-pressed',String(AIW.slot==='primary'));
-  if(bb)bb.setAttribute('aria-pressed',String(AIW.slot==='backup'));
+  ['auto','primary','backup','local'].forEach(function(k){
+    var btn=$('ai-slot-'+k),chosen=k===AIW.slot;
+    if(!btn)return;
+    btn.style.borderColor=btn.style.color=chosen?'var(--cyan)':'';
+    btn.setAttribute('aria-pressed',String(chosen));
+  });
   var c=map[AIW.slot],h=$('ai-slot-hint');
   if(!h)return;
+  if(AIW.slot==='auto'){
+    var order=chain.map(x=>x.name+(x.ready?'':'（未配置）')).join(' → ');
+    h.textContent=AIW.actual?'· 本轮 '+AIW.actual:order;
+    h.title=order;
+    h.style.color=AIW.actual?'var(--cyan)':'var(--tx2)';
+    return;
+  }
+  h.title='';
   if(!c){h.textContent='';return}
   h.textContent='· '+(c.name||'?')+' / '+(c.model||'?')+(c.ready?'':' · ⚠ '+((c.why)||'未配置 key'));
   h.style.color=c.ready?'var(--tx3)':'var(--red)';
@@ -9697,7 +10023,7 @@ function aiAbort(){
 function aiSendOrStop(){if(AIW.busy)aiAbort();else aiSend()}
 function aiClear(){
   if(AIW.busy)aiAbort();
-  AIW.msgs=[];aiReference(null);aiRenderMsgs();aiPaintSlot();
+  AIW.actual='';AIW.msgs=[];aiReference(null);aiRenderMsgs();aiPaintSlot();
 }
 function aiSend(){
   if(AIW.busy)return;
@@ -9731,6 +10057,7 @@ function aiHistory(idx){
   return out;
 }
 function aiRunChat(){
+  if(AIW.slot==='auto'){AIW.actual='';aiPaintSlot()}
   AIW.busy=true;aiPaintSend();
   AIW.msgs.push({role:'assistant',content:''});
   var idx=AIW.msgs.length-1;
@@ -9806,6 +10133,7 @@ function aiEvent(idx,ev,d){
     return;
   }
   if(ev==='meta'){
+    AIW.actual=[d.provider,d.model].filter(Boolean).join(' / ');
     // meta 直接带来了这次是谁在答 —— 就地更新, 省掉一次 status 往返
     var ch=(AIW.st&&AIW.st.chain)||[],hit=null,i;
     for(i=0;i<ch.length;i++)if(ch[i].slot===(d.slot||AIW.slot))hit=ch[i];
@@ -10007,8 +10335,8 @@ function dntClose(){var w=$('dnt-win'); if(!w)return; w.style.display='none';}
 function dsStatHtml(key){
   var s=dsStatus[key];
   if(!s)return '<span style="color:var(--tx3)">○ 未测</span>';
-  return s.ok?'<span style="color:var(--green)">● 正常</span> '+s.detail
-             :'<span style="color:var(--red)">● 失败</span> '+s.detail;
+  return s.ok?'<span style="color:var(--green)">● 正常</span> '+escAttr(s.detail)
+             :'<span style="color:var(--red)">● 失败</span> '+escAttr(s.detail);
 }
 // 一行: [标签+说明] [控件] [状态] [测试按钮]
 function dsRow(label,tip,ctrlHtml,key,keyUrl){
@@ -10062,6 +10390,153 @@ function dsLocAdd(key){
 }
 function dsLocDel(btn){btn.parentNode.parentNode.removeChild(btn.parentNode)}
 
+// 目录和设置表单分离。筛选只切换可见性，保留未保存的输入和各行测试状态。
+var dsOnlineMode='config';
+function dsMiniInfo(m){
+  var link=(label,url)=>'<div><b>'+label+'</b><code>'+escAttr(url||'--')+'</code></div>';
+  return '<div class="ds-mini"><details><summary title="查看实际取数规则、地址和缓存">来源详情</summary><div>'
+    +link('板块 / 概念',m.url_sector)+link('个股 / 大盘',m.url_index)
+    +(m.url_backup&&m.url_backup!==m.url_index?link('腾讯备用',m.url_backup):'')
+    +link('个股备用',m.url_stock_fallback||m.url_stock)+link('海外指数',m.url_overseas)
+    +'<small>同花顺自编指数与板块同源 · 缓存 '+(parseInt(m.ttl,10)||20)+' 秒 · 当前 '+(Number(m.cached)||0)+' 条 · 测试仅请求板块分时</small>'
+    +'</div></details><label title="根据鼠标所在半屏自动选择浮窗贴靠方向"><input type="checkbox" id="ds-mini-split"'
+    +(MINI_SPLIT?' checked':'')+' onchange="miniSplitSet(this.checked)"> 自动贴靠</label>'
+    +'<span>个股、大盘用腾讯 · 板块用同花顺</span></div>';
+}
+
+function dsCatalogHtml(items,local,paths){
+  var mode=local?'files':'online',groups=Array.from(new Set(items.map(x=>x.group)));
+  var h='<div class="ds-index" data-index="'+mode+'"><div class="ds-filter">'
+    +'<select aria-label="筛选分类"><option value="">全部分类</option>'+groups.map(g=>'<option>'+escAttr(g)+'</option>').join('')+'</select>'
+    +'<input type="search" aria-label="搜索'+(local?'本地文件':'联网来源')+'" placeholder="'+(local?'搜索功能、文件名或路径':'搜索功能、供应商或域名')+'">'
+    +'<span class="ds-count"></span><button class="btn sm" type="button" data-clear>重置筛选</button></div>';
+  h+='<div class="ds-statusline" role="status">'+(local?'点击名称看用途和完整路径 · 打开与测试使用已保存路径':'点击条目查看数据用途和接口 · 此处只读，不发起联网测试')+'</div>';
+  for(var group of groups){
+    h+='<div class="ds-group">'+dsSec(escAttr(group));
+    for(var x of items.filter(t=>t.group===group)){
+      var title=escAttr(x.label),note=escAttr(x.note);
+      h+='<div class="ds-entry">';
+      if(local){
+        var key=escAttr(x.id),edit=['kline_dir','limit_history'].includes(x.id);
+        h+='<details><summary title="'+note+'">'+title+'</summary><div>'
+          +(note?'<p>'+note+'</p>':'')+'<code>'+escAttr(x.path)+'</code>'
+          +(x.pattern?'<small>文件匹配　'+escAttr(x.pattern)+'</small>':'')+'</div></details>'
+          +(edit?'<input class="ds-path" id="ds-l-'+key+'" aria-label="'+title+'" value="'+escAttr(paths[x.id])+'" title="修改后先保存，打开和测试使用已保存的路径">':
+            '<span class="ds-path" title="'+escAttr(x.path)+'">'+escAttr(x.relative)+'</span>')
+          +'<span class="ds-file-status" id="ds-st-catalog.'+key+'">未测</span>'
+          +'<button type="button" class="btn sm ds-open" data-open="'+key+'" title="在本机资源管理器中打开对应目录">打开文件夹</button>'
+          +'<button type="button" class="btn sm ds-test" data-test="'+key+'" title="检查文件是否存在且非空">测试</button>';
+      }else{
+        h+='<details><summary><b>'+title+'</b><span>'+escAttr(x.source)+'</span></summary><div>'
+          +'<p>'+note+'</p><code>'+escAttr(x.endpoint)+'</code></div></details>';
+      }
+      h+='</div>';
+    }
+    h+='</div>';
+  }
+  return h+'<div class="mw-note" data-empty hidden>没有匹配项，请更换关键词或重置筛选。</div></div>';
+}
+function dsFileResult(el,rec){
+  el.textContent=rec.detail||rec._err||'检查失败';
+  el.title=el.textContent;
+  el.style.color=rec.ok?'var(--green)':'var(--orange)';
+}
+async function dsCheckFiles(){
+  var box=document.querySelector('#ds-win-content [data-index=files]'),msg=box&&box.querySelector('.ds-statusline');
+  if(!box||box.dataset.pending)return;
+  if(Array.from(box.querySelectorAll('input.ds-path')).some(i=>i.value.trim()!==i.defaultValue.trim())){
+    msg.textContent='本地路径已修改，请先保存设置再批量检查';return;
+  }
+  box.dataset.pending='1';
+  msg.textContent='正在检查全部本地文件…';
+  try{
+    var d=await post('/api/datasource/test',{source:'catalog.all'});
+    if(!d.ok||!d.items){msg.textContent=d._err||'检查失败';return}
+    var good=0,count=0;
+    box.querySelectorAll('[data-test]').forEach(b=>{
+      var result=d.items[b.dataset.test];
+      if(!result)return;
+      dsFileResult(b.parentElement.querySelector('.ds-file-status'),result);
+      count++;if(result.ok)good++;
+    });
+    msg.textContent='已检查 '+count+' 项 · 有数据 '+good+' 项 · 未找到或为空 '+(count-good)+' 项（含可选路径）';
+  }finally{delete box.dataset.pending}
+}
+function dsBindCatalog(box,items){
+  var local=box.dataset.index==='files',input=box.querySelector('input[type=search]'),select=box.querySelector('select');
+  var msg=box.querySelector('.ds-statusline'),entries=Array.from(box.querySelectorAll('.ds-entry'));
+  var list=Array.from(select.options).slice(1).flatMap(opt=>items.filter(x=>x.group===opt.value));
+  var index=list.map(x=>Object.values(x).join(' ').replaceAll('东方财富','东方财富 东财').replaceAll('同花顺','同花顺 ths').toLowerCase().replace(/\\/g,'/'));
+  var hint=msg.textContent;
+  function filter(){
+    if(!box.dataset.pending)msg.textContent=hint;
+    var needles=input.value.toLowerCase().trim().replace(/\\/g,'/').split(/\s+/),n=0;
+    entries.forEach(function(el,i){
+      el.hidden=!!((select.value&&select.value!==list[i].group)||!needles.every(t=>index[i].includes(t)));
+      if(!el.hidden)n++;
+    });
+    box.querySelectorAll('.ds-group').forEach(g=>g.hidden=!g.querySelector('.ds-entry:not([hidden])'));
+    box.querySelector('.ds-count').textContent=n+' / '+items.length+' 项';
+    box.querySelector('[data-empty]').hidden=!!n;
+    box.closest('[data-pane]').scrollTop=0;
+  }
+  input.oninput=select.onchange=filter;
+  box.querySelector('[data-clear]').onclick=()=>{select.value='';input.value='';filter();input.focus()};
+  filter();
+  if(!local)return;
+  box.querySelectorAll('input.ds-path').forEach(function(el){
+    el.oninput=()=>{
+      var st=el.closest('.ds-entry').querySelector('.ds-file-status');
+      st.textContent=el.value.trim()===el.defaultValue.trim()?'未测':'待保存';
+      st.style.color='var(--tx2)';
+    };
+  });
+  box.addEventListener('click',async function(e){
+    var btn=e.target.closest('[data-open],[data-test]');
+    if(!btn||btn.disabled)return;
+    var open=btn.hasAttribute('data-open'),key=btn.dataset.open||btn.dataset.test;
+    var row=btn.closest('.ds-entry'),status=row.querySelector('.ds-file-status'),name=row.querySelector('summary').textContent;
+    var edit=row.querySelector('input.ds-path');
+    if(edit&&edit.value.trim()!==edit.defaultValue.trim()){
+      msg.textContent=name+' · 路径已修改，请先保存设置';return;
+    }
+    btn.disabled=true;
+    if(!open)status.textContent='检查中…';
+    try{
+      var d=await post('/api/datasource/'+(open?'open-folder':'test'),open?{id:key}:{source:'catalog.'+key});
+      if(!box.isConnected)return;
+      var desc=d.detail||d._err||'操作失败';
+      msg.textContent=name+' · '+desc;
+      if(!open)dsFileResult(status,d);
+    }finally{btn.disabled=false}
+  });
+}
+function dsChooseView(){
+  var index=$('ds-win-content').querySelector('[data-index=online]'),config=$('ds-online-config');
+  $('ds-check').hidden=dsPane==='online'&&dsOnlineMode==='index';
+  config.hidden=dsOnlineMode!=='config';index.hidden=!config.hidden;
+  $('ds-win-content').querySelectorAll('[data-source-view]').forEach(function(b){
+    b.setAttribute('aria-pressed',String(b.dataset.sourceView===dsOnlineMode));
+  });
+  config.closest('[data-pane]').scrollTop=0;
+  if(!config.hidden)fitCompactLabels(config.querySelectorAll('.ds-test'));
+}
+
+var dsPane='online';
+function showDsPane(k){
+  var box=$('ds-win-content');
+  dsPane=k;
+  var action=$('ds-check');
+  if(action){
+    action.hidden=k==='online'&&dsOnlineMode==='index';
+    action.textContent=k==='files'?'测试全部本地文件':'测试常用项';
+    action.title=k==='files'?'只检查本机目录和文件，不联网':'测试已保存的常用连接及 AI，不含通达信付费测试';
+  }
+  box.querySelectorAll('[data-pane]').forEach(el=>el.hidden=el.dataset.pane!==k);
+  box.querySelectorAll('[data-prefs]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.prefs===k)));
+  var view=box.querySelector('[data-pane="'+k+'"]');
+  fitCompactLabels(view.querySelectorAll('.ds-test'));
+}
 async function renderDSWin(){
   $('ds-win-sub').textContent='加载中...';
   var d=await api('/api/datasource');
@@ -10070,13 +10545,20 @@ async function renderDSWin(){
   if(d.broken)$('ds-win-sub').textContent='⚠ 配置损坏, 已用默认值';
   else $('ds-win-sub').textContent=d.is_default?'(默认配置)':'';
   var c=d.config.online, l=d.config.local, h='';
-  h+=dsSec('🛰 联网行情数据源');
+  var catalog=d.catalog||{files:[],online:[]};
+  h='<nav class="prefs-nav" aria-label="设置分类">'+
+    Object.entries({online:'行情数据',files:'本地文件',ai:'AI 模型',system:'界面与维护'}).map(([k,name])=>
+      '<button type="button" data-prefs="'+k+'">'+name+'</button>').join('')+
+    '</nav><section data-pane="online"><div class="ds-switch">'
+    +'<button type="button" data-source-view="config">常用配置</button>'
+    +'<button type="button" data-source-view="index">全部来源 · '+catalog.online.length+' 项</button>'
+    +'</div><div id="ds-online-config">';
   var rtOpts='<option value="sina"'+(c.realtime.primary==='sina'?' selected':'')+'>新浪</option>'
             +'<option value="tencent"'+(c.realtime.primary==='tencent'?' selected':'')+'>腾讯</option>';
   var rtBack='<option value="sina"'+(c.realtime.backup==='sina'?' selected':'')+'>新浪</option>'
             +'<option value="tencent"'+(c.realtime.backup==='tencent'?' selected':'')+'>腾讯</option>';
-  h+=dsRow('实时行情','个股/指数实时价 (选股引擎扫票时用), 主源失败自动切备源 (降级可见: 实际源)。'
-    +' ⚠ 同花顺 fuyao **不走这条链路** —— 它专门负责两次快照、⚡更新按钮、列表 3 秒轮换刷新, 见下面那行。',
+  h+=dsRow('实时行情','个股与指数实时价，主源失败后切换至备源。'
+    +' 列表轮换、竞价与定时快照的独立来源见全部来源。',
     '主源<select id="ds-rt-p" style="font-size:9px">'+rtOpts+'</select> '
     +'备源<select id="ds-rt-b" style="font-size:9px">'+rtBack+'</select> '
     +'<span style="color:var(--tx3);font-size:9px">上次实际使用: '+(d.realtime_last_used?d.realtime_last_used.source:'--')+'</span>',
@@ -10085,35 +10567,17 @@ async function renderDSWin(){
     '<select id="ds-k-p" style="font-size:9px"><option value="tencent">腾讯</option></select> '
     +'<label style="color:var(--tx2)"><input type="checkbox" id="ds-k-e"'+(c.kline.enabled?' checked':'')+'> 启用</label>',
     'kline');
-  // v2.239 (2026-10-29 用户 m13487): 让用户看得见「浮窗分时」到底打哪个地址。
-  //   板块/概念走同花顺官方分时(网页图表那个域名, 不是 API 网关 —— 网关没有分时);
-  //   个股/大盘指数走腾讯分时。地址由后端 mini_minute_status() 给, 这里只展示不可改。
-  var _miss=(d.mini_status||{});
-  h+=dsRow('浮窗分时','悬停 顶部指数 / 股票代码 / 行业名 / RSRS·情绪 时, 左侧弹出的当日分时小图。'
-    +' 板块与概念用同花顺官方分时(自带上级行业对照线), 个股与大盘指数用腾讯分时。'
-    +' 不同源各自的地址见下 (只读):',
-    '<div style="font-size:9px;color:var(--tx2);line-height:1.7">'
-    +'<div>板块/概念 <span style="color:var(--tx3)">同花顺官方</span> '
-    +escAttr(_miss.url_sector||'--')+'</div>'
-    +'<div>个股 <span style="color:var(--tx3)">同花顺官方</span> '
-    +escAttr(_miss.url_stock||'--')+'</div>'
-    +'<div>大盘指数 <span style="color:var(--tx3)">腾讯</span> '
-    +escAttr(_miss.url_index||'--')+'</div>'
-    +'<div style="color:var(--tx3)">缓存 '+(parseInt(_miss.ttl||20,10))+' 秒 · 已缓存 '
-    +(_miss.cached===undefined?'--':_miss.cached)+' 条</div>'
-    +'<div style="margin-top:3px"><label style="color:var(--tx2);cursor:pointer">'
-    +'<input type="checkbox" id="ds-mini-split"'+(MINI_SPLIT?' checked':'')+' onchange="miniSplitSet(this.checked)"> '
-    +'分时浮窗按左右半屏选贴靠方向</label></div>'
-    +'</div>','mini_minute');
-  h+=dsRow('分时图','当日分时 (主备两个域名自动切换)',
+  h+=dsRow('浮窗分时','普通指数与个股优先腾讯，个股备用同花顺。板块和概念用同花顺，海外指数用东财。',
+    dsMiniInfo(d.mini_status||{}),'mini_minute');
+  h+=dsRow('分时图','当日分时主备地址，普通指数和个股浮窗复用。',
     '<input id="ds-m-1" style="width:240px;font-size:9px" value="'+escAttr(c.minute.url_primary)+'"><br>'
     +'<input id="ds-m-2" style="width:240px;font-size:9px" value="'+escAttr(c.minute.url_backup)+'">',
     'minute');
-  h+=dsRow('行业板块实时','腾讯板块行情 (板块多空面板)',
+  h+=dsRow('板块资金补充','行业板块行情以同花顺快照为主，腾讯补充资金和领涨信息。此处为腾讯接口。',
     '<input id="ds-sb" style="width:340px;font-size:9px" value="'+escAttr(c.sector_board.url)+'">','sector_board');
   // v2.215 (2026-10-24 用户 m06690): 删掉「降级备选: 本地同花顺导出快照识别 ...」那句解释
-  h+=dsRow('涨停池','龙头战法 (akshare东财接口; akshare失败自动降级=本地同花顺导出快照识别, 会明确提示)',
-    '<select id="ds-lp" style="font-size:9px"><option value="akshare_em">AKShare东财 (与MCP同源)</option></select>',
+  h+=dsRow('涨停池','龙头战法直连东财，失败时尝试同花顺和本地快照。',
+    '<select id="ds-lp" style="font-size:9px"><option value="akshare_em">东方财富 · 直连</option></select>',
     'limit_pool');
   h+=dsRow('个股基本面','财报/EPS/ROE (东财datacenter, 逐票缓存)',
     '<input id="ds-fd" style="width:340px;font-size:9px" value="'+escAttr(c.fundamental.url)+'">','fundamental');
@@ -10149,11 +10613,11 @@ async function renderDSWin(){
   var _tkState = _ts.configured
     ? '<span style="color:var(--green)">● 已配置 Key ('+_ts.length+' 位)</span>'
     : '<span style="color:var(--orange)">● 未配置 Key</span>';
-  h+=dsRow('通达信 tdx-aidata',
+  h+=dsRow('通达信 TDX',
     '付费·只剩「市值 + 补充字段」一件事 (v2.170 起取价已交给上面免费的同花顺)。'
     +' 每次运行约 1 分, 现在只有 <b>15:31 收盘那一次</b> 会调它 (拉全市场总市值/流通市值), '
     +'11:31 午休那轮<b>完全不碰</b>它。'
-    +'⚠ 「测试」按钮会真连一次 (= 花 1 分), 所以它**不在「测试全部」里**, 要测请单独点。'
+    +'⚠ 「测试」按钮会真连一次 (= 花 1 分), 所以它**不在「测试常用项」里**, 要测请单独点。'
     +' 它还能补本地没有的实时扩展字段: 涨停价/跌停价/封单额/主力净流入/换手/量比/委比/连板数, 以及精确除权因子。'
     +' Key 在通达信商城会员中心 → 积分和Key管理 → 创建「数据服务」类型; 填在这里随时可换, 换完不用重启。',
     '<label style="color:var(--tx2)"><input type="checkbox" id="ds-tdx-e"'+(_tdx.enabled?' checked':'')+'> 启用</label> '
@@ -10177,19 +10641,62 @@ async function renderDSWin(){
       +'要恢复, 勾上「启用」并点「保存」。<br>'
       +'手动按钮不受影响: 「快照更新K线」走同花顺 (免费), 「板块趋势重算」读本地K线。</div>';
   }
-  h+=dsSec('🗄 本地数据源');
-  // v2.1 (2026-08-29): 8项重做 — 路径 = 电脑中完整路径; 快照/模式池子 = 多文件可增删
-  h+=dsRow('1. 本地历史K线','前复权日K, 选股/复盘唯一权威 (目录)',
-    '<input id="ds-l-kline_dir" style="width:340px;font-size:9px" value="'+escAttr(l.kline_dir)+'">','local.kline_dir');
-  // v2.177 (2026-10-22): 原 2~7 项 (K线每日快照 / 趋势三档池 / 多头行业·概念文件) 已下线 —
-  //   取价改同花顺 fuyao, 板块成分股改每日自动增量修正, 导出快照体系整体退场。
-  h+=dsRow('2. 涨停史文件','龙头战法妖性评分',
-    '<input id="ds-l-limit_history" style="width:340px;font-size:9px" value="'+escAttr(l.limit_history)+'">','local.limit_history');
-  // v2.215 (2026-10-24 用户 m06690): 删掉「龙虎榜/公告/新闻/财务(扩展)由 cn-financial 提供 ...」整段说明
+  h+='</div>'+dsCatalogHtml(catalog.online,false,l)+'</section><section data-pane="files">'
+    +dsCatalogHtml(catalog.files,true,l);
   // v2.112: 🤖 AI 分析段。
   // ⚠ 这里拿到的是 **masked** 配置 —— 已保存的 key 回显成 ******, 原样不动地保存回去
   //   = "不修改" (后端 _preserve_keys 兜住)。只有真填了新值才会覆盖。
-  var ai=(d.config.ai||{}), ap=ai.primary||{}, ab=ai.backup||{};
+  var ai=(d.config.ai||{}), ap=ai.primary||{}, ab=ai.backup||{}, al=ai.local||{};
+  // v3.9.0 在本次渲染生成的控件上注册事件，使用实际槽名和配置顺序。
+  var defaults=['local','primary','backup'];
+  var aord=Array.isArray(ai.order)&&ai.order.length===3&&defaults.every(function(k){return ai.order.includes(k)})
+    ? ai.order.slice() : defaults.slice();
+  function dsAiName(k){
+    var e=$('ds-ai-'+k.charAt(0)+'-n');
+    return (e&&e.value.trim())||({local:'本地AI',primary:'主槽',backup:'备槽'})[k];
+  }
+  function bindAiControls(){
+    var picks=[1,2,3].map(function(i){return $('ds-ai-o'+i)});
+    function paint(){
+      picks.forEach(function(el,i){
+        el.value=aord[i];
+        Array.from(el.options).forEach(function(opt){
+          var k=opt.value, name=dsAiName(k), title={primary:'主槽',backup:'备槽',local:'本地AI'}[k];
+          opt.textContent=title===name?title:title+' / '+name;
+        });
+      });
+      $('ds-ai-order-txt').textContent=aord.map(dsAiName).join(' → ');
+    }
+    picks.forEach(function(el,i){
+      el.addEventListener('change',function(){
+        var j=aord.indexOf(el.value);
+        if(j>=0){aord[j]=aord[i];aord[i]=el.value}
+        paint();
+      });
+    });
+    defaults.forEach(function(k){$('ds-ai-'+k.charAt(0)+'-n').addEventListener('input',paint)});
+    paint();
+    var p=$('ds-ai-l-p'), b=$('ds-ai-l-b');
+    function readPort(){
+      p.setCustomValidity('');
+      try{p.value=new URL(b.value.trim()).port}catch(e){p.value=''}
+    }
+    p.addEventListener('input',function(){
+      var v=p.value.trim();
+      if(v&&!(/^[0-9]{1,5}$/.test(v)&&+v>=1&&+v<=65535)){
+        p.setCustomValidity('端口范围为 1 到 65535');return;
+      }
+      try{
+        var u=new URL(b.value.trim());
+        if(!/^https?:$/.test(u.protocol))throw new Error();
+        u.port=v;
+        b.value=u.href;
+        p.setCustomValidity('');
+      }catch(e){p.setCustomValidity('请先填写有效的本地接口地址')}
+    });
+    b.addEventListener('input',readPort);
+    readPort();
+  }
   // v2.215 (2026-10-24 用户 m06690): AI 两行也加「获取key」按钮, 指到对应厂商的申请页。
   //   ⚠ 关键: **按源识别, 不按位置** —— 点了「⇅ 主备互换」之后 deepseek/智谱 会换到对面去,
   //     如果按"主行=智谱 / 备行=deepseek"写死, 换完按钮就指错了。这里从 base/name 现推。
@@ -10199,29 +10706,47 @@ async function renderDSWin(){
     if(t.indexOf('bigmodel')>=0||t.indexOf('zhipu')>=0||String(name||'').indexOf('智谱')>=0) return 'https://open.bigmodel.cn/console/overview';
     return '';   // 认不出来的自建源不给按钮, 免得点错
   }
-  h+=dsSec('🤖 AI 分析');
-  h+=dsRow('主 (优先)','首选服务商; 超时/报错/限流自动降到备源',
+  h+='</section><section data-pane="ai">';
+  var _oOpts=function(cur){var r='',n={primary:'主槽',backup:'备槽',local:'本地AI'};
+    for(var k of ['local','primary','backup'])r+='<option value="'+k+'"'+(k===cur?' selected':'')+'>'+(n[k]||k)+'</option>';return r};
+  h+='<div style="padding:2px 0 4px 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:9px">'
+    +'<span style="width:96px;flex-shrink:0;color:var(--tx2)">调用顺序 <span title="选择已占用的顺位会自动对调。先保存，再测试。" style="cursor:help;color:var(--tx3)">?</span></span>'
+    +'第1顺位 <select id="ds-ai-o1" style="font-size:9px">'+_oOpts(aord[0])+'</select>'
+    +' → 第2顺位 <select id="ds-ai-o2" style="font-size:9px">'+_oOpts(aord[1])+'</select>'
+    +' → 第3顺位 <select id="ds-ai-o3" style="font-size:9px">'+_oOpts(aord[2])+'</select>'
+    +'<span id="ds-ai-order-txt" style="color:var(--gold)"></span></div>';
+  h+='<div class="prefs-hint">新闻分析、批量打标、跨源去重、大盘复盘和自动对话依次尝试可用模型。手选对话只用指定模型，RPS 轮动只用 DeepSeek。</div>';
+  h+=dsSec('模型连接 · 修改后先保存再测试');
+  h+=dsRow('主槽','槽位代名 primary。怎么用它看上面「调用顺序」：排第几就是第几顺位试；超时/报错/限流自动降到下一位',
     '<input id="ds-ai-p-n" style="width:62px;font-size:9px" value="'+escAttr(ap.name||'')+'" title="名称 (只用于界面显示)"> '
     +'<input id="ds-ai-p-b" style="flex:1;min-width:160px;font-size:9px" value="'+escAttr(ap.base||'')+'" placeholder="接口地址 例: https://open.bigmodel.cn/api/paas/v4"> '
     +'<input id="ds-ai-p-m" style="width:100px;font-size:9px" value="'+escAttr(ap.model||'')+'" placeholder="模型名"> '
     +'<input id="ds-ai-p-k" type="password" autocomplete="off" style="width:126px;font-size:9px" value="'+escAttr(ap.key||'')+'" placeholder="API Key">',
     'ai.primary', dsAiKeyUrl(ap.name, ap.base));
-  h+=dsRow('备 (兜底)','主源失败才启用; 建议换一家厂商, 免得一起挂',
+  h+=dsRow('备槽','槽位代名 backup；通常当最后一道兜底；建议换一家厂商, 免得一起挂。排第几看上面「调用顺序」',
     '<input id="ds-ai-b-n" style="width:62px;font-size:9px" value="'+escAttr(ab.name||'')+'" title="名称 (只用于界面显示)"> '
     +'<input id="ds-ai-b-b" style="flex:1;min-width:160px;font-size:9px" value="'+escAttr(ab.base||'')+'" placeholder="接口地址 例: https://api.deepseek.com"> '
     +'<input id="ds-ai-b-m" style="width:100px;font-size:9px" value="'+escAttr(ab.model||'')+'" placeholder="模型名"> '
     +'<input id="ds-ai-b-k" type="password" autocomplete="off" style="width:126px;font-size:9px" value="'+escAttr(ab.key||'')+'" placeholder="API Key">',
     'ai.backup', dsAiKeyUrl(ab.name, ab.base));
+  h+=dsRow('本地 AI','本机 WorkBuddy 中转服务 (默认排在第 1 顺位，当主力); 地址+端口+模型名+口令, 填好点测试',
+    '<input id="ds-ai-l-n" style="width:62px;font-size:9px" value="'+escAttr(al.name||'本地AI')+'" title="名称 (只用于界面显示)"> '
+    +'<input id="ds-ai-l-b" style="flex:1;min-width:160px;font-size:9px" value="'+escAttr(al.base||'')+'" placeholder="接口地址 例: http://127.0.0.1:8811/v1"> '
+    +'<input id="ds-ai-l-m" style="width:100px;font-size:9px" value="'+escAttr(al.model||'')+'" placeholder="模型名"> '
+    +'<input id="ds-ai-l-p" style="width:52px;font-size:9px" value="'+(function(){var m=/:(\d+)(\/|$)/.exec(String(al.base||''));return m?m[1]:''})()+'" placeholder="端口" inputmode="numeric" title="修改端口时自动更新接口地址，留空使用默认端口"> '
+    +'<input id="ds-ai-l-k" type="password" autocomplete="off" style="width:126px;font-size:9px" value="'+escAttr(al.key||'')+'" placeholder="口令 (API Key)">',
+    'ai.local', '');
   h+='<div style="padding:4px 0 0 96px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
     +'<button class="btn sm" onclick="dsSwapAI()" style="font-size:9px" '
     +'title="两行整体对调 (含各自的 API Key) 并立即保存">⇅ 主备互换</button></div>';
-  h+='<div class="prefs-actions" style="display:flex;gap:6px;padding:6px 0 2px">'
-    +'<button class="btn sm" onclick="dsTestAll()" style="font-size:9px">测试全部</button>'
-    +'<button class="btn go" onclick="dsSave()" style="font-size:9px">保存 (即时生效)</button>'
+  var actions='<div class="prefs-actions" style="display:flex;gap:6px;padding:6px 0 2px">'
+    +'<button id="ds-check" class="btn sm" type="button" onclick="dsTestAll()">测试常用项</button>'
+    +'<button class="btn go" onclick="dsSave()" style="font-size:9px">保存设置</button>'
     +'<button class="btn sm caution-action" onclick="dsReset()" style="font-size:9px" title="恢复到当前代码默认值">恢复默认</button>'
     +'<button class="btn sm" onclick="dsRestore()" style="font-size:9px" title="恢复上一次保存前的配置">恢复上次备份</button>'
     +'<button class="btn sm" onclick="closeDSWin()" style="font-size:9px">关闭</button>'
     +'</div>';
+  h+='</section><section data-pane="system">';
   // v2.340 (2026-11-18 用户 m25750/m25751): 版本与更新 —— 放数据源窗口底部。
   //   顶栏没空间, 用户指定放这; 这里本来就集中'连外部服务'的设置, 语义也搭。
   h+='<div id="ds-ver-box" style="margin-top:8px;padding-top:6px;border-top:1px solid var(--bd)">'
@@ -10245,27 +10770,6 @@ async function renderDSWin(){
     +'</div>'
     +'<div id="ds-ver-msg" style="font-size:9px;color:var(--tx3);padding:3px 0 0;line-height:14px">正在读取版本…</div>'
     +'</div>';
-  // ══ v2.374 (2026-11-23 用户 m45012) 支持这个项目 —— 微信赞赏码 ══
-  //   放在版本框之后、界面框之前。二维码走 DNT_QR 内联, 点图弹大图。
-  //   文案口径: 「完全自愿 / 不解锁任何功能」—— 绑定功能就变成经营性收款,
-  //   触及央行银发〔2021〕259 号「个人收款码不得经营收款」的红线。
-  h+='<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--bd)">'
-    +'<div style="display:flex;align-items:center;gap:8px;font-size:9px;color:var(--tx2);margin-bottom:5px">'
-    +'<span style="color:var(--gold);font-weight:600">支持这个项目</span>'
-    +'<span style="color:var(--tx3);font-size:9px">完全自愿 · 不解锁任何功能</span>'
-    +'</div>'
-    +'<div style="display:flex;gap:10px;align-items:center">'
-    +'<div style="flex:1;font-size:9px;color:var(--tx2);line-height:15px">'
-    +'如果它对你的看盘有帮助，欢迎扫码请作者喝杯咖啡。'
-    +'<span style="color:var(--tx3)">完全自愿，不解锁任何功能。</span>'
-    +'</div>'
-    +'<div onclick="dntOpen()" title="点击放大" '
-    +'style="width:72px;height:72px;flex:none;background:#fff;border:1px solid var(--bd2);'
-    +'border-radius:4px;padding:3px;cursor:zoom-in;display:flex;align-items:center;justify-content:center">'
-    +'<img src="'+DNT_QR+'" alt="微信赞赏码" draggable="false" '
-    +'style="width:100%;height:100%;object-fit:contain;display:block">'
-    +'</div>'
-    +'</div></div>';
   // v2.346 (2026-11-19 用户 m27442): 音效 / 深浅色 从顶栏挪进来 —— 顶栏图标行太挤。
   //   id 仍是 btn-snd / btn-theme: sndToggle() 的 ui() 和 themeIconSync() 都按 id 找元素,
   //   所以搬位置不用改那两处; 只是**必须**在下面渲染完后手动同步一次状态(新节点没带 class/title)。
@@ -10278,8 +10782,42 @@ async function renderDSWin(){
     +'<span style="margin-left:auto;color:var(--tx3);font-size:10px">Esc 退出全屏</span>'
     +'<button type="button" class="btn sm" id="btn-fullscreen" onclick="toggleTerminalFullscreen()" style="min-width:76px;border-radius:6px">进入全屏</button>'
     +'</div></div>';
+  // v3.10.2 (2026-12-18): 支持区块常驻展开(去掉折叠按钮)；文字放大到 2 倍, 二维码略放大。仍保留点图放大。
+  h+='<div class="prefs-support">';
+  // ══ v2.374 (2026-11-23 用户 m45012) 支持这个项目 —— 微信赞赏码 ══
+  //   放在版本框之后、界面框之前。二维码走 DNT_QR 内联, 点图弹大图。
+  //   文案口径: 「完全自愿 / 不解锁任何功能」—— 绑定功能就变成经营性收款,
+  //   触及央行银发〔2021〕259 号「个人收款码不得经营收款」的红线。
+  h+='<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--bd)">'
+    +'<div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:18px;color:var(--tx2);margin-bottom:8px">'
+    +'<span style="color:var(--gold);font-weight:600">支持这个项目</span>'
+    +'<span style="color:var(--tx3);font-size:18px">完全自愿 · 不解锁任何功能</span>'
+    +'</div>'
+    +'<div style="display:flex;gap:10px;align-items:center">'
+    +'<div style="flex:1;min-width:0;font-size:18px;color:var(--tx2);line-height:30px">'
+    +'如果它对你的看盘有帮助，欢迎扫码请作者喝杯咖啡。'
+    +'<span style="color:var(--tx3)">完全自愿，不解锁任何功能。</span>'
+    +'</div>'
+    +'<div onclick="dntOpen()" title="点击放大" '
+    +'style="width:88px;height:88px;flex:none;background:#fff;border:1px solid var(--bd2);'
+    +'border-radius:4px;padding:3px;cursor:zoom-in;display:flex;align-items:center;justify-content:center">'
+    +'<img src="'+DNT_QR+'" alt="微信赞赏码" draggable="false" '
+    +'style="width:100%;height:100%;object-fit:contain;display:block">'
+    +'</div>'
+    +'</div></div>';
+  h+='</div></section>'+actions;
   $('ds-win-content').innerHTML=h;
-  fitCompactLabels($('ds-win-content').querySelectorAll('.ds-test'));
+  bindAiControls();
+  var content=$('ds-win-content');
+  dsBindCatalog(content.querySelector('[data-index=online]'),catalog.online);
+  dsBindCatalog(content.querySelector('[data-index=files]'),catalog.files);
+  content.querySelectorAll('[data-source-view]').forEach(b=>b.onclick=function(){
+    dsOnlineMode=b.dataset.sourceView;dsChooseView();
+  });
+  dsChooseView();
+  $('ds-win-content').querySelectorAll('[data-prefs]').forEach(b=>b.onclick=()=>showDsPane(b.dataset.prefs));
+  showDsPane(dsPane);
+  if(typeof AIW!=='undefined' && AIW.st)aiStatusLoad();
   syncTerminalFullscreen();
   dsVerInit();   // v2.340: 渲染完再填版本号(此时 DOM 已在)
   // v2.346: 上面刚重建的 DOM 里那两个按钮是"裸的" —— 补上当前状态
@@ -10486,7 +11024,7 @@ function dsCollect(){
   //   注意必须**就地改** dsCfg.ai 的槽位对象 (整份 dsCfg 会被回传), 换新对象会把
   //   ai.enabled / timeout / max_tokens 一起丢掉。
   var ai=dsCfg.ai||(dsCfg.ai={});
-  var slots=[['primary','ds-ai-p'],['backup','ds-ai-b']];
+  var slots=[['primary','ds-ai-p'],['backup','ds-ai-b'],['local','ds-ai-l']];
   for(var j=0;j<slots.length;j++){
     var o=ai[slots[j][0]]||(ai[slots[j][0]]={}),p=slots[j][1];
     var en=$(p+'-n'),eb=$(p+'-b'),em=$(p+'-m'),ek=$(p+'-k');
@@ -10495,9 +11033,19 @@ function dsCollect(){
     var kv=ek.value.trim();
     o.key=(kv && kv!=='******')?kv:'';
   }
+  // 调用顺序：三个下拉必须是三槽的排列才收（否则不收，保持原值）
+  var _o1=$('ds-ai-o1'),_o2=$('ds-ai-o2'),_o3=$('ds-ai-o3');
+  if(_o1&&_o2&&_o3){var _oa=[_o1.value,_o2.value,_o3.value],_ok=true,_seen={};
+    for(var _i=0;_i<3;_i++){if(!(_oa[_i]==='local'||_oa[_i]==='primary'||_oa[_i]==='backup')||_seen[_oa[_i]])_ok=false;_seen[_oa[_i]]=1}
+    if(_ok)ai.order=_oa;}
   return dsCfg;
 }
+function dsAiPortValid(){
+  var p=$('ds-ai-l-p');
+  return !p||p.reportValidity();
+}
 async function dsSave(){
+  if(!dsAiPortValid())return;
   var cfg=dsCollect();
   var d=await post('/api/datasource/save',{config:cfg});
   if(d._err){term('✗ 保存失败: '+d._err,'err');return}
@@ -10515,6 +11063,7 @@ async function dsSave(){
 // ⚠️ 必须走后端 —— 浏览器手上 key 是掩码 '******', 纯前端对调 DOM 值会被服务端的
 //   _preserve_keys 当成"两边都没改", 把原槽位的旧 key 填回原槽位 ⇒ 看着换了, 其实没换。
 async function dsSwapAI(){
+  if(!dsAiPortValid())return;
   if(!confirm('把「主」和「备」整行互换 (含各自的 API Key), 并立即保存?'))return;
   var d=await post('/api/datasource/swap_ai',{config:dsCollect()});
   if(d._err){term('✗ 主备互换失败: '+d._err,'err');return}
@@ -10530,12 +11079,13 @@ async function dsTest(key){
   var st2=$('ds-st-'+key); if(st2)st2.innerHTML=dsStatHtml(key);
 }
 async function dsTestAll(){
+  if(dsPane==='files')return dsCheckFiles();
   // v2.164 (2026-10-20 用户 m21624 批准): **摘掉 'tdx'** —— 它每测一次真连一次、
-  //   真花 1 分, 而「测试全部」是顺手点一下的动作, 不该静默花钱。
+  //   真花 1 分, 而「测试常用项」是顺手点一下的动作, 不该静默花钱。
   //   通达信仍可单测: 点它那一行自己的「测试」按钮（那里有 1 分/次的提示）。
   var keys=['realtime','kline','minute','sector_board','limit_pool','fundamental',
-    'local.kline_dir','local.limit_history',
-    'ai.primary','ai.backup'];   // v2.112: AI 段 (走**已保存**的配置, 先保存再测)
+    'mini_minute','fuyao',
+    'ai.primary','ai.backup','ai.local'];   // v2.112: AI 段 (走**已保存**的配置, 先保存再测)
   for(var i=0;i<keys.length;i++){dsTest(keys[i]);await new Promise(function(r){setTimeout(r,80)})}
 }
 // v2.164 (2026-10-20 用户 m21624 批准): 本地调用审计账 —— 点开看「谁在什么时候调了什么」
@@ -10726,7 +11276,9 @@ function aucLimitPct(code){
 // 交易所真实涨停价 = 昨收 ×(1+幅度), 四舍五入到分(round-half-up) —— 与后端 zt_price() 同式。
 function aucZtPrice(code, prev){
   if(!prev || prev<=0) return null;
-  return Math.floor(prev*(1+aucLimitPct(code)/100)*100+0.5)/100;
+  var cents=Math.round(prev*100),pct=aucLimitPct(code);
+  if(Math.abs(prev*100-cents)<1e-7)return Math.floor((cents*(100+pct)+50)/100)/100;
+  return Math.floor(prev*(1+pct/100)*100+0.5)/100;
 }
 // 「竞价那一刻是否开在涨停价上」—— 与后端 judge_verdicts() 的两层判据完全同式。
 //   🔴 只能用 auct_pct 反推开盘价, **绝不能拿 price 比** (price 会被实时行情覆盖成收盘价)。
@@ -10752,9 +11304,9 @@ function aucIsZtOpen(r){
 function aucGreyWhy(r){
   if(!r) return '';
   var ap = +r.auct_pct;
-  if(isNaN(ap) || !(ap >= AUC_GREY_PCT)) return '';
+  if(isNaN(ap) || !(r.rating_v?ap>AUC_GREY_PCT:ap>=AUC_GREY_PCT))return '';
   if(aucIsZtOpen(r)) return '';
-  return '竞价涨幅 '+fmt(ap,2)+'% ≥ '+AUC_GREY_PCT+'% 但未到涨停价 —— 简称染灰(优先级低于行业板块色与弱转强彩虹)';
+  return '竞价涨幅 '+fmt(ap,2)+'% '+(r.rating_v?'＞':'≥')+AUC_GREY_PCT+'%，高开风险提示';
 }
 function aucNameStyle(r){
   if(aucRainbowWhy(r)) return '';      // v2.392: 彩虹优先 —— 命中弱转强就不叠趋势色
@@ -10998,6 +11550,11 @@ function aucSumHtml(r){
   var paCol=(pa==null)?'var(--tx3)':((pa<1)?'var(--red)':'var(--tx2)');
   function row(lab,val,col){ return '<div class="r"><span class="l">'+lab+'</span><span style="color:'+(col||'var(--tx1)')+'">'+val+'</span></div>'; }
   var h='<div class="th">竞价参数一览 · '+escAttr(r.code||'')+'</div>';
+  if(r.rating_v){
+    h+=row('股票评级',escAttr(r.verdict_tx),aucGradeColor(r.verdict_tx));
+    h+='<div>'+escAttr(r.rating_reason)+'</div><div class="th">同评级历史 · 现行门槛 · 次开</div>';
+    h+='<div class="auc-grade-sample">正在读取本地统计…</div>';
+  }
   h+=row('简称', escAttr(r.name||'--'), 'var(--tx1)');
   h+=row('总市值', fmtCap(capAll), 'var(--tx1)');
   h+=row('流通值', fmtCap(capFree), mcCol);
@@ -11014,7 +11571,7 @@ function aucSumHtml(r){
   h+=row('昨日成交额', (pa==null?'--':(fmt(pa,2)+' 亿')), aucPaCol(pa));   // v2.428 同款四档
   h+=row('封板率', (sr==null?'--':(fmt(sr,1)+'%')), srCol);
   h+=row('乖离率', (r.bias_val==null?'--':(fmt(r.bias_val,2)+'%')), aucBiasCol(r.bias_val));
-  if(r.verdict_tx)h+=row('结论', escAttr(r.verdict_tx)+(r.reason?(' · '+escAttr(r.reason)):''), 'var(--tx1)');
+  if(!r.rating_v&&r.verdict_tx)h+=row('结论', escAttr(r.verdict_tx)+(r.reason?(' · '+escAttr(r.reason)):''), 'var(--tx1)');
   // v2.457 (用户 m29024): 类型 + 「反包」的判据说明 —— 用户要「后续我观察其胜率」,
   //   浮窗里把判据写清楚才看得出这只票为什么被标成反包。
   if(r.type_tx){
@@ -11033,6 +11590,7 @@ function aucSumShow(ev, code){
   var r=(window._aucTipRows||{})[code];
   if(!r){ hideTvTip(); return; }
   showTip(ev, aucSumHtml(r));
+  if(r.rating_v)aucGradeTip(r);
 }
 function aucSumMove(ev){
   var el=document.getElementById('tv-tip');
@@ -11564,7 +12122,7 @@ function resetTableHead(headMode){
     //   后端 engine.py 的 out.sort(glue) / server.py 白名单一行未动 —— 隐藏的列仍可点开排序。
     firstTh='<th data-col="sync_pct" onclick="sortTable(\'sync_pct\')" style="width:44px" title="放量倍数 = 今日成交量 ÷ 前5日均量 — 本模式默认按它从小到大排(量比小的在前); 回测(39个月期末样本,持有20个交易日): 原始中位 +0.39%, 叠加放量≥1.2倍后 +1.40%; 可用表头上方「涨停=」勾选框按前 20 日(不含今天)涨停次数过滤">量比</th>';
   }else if(isAucMode(headMode)){
-    // v2.249 (2026-11-06) 竞价打板 14 列 — 第1列=竞价涨幅(也是主排键), 默认按它降序
+    // 竞价打板默认按评级，同级按竞涨降序。竞价转强维持竞涨降序。
     // v2.449: 竞价选股与打板共用这 13 列 (只换 peakMark 标记)
     /* v2.432 (用户 m18705): 长按 1 秒 <-> 「实体涨幅」; 单击仍旧排序 */
     firstTh='<th class="th-flip" data-col="auct_pct" data-col2="body_pct"'
@@ -11620,10 +12178,7 @@ function resetTableHead(headMode){
         ? '<th data-col="prev_vr5" onclick="sortTable(\'prev_vr5\')" style="width:44px"'
           +' title="昨VR5 = 昨日成交量 ÷ 前5日均量(不含昨日) —— 本模式只收弱转强, 弱转强的判据就是昨VR5 &gt;1.2 (严格大于)。**按它配仓位**: 昨VR5 越高, 胜率越高、收益率也越高。分三档染色: &gt;1.5 彩虹 / 1.3~1.5 金色 / 1.2~1.3 淡黄">昨VR5</th>'
         : '<th class="th-flip" data-col="verdict_tx" data-col2="type_tx" onclick="qsFlipVerdict(event)" style="width:44px"'
-          // v2.425 (2026-12-01 用户 m16328): 这一列表头点一下在「结论 / 类型」之间切换 ——
-          //   用的是和「竞总比/竞昨比」同一套 .hdr-swap 双行叠放机制(不是重画表头, 所以不闪)。
-          //   左边 data-col 仍是 verdict_tx (排序默认按结论), 类型排序用 type_tx。
-          +' title="点一下切换「结论 / 类型」两栏 —— 结论: 主推(红)/推荐(橙)/备选(红)/备选*(橙)/谨慎/观察/参考(紫); 类型: 首板/弱转强(彩虹=5日量比>=1.5, 金色=1.2~1.5)/反包(绿=昨阴线且缩量)/一进二/二进三…(优先级 弱转强>反包>首板)。悬停看逐条判定原因">'
+          +' title="点击切换结论和类型。默认依次显示核心、强选、潜力、推荐、观察、谨慎、回避。悬停查看判定依据和同评级历史。">'
           +'<span class="hdr-swap"><i>结论</i><i>类型</i></span></th>');
   }else if(headMode==='w2spre'){
     midTh=[1,2,3,4,5].map(w2Head).join('');recTh='';
@@ -11651,6 +12206,13 @@ function resetTableHead(headMode){
     ? '<th class="th-flip" data-col="code" data-col2="mcap_f" onclick="return _lpCdClick(event)" onmousedown="_lpCdDown(event)" onmouseup="_lpCdUp()" onmouseleave="_lpCdUp()" style="width:50px" title="代码 / 流通值 — 单击 = 按当前档排序; **长按 1 秒** = 切换「代码 ⇄ 流通值」。流通值的单位是亿元, 已四舍五入到整数、不显示单位 (只看盘子大小)"><span class="hdr-swap"><i>代码</i><i>流通值</i></span></th>'
     : '<th data-col="code" onclick="sortTable(\'code\')" style="width:50px" title="按股票代码排序">代码</th>';
   if(headMode==='w2spre'){codeTh=w2Head(6);priceTh=w2Head(7)}
+  if(headMode==='auction'){
+    function aucHeaderTip(markup,txt){return markup.replace(/title="[^"]*"/,'title="'+txt+'"');}
+    firstTh=aucHeaderTip(firstTh,'竞价涨幅按今开相对昨收计算。超过7%列为谨慎。点击排序，长按1秒切换实体涨幅。');
+    priceTh=aucHeaderTip(priceTh,'今竞额与昨竞额均为开盘集合竞价成交额（万元）。点击按当前金额排序，长按1秒切换。');
+    midTh=midTh.replace('入选条件 >1','核心和潜力要求量比≥20');
+    recTh=aucHeaderTip(recTh,'点击切换换手和乖离率。乖离率按昨日收盘相对于 MA21 计算。');
+  }
   $('tbl-head').innerHTML=firstTh+codeTh+'<th data-col="name" onclick="sortTable(\'name\')" style="width:56px">简称</th><th data-col="change_pct" onclick="sortTable(\'change_pct\')" style="width:48px">涨幅</th>'+priceTh+midTh+'<th class="th-flip" data-col="sector" data-col2="sector_par" onclick="return _lpSecClick(event)" oncontextmenu="return _lpSecCtx(event)" onmousedown="_lpSecDown(event)" onmouseup="_lpSecUp()" onmouseleave="_lpSecUp()" style="width:52px" title="行业(细) / 行业(上) —— 细 = 该股所属的细分行业 (与「行业趋势」面板同口径, 悬停看上级与占比); 上 = 它的上级二级行业 (90 类), 用上级行业趋势评级染色。**右键单击** = 按当前档排序; **左键长按 1 秒** = 切换「行业(细) &#8646; 行业(上)」；左键单击不排序(避免与切档冲突)"><span class="hdr-swap"><i>行业(细)</i><i>行业(上)</i></span></th><th data-col="zt_cnt" onclick="sortTable(\'zt_cnt\')" style="width:44px" title="该股所属行业的当日涨停家数 — 悬停看涨停梯队">梯队</th><th data-col="concept" onclick="return aucConClick(event)" style="width:80px" title="单击 = 筛选概念：只保留「趋势中性及以上（强多头/偏多/中性）」或「有别的票一字板（紫色呼吸）」的概念；再点一次恢复全部。筛选中时表头显示「· 筛」。悬停浮窗始终显示全部概念">概念</th>'+recTh;
   // 幂等标记: '1'=峰期头(涨停突破) / 's'=类型头(涨停回调) / 'g'=粘合头(均线粘合) / '0'=评分头(趋势三模式)
   /* ★ v2.443 (2026-12-05 用户 m21533): 竞价打板 13 列宽度重排。
@@ -11679,7 +12241,7 @@ function resetTableHead(headMode){
   try{ if(typeof hdrSealApply==='function') hdrSealApply(); }catch(e){}
   try{ if(typeof hdrTurnApply==='function') hdrTurnApply(); }catch(e){}
   /* v2.440: 「昨竞额/今竞额」「代码/流通值」表头重建后也要重新套档位 */
-  try{ if(typeof hdrAmtApply==='function') hdrAmtApply(); }catch(e){}
+  try{ if(typeof hdrAmtApply==='function') hdrAmtApply(headMode); }catch(e){}
   try{ if(typeof hdrCdApply==='function') hdrCdApply(); }catch(e){}
   /* v2.441: 「行业(细)/行业(上)」表头重建后也要重新套档位 */
   try{ if(typeof hdrSecApply==='function') hdrSecApply(); }catch(e){}
@@ -12213,28 +12775,6 @@ var MW = {};   // 新面板公共状态
     + '.mw-t{flex:1 1 auto;color:var(--tx3);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}'
     + '.mw-k{font-size:8px;color:var(--tx3)}'
     // v2.462 (2026-12-11 用户 m31696): 竞价打板历史战绩窗
-    //   字号一律 em —— aucHisFit 只改 .mw-bd 的 font-size，所有列宽/间距跟着等比放大。
-    + '.ah-sec{font-size:.95em;color:var(--gold);font-weight:600;padding:.45em 0 .25em;'
-    + 'border-bottom:1px solid var(--bd2);margin-top:.6em}'
-    + '.ah-sec:first-child{margin-top:0}'
-    + '.ah-head{color:var(--tx2);border-bottom:1px solid var(--bd2);cursor:default}'
-    + '.ah-head:hover{background:transparent!important}'
-    + '.ah-c{flex:0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
-    + '.ah-r{flex:0 0 auto;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}'
-    // 弱转强那行：用户 m31696「弱转强最突出」⇒ 加底色 + 金字加粗，别只靠排序
-    + '.ah-star{color:var(--gold)!important;font-weight:700}'
-    + '.ah-up{background:rgba(240,192,64,.10)}'
-    + '.ah-up:hover{background:rgba(240,192,64,.18)!important}'
-    // v2.463 (用户 m32896): 类型行可点击 → 切到该类型的逐笔；当前选中行描边高亮
-    + '.ah-trow{cursor:pointer}'
-    + '.ah-cur{background:rgba(240,192,64,.20);box-shadow:inset 0 0 0 1px var(--gold)}'
-    + '.ah-cur:hover{background:rgba(240,192,64,.26)!important}'
-    + '.ah-roww{cursor:pointer}'
-    + '.ah-tot{border-top:1px solid var(--bd2);border-bottom:none;font-weight:600}'
-    + '.ah-tot:hover{background:transparent!important}'
-    + '.ah-note{font-size:clamp(11px,.8em,14px);color:var(--tx3);padding:.5em 0 .1em;line-height:1.5;'
-    + 'border-top:1px dashed var(--bd);margin-top:.5em}'
-    + '.ah-warn{color:var(--orange)}'
     // v2.462: 本窗走「铺满」路线, 标题栏取默认 22px/9px 会显得头重脚轻 ⇒ 本窗单独放大
     // v2.464: 竞价转强那颗战绩窗（#auc2-his-win）与打板这颗同构 ⇒ 选择器并排写
     + '#auc-his-win .mw-hd,#auc2-his-win .mw-hd,#w2spre-his-win .mw-hd{height:30px;font-size:13px;padding:0 9px;gap:8px}'
@@ -12242,22 +12782,7 @@ var MW = {};   // 新面板公共状态
     + '#auc-his-win .mw-k,#auc2-his-win .mw-k,#w2spre-his-win .mw-k{font-size:11px}'
     + '#auc-his-win .mw-tabs,#auc2-his-win .mw-tabs,#w2spre-his-win .mw-tabs{font-size:12px}'
     + '#auc-his-win .mw-tabs button,#auc2-his-win .mw-tabs button,#w2spre-his-win .mw-tabs button{font-size:12px;padding:3px 10px;border-radius:4px}'
-    // v2.463 (用户 m32896): 拆成「固定区 + 滚动区」——
-    //   固定区(.ah-fix)=类型表+合计，滚动区(.ah-scroll)=逐笔（最多 100 笔）。
-    //   这样字号只需按固定区算，四个档位算出来一样大（原来逐笔行数一变字号就跳），
-    //   而且逐笔多了不会把整页字压到 9px，滚动看即可。
     + '#auc-his-win .mw-bd,#auc2-his-win .mw-bd,#w2spre-his-win .mw-bd{overflow:hidden;display:flex;flex-direction:column;padding:7px 9px}'
-    + '.ah-fix{flex:0 0 auto}'
-    // 行内间隔必须窄：aucHisFit 按「固定区 + 列宽」二分算字号，列间隔越大字号越小。
-    // 实测 25px 字号下 .32em≈7.7px 会把两个战绩窗从 25px 压到 24px，故上限收到 6px。
-    + '.ah-fix .mw-row,.ah-scroll .mw-row{column-gap:clamp(4px,.16em,6px);font-variant-numeric:tabular-nums}'
-    + '.ah-fix .ah-r:nth-child(5){position:relative}'
-    + '.ah-fix .ah-r:nth-child(5)::before{content:"";position:absolute;left:-4px;top:15%;bottom:15%;border-left:1px solid var(--bd2)}'
-    + '.ah-scroll{flex:1 1 auto;min-height:5em;overflow:auto}'
-    + '.ah-sbh{position:sticky;top:0;z-index:2;background:var(--bg2)!important}'
-    + '.ah-sbh:hover{background:var(--bg2)!important}'
-    // 名称列允许省略号（股票简称长度不定），其它列必须完整显示 —— aucHisFit 靠这个判定
-    + '.ah-nm{flex:1 1 auto;min-width:4em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}'
     + '.mw-note{font-size:8px;color:var(--tx3);padding:2px 4px}'
     + '#auc-his-win .mw-note,#auc2-his-win .mw-note,#w2spre-his-win .mw-note{font-size:11px}';
   var st = document.createElement('style');
@@ -12332,9 +12857,7 @@ if(!window._mwResizeBound){
       if(e && e.classList.contains('on')){
         mwGeoPlace(id);
         if(id === 'hot-win' && typeof hotFitRows === 'function') hotFitRows(e.querySelector('.mw-bd'));
-        if(id === 'auc-his-win' && typeof aucHisRefit === 'function') aucHisRefit();
-        if(id === 'auc2-his-win' && typeof auc2HisRefit === 'function') auc2HisRefit();
-        if(id === 'w2spre-his-win') w2spreHisRefit();
+
       }
     });
   });
@@ -12366,21 +12889,8 @@ function _mwEsc(t){
 
 // ═══════════════════════════════════════════════════════════════════════════
 // v2.462 (2026-12-11 用户 m31696): 竞价打板 · 历史战绩窗
-//   入口：右键「竞价打板」按钮（toggle，与行业趋势标题右键同一手感）；ESC 也收。
-//   数据：/api/auction/history?cap=xx  ← 后端 quant_terminal/auction_hist.py
-//
-//   为什么要这个窗：存档只有 20 来个交易日，单看某天的票根本不知道这套策略赚不赚。
-//   看的是【按类型分组】的胜率与收益（弱转强打头），不按「主推/备选」标签分组
-//   —— 用户 m31696 明确只要类型，且实测那套标签对次日开盘卖几乎无效（见窗底警示）。
-//
-//   三个必须说清的口径（窗底也写着，别只写在这里）：
-//     ① 收益 = 当日开盘价买 → 次日开盘 / 次日收盘卖，单笔等权、不复利
-//     ② 开盘即涨停（一字/竞价顶板）买不进 ⇒ 全部剔除
-//     ③ 类型是**逐笔重新追判**出来的（11 月存档没有 type_tx 字段）
-// ═══════════════════════════════════════════════════════════════════════════
-var AUC_HIS = { cap: 'zt', typ: '弱转强', cache: {}, at: {}, nrows: 0 };
-var AUC_HIS_LBL = { a3: '≤3%', a5: '≤5%', a7: '≤7%', zt: '＜涨停' };
-var AUC_HIS_ROWS_MAX = 100;      // 与后端 auction_hist.ROWS_MAX 一致
+// v3.8.1 竞价打板战绩。所有筛选都基于后端同一批按日重判的原始存档。
+var AUC_HIS={cap:'zt',days:0,group:'grade',estimate:true,pick:'合计',seq:0};
 
 // v2.463 (用户 m32896)：类型名的染色 —— 与股票列表「类型」列**同一套规则**
 //   （terminal.html 里 _ttCol / _ttRb 那段，别各写一套慢慢分家）：
@@ -12431,17 +12941,9 @@ function aucHisOpen(){
   try { if (typeof closeSiblings === 'function') closeSiblings('auc'); } catch (e) {}
   mwWin('auc-his-win', '竞价打板 · 历史战绩', { w: 760, h: 620 });
   mwBlockOpen('auc-his-win');       // 关同地皮的其它窗 + 摆位 + 登记 ESC
-  aucHisLoad(AUC_HIS.cap, AUC_HIS.typ);
+  aucHisLoad();
 }
-function aucHisClose(){ mwClose('auc-his-win'); }
-
-// 点类型行 → 切到该类型的逐笔（用户 m32896：「点反包、首板这些行也要能切换」）
-function aucHisPick(t){
-  t = String(t || '').trim();
-  if (!t) return;
-  AUC_HIS.typ = t;
-  aucHisLoad(AUC_HIS.cap, t);
-}
+function aucHisClose(){ AUC_HIS.seq++;mwClose('auc-his-win'); }
 // 点逐笔行 → 右侧 K 线图切到这只票（用户 m32896）
 //   走 pickStock(code)：它等价于在代码框里手输代码回车。
 //   ⚠️ 不能用 openStockKline(code)：它内部 (code||'').slice(2) 会把数字截掉。
@@ -12455,581 +12957,135 @@ function aucHisJump(code){
   if (el) { el.value = code; if (typeof loadKline === 'function') loadKline(); }
 }
 
-function aucHisLoad(cap, typ){
-  var bd = mwBody('auc-his-win'); if (!bd) return;
-  if (!AUC_HIS_LBL[cap]) cap = 'zt';
-  AUC_HIS.cap = cap;
-  if (typ) AUC_HIS.typ = String(typ).trim();
-  var key = cap + '|' + AUC_HIS.typ;
-  var c = AUC_HIS.cache[key];
-  if (c && (Date.now() - (AUC_HIS.at[key] || 0)) < 60000) { aucHisPaint(c); return; }
-  bd.innerHTML = '<div class="mw-note">读取存档中…（首次约 1 秒，之后走后端缓存）</div>';
-  mwMet('auc-his-win', '读取中…');
-  api('/api/auction/history?cap=' + encodeURIComponent(cap)
-      + '&typ=' + encodeURIComponent(AUC_HIS.typ) + '&rows=1').then(function (d) {
-    if (!d || !d.ok || d._err) {
-      bd.innerHTML = '<div class="mw-note">统计失败：' + _mwEsc((d && (d.error || d._err)) || '接口无返回') + '</div>';
-      mwMet('auc-his-win', '失败');
-      return;
-    }
-    // 后端可能把未知类型回落成「弱转强」⇒ 以返回的 rows_typ 为准，否则下次点同一行还得再请求一遍
-    if (d.rows_typ) AUC_HIS.typ = d.rows_typ;
-    AUC_HIS.cache[key] = d; AUC_HIS.at[key] = Date.now();
-    aucHisPaint(d);
-  });
-}
-
-// 两个战绩窗共用同一列宽。em 留出中文表头所需空间，ch 兼容等宽数字的不同字体。
-// 分组和简称保留弹性，最少 5 / 4 个汉字。行内间隔由 .mw-row 提供，计入 _ahTooWide。
-function auctionSummaryWidths(){
-  return { t:'flex:1 1 auto;min-width:5em', n:'max(2.6em,4ch)',
-           a:'max(4.6em,7ch)', w:'max(3.7em,6ch)' };  // +11.21% 和 100.0%
-}
-function auctionTradeWidths(){
-  return { d:'max(6em,10ch)', c:'max(3.6em,6ch)', p:'max(2.9em,5ch)', v:'max(4.3em,7ch)' };
-}
-
-function aucHisPaint(d){
-  var bd = mwBody('auc-his-win'); if (!bd) return;
-  bd.innerHTML = '';
-  var m = d.meta || {};
-  // 后端可能把没有逐笔的类型回落成「弱转强」⇒ 高亮/下次请求都以返回的 rows_typ 为准
-  if (d.rows_typ) AUC_HIS.typ = String(d.rows_typ);
-  // v2.462: 开源版首装时 data_archive/scan 是空的（该目录在 .gitignore 里）——
-  //   不能只显示「0 天 · 0 笔」，那样看起来像功能坏了。给出怎么让它有数据。
-  if (!(m.days || 0) || !(m.n_used || 0)) {
-    mwMet('auc-his-win', '暂无存档');
-    bd.innerHTML = '<div class="ah-sec">竞价打板 · 历史战绩</div>'
-      + '<div class="ah-note">本机还没有竞价打板存档，所以统计不出东西。<br>'
-      + '这不是功能坏了 —— 战绩表的数据来源是每天 <b>9:25 集合竞价定格后</b>'
-      + '点「竞价打板」按钮（或让它自动扫描）落盘的那份归档，'
-      + '存在 <b>data_archive/scan/auction_*.json</b>。<br>'
-      + '这个目录在开源版的 <b>.gitignore</b> 里（属于本机运行数据，不随代码分发），'
-      + '所以要等你自己跑过几个交易日、攒下几份归档之后，这里才会有数字。<br>'
-      + '另外它只统计「跑过的那些天」：某天没开机 / 没扫描，那天就不在样本里。'
-      + '</div>';
-    return;
-  }
-  mwMet('auc-his-win', (m.days || 0) + ' 天 · ' + (m.n_used || 0) + ' 笔 · '
-        + (m.from || '') + ' ~ ' + (m.to || ''));
-
-  // ── 档位按钮（笔数直接写在标签上，一眼知道样本够不够） ──
-  var tabs = [];
-  (d.cap_list || []).forEach(function (c) {
-    tabs.push({ key: c.key, label: (AUC_HIS_LBL[c.key] || c.label) + ' · ' + c.n });
-  });
-  mwTabs('auc-his-win', tabs, d.cap, function (k) { aucHisLoad(k, AUC_HIS.typ); });
-
-  var W = auctionSummaryWidths();
-  var cur = String(AUC_HIS.typ || d.rows_typ || '弱转强');
-  var h = '';
-
-  // ══ 固定区：按类型分组（不随逐笔滚动） ══
-  h += '<div class="ah-fix">';
-  h += '<div class="ah-sec">按类型分组 · 竞价涨幅 ' + _mwEsc(AUC_HIS_LBL[d.cap] || d.cap)
-     + ' · 点类型看逐笔</div>';
-  h += '<div class="mw-row ah-head">'
-     + '<span class="ah-c" style="' + W.t + '">类型</span>'
-     + '<span class="ah-r" style="width:' + W.n + '">笔数</span>'
-     + '<span class="ah-r" style="width:' + W.a + '">开→次开</span>'
-     + '<span class="ah-r" style="width:' + W.w + '">胜率</span>'
-     + '<span class="ah-r" style="width:' + W.a + '">开→次收</span>'
-     + '<span class="ah-r" style="width:' + W.w + '">胜率</span></div>';
-
-  (d.types || []).forEach(function (t) {
-    var st = (t.type === '弱转强');
-    var on = (t.type === cur);
-    var o = t.o || {}, cc = t.c || {};
-    h += '<div class="mw-row ah-trow' + (st ? ' ah-up' : '') + (on ? ' ah-cur' : '') + '"'
-       + ' data-t="' + _mwEsc(t.type) + '" title="看「' + _mwEsc(t.type) + '」的逐笔">'
-       + '<span class="ah-c' + (st ? ' ah-star' : '') + '" style="' + W.t + '">'
-       + aucHisTypeHtml(t.type) + '</span>'
-       + '<span class="ah-r" style="width:' + W.n + ';color:var(--tx0)">' + t.n + '</span>'
-       + '<span class="ah-r" style="width:' + W.a + ';color:' + _mwClr(o.avg) + '">' + aucHisPct(o.avg) + '</span>'
-       + '<span class="ah-r" style="width:' + W.w + ';color:' + aucHisWc(o.win) + '">' + aucHisW(o.win) + '</span>'
-       + '<span class="ah-r" style="width:' + W.a + ';color:' + _mwClr(cc.avg) + '">' + aucHisPct(cc.avg) + '</span>'
-       + '<span class="ah-r" style="width:' + W.w + ';color:' + aucHisWc(cc.win) + '">' + aucHisW(cc.win) + '</span>'
-       + '</div>';
-  });
-  var to = (d.total || {}).o || {}, tc = (d.total || {}).c || {};
-  h += '<div class="mw-row ah-tot">'
-     + '<span class="ah-c" style="' + W.t + '">合计</span>'
-     + '<span class="ah-r" style="width:' + W.n + '">' + (d.total || {}).n + '</span>'
-     + '<span class="ah-r" style="width:' + W.a + ';color:' + _mwClr(to.avg) + '">' + aucHisPct(to.avg) + '</span>'
-     + '<span class="ah-r" style="width:' + W.w + ';color:' + aucHisWc(to.win) + '">' + aucHisW(to.win) + '</span>'
-     + '<span class="ah-r" style="width:' + W.a + ';color:' + _mwClr(tc.avg) + '">' + aucHisPct(tc.avg) + '</span>'
-     + '<span class="ah-r" style="width:' + W.w + ';color:' + aucHisWc(tc.win) + '">' + aucHisW(tc.win) + '</span>'
-     + '</div>';
-  h += '</div>';   // .ah-fix
-
-  // ══ 滚动区：所选类型的逐笔（近→远，最多 100 笔，点了右边 K 线跟着换） ══
-  var rows = d.rows || [];
-  var rt = d.rows_typ || cur;
-  var tot = (d.rows_total == null ? rows.length : d.rows_total);
-  h += '<div class="ah-scroll" id="auc-his-scroll">';
-  h += '<div class="ah-sec">' + aucHisTypeHtml(rt) + ' · 逐笔 ' + rows.length + ' 笔'
-     + (tot > rows.length ? ('（共 ' + tot + ' 笔，只列最近 ' + rows.length + '）') : '')
-     + ' · 点行看 K 线</div>';
-  if (!rows.length) {
-    h += '<div class="mw-note">当前档位下没有 ' + _mwEsc(rt) + ' 票</div>';
-  } else {
-    var W2 = auctionTradeWidths();
-    h += '<div class="mw-row ah-head ah-sbh">'
-       + '<span class="ah-c" style="width:' + W2.d + '">日期</span>'
-       + '<span class="ah-c" style="width:' + W2.c + '">代码</span>'
-       + '<span class="ah-c ah-nm">简称</span>'
-       + '<span class="ah-r" style="width:' + W2.p + '">竞价%</span>'
-       + '<span class="ah-r" style="width:' + W2.p + '">昨VR5</span>'
-       + '<span class="ah-r" style="width:' + W2.v + '">次开%</span>'
-       + '<span class="ah-r" style="width:' + W2.v + '">次收%</span></div>';
-    rows.forEach(function (r) {
-      // 简称按「次开」盈亏染色：赚红 / 亏绿 / 平盘原色（用户 m32896）
-      var nc = (r.r1o == null || isNaN(r.r1o)) ? 'var(--tx2)'
-             : (Number(r.r1o) > 0 ? 'var(--up)' : (Number(r.r1o) < 0 ? 'var(--dn)' : 'var(--tx1)'));
-      // 昨VR5 分档上色：>=1.5 彩虹档(金) / 1.2~1.5 常规亮 / <1.2 压暗
-      var v5 = (r.vr5 == null || r.vr5 === '' ? null : Number(r.vr5));
-      var vc = (v5 == null) ? 'var(--tx3)'
-             : (v5 >= 1.5 ? 'var(--gold)' : (v5 >= 1.2 ? 'var(--tx0)' : 'var(--tx3)'));
-      h += '<div class="mw-row ah-roww" data-code="' + _mwEsc(r.code) + '"'
-         + ' title="点一下 → 右侧 K 线切到 ' + _mwEsc(r.name) + ' ' + _mwEsc(r.code) + '">'
-         + '<span class="ah-c" style="width:' + W2.d + ';color:var(--tx3)">' + _mwEsc(r.date) + '</span>'
-         + '<span class="ah-c" style="width:' + W2.c + ';color:var(--tx2)">' + _mwEsc(r.code) + '</span>'
-         + '<span class="ah-c ah-nm" style="color:' + nc + '">' + _mwEsc(r.name) + '</span>'
-         + '<span class="ah-r" style="width:' + W2.p + ';color:var(--tx0)">' + Number(r.apct).toFixed(2) + '</span>'
-         + '<span class="ah-r" style="width:' + W2.p + ';color:' + vc + '">'
-         + (v5 == null ? '--' : v5.toFixed(2)) + '</span>'
-         + '<span class="ah-r" style="width:' + W2.v + ';color:' + _mwClr(r.r1o) + '">' + aucHisPct(r.r1o) + '</span>'
-         + '<span class="ah-r" style="width:' + W2.v + ';color:' + _mwClr(r.r1c) + '">' + aucHisPct(r.r1c) + '</span>'
-         + '</div>';
-    });
-  }
-  h += '</div>';   // .ah-scroll
-
-  bd.innerHTML = h;
-  // 委托点击（只绑一次）：类型行 → 切逐笔；逐笔行 → 右侧 K 线换股
-  bd.onclick = function (ev) {
-    var tel = ev.target;
-    while (tel && tel !== bd) {
-      if (tel.getAttribute && tel.getAttribute('data-t')) { aucHisPick(tel.getAttribute('data-t')); return; }
-      if (tel.getAttribute && tel.getAttribute('data-code')) { aucHisJump(tel.getAttribute('data-code')); return; }
-      tel = tel.parentNode;
-    }
-  };
-  AUC_HIS.nrows = 3 + (d.types || []).length + rows.length;
-  aucHisFit(bd);
-}
-
-// 一屏铺满 (v2.462 重写 / v2.463 改判据)：不再按行数估字号（估出来只有 17px，右侧还空一大片），
-//   改成**二分实测**：在 9~34px 里找「纵向不溢出 且 定宽列不被省略号截断」的最大字号。
-//   列宽全是 em ⇒ 字号一变整体等比放大，所以只需要判两个条件。
-//
-//   v2.463 (用户 m32896) 关键变化：正文拆成「固定区(.ah-fix) + 滚动区(.ah-scroll)」之后，
-//   纵向判据只量**固定区**（类型表 6 行，各档位一样多），再给滚动区留 5em 下限。
-//   ⇒ 四个档位算出来的字号完全一样（原来逐笔行数一变字号就跳，用户截图里三个档位字大小不一），
-//     而且逐笔再多也只是滚动，不会把整页字号压到 9px。
-function _ahTooWide(bd){
-  var sp = bd.querySelectorAll('.ah-c,.ah-r');
-  for (var i = 0; i < sp.length; i++) {
-    // 名称列(.ah-nm)允许省略号: 股票简称长度不固定, 拿它当闸门会让字号永远上不去
-    if (sp[i].classList.contains('ah-nm')) continue;
-    if (sp[i].scrollWidth > sp[i].clientWidth + 1) return true;
-  }
-  // v2.463 (2026-12-11): 上面只查「单元格内的字被截断」，查不出「整行比窗口宽」——
-  //   6 列定宽 + 名称列 min-width 之和一旦超过可用宽度，行会横向溢出（实测 33px 时 867 > 743，
-  //   表头右侧的「胜率」整列被裁到看不见，而每个单元格自身并没有截断，判据一路放行）。
-  //   ⇒ 补一条：任何一行(含表头)横向溢出就判太宽。
-  var rw = bd.querySelectorAll('.mw-row');
-  for (var j = 0; j < rw.length; j++) {
-    // 逐笔区是独立滚动容器，它的宽度再由 .ah-scroll 自己算，这里一并在下面判
-    if (rw[j].scrollWidth > rw[j].clientWidth + 1) return true;
-  }
-  var sc = bd.querySelector('.ah-scroll');
-  if (sc && sc.scrollWidth > sc.clientWidth + 1) return true;
-  return false;
-}
-function aucHisFit(bd){
-  if (!bd || !bd.children.length) return;
-  if (bd.clientHeight < 150) return;   // 窗口还没摆好(隐藏/零高)就不动
-  var fix = bd.querySelector('.ah-fix');
-  var avail = bd.clientHeight - 14;    // 上下 padding 各 7px
-  var lo = 9, hi = 34, best = 9, i, mid, ok;
-  bd.style.fontSize = lo + 'px';
-  for (i = 0; i < 9; i++) {            // 9 次二分足以收敛到 1px
-    mid = Math.floor((lo + hi) / 2);
-    if (mid <= lo) break;
-    bd.style.fontSize = mid + 'px';
-    ok = !_ahTooWide(bd);
-    if (ok && fix) {
-      // 固定区放得下 + 滚动区至少还有 5em（与 .ah-scroll 的 min-height 对齐）
-      ok = (fix.offsetHeight + 5 * mid) <= avail;
-    }
-    if (ok) { best = mid; lo = mid; } else { hi = mid; }
-    if (hi - lo <= 1) break;
-  }
-  bd.style.fontSize = best + 'px';
-}
-function aucHisRefit(){
-  var bd = mwBody('auc-his-win');
-  if (bd) aucHisFit(bd);
-}
-
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v2.464 (2026-12-12 用户 m33714): 竞价转强 · 历史战绩窗
-//   入口：右键「竞价转强」按钮（toggle，与打板那颗同一手感）；ESC 也收。
-// v2.465 (2026-12-12 用户 m35057): 数据源加一路 —— 「竞价打板」存档里符合转强条件的
-//   弱转强会被后端按同一套规则重判后并进来（补样本量，本模式自己只有 1 笔）；
-//   窗口顶部与固定区各标一句「含打板补录 N 笔」，不藏着。
-//   数据：/api/auction2/history?cap=xx  ← 后端 quant_terminal/auction_hist2.py
-//
-//   与打板那颗（#auc-his-win）**同构但不同表**：
-//     · 打板按「类型」分组；本模式只收弱转强一种，没有类型可言
-//       ⇒ 改按**昨VR5 三档**分组（>1.5 彩虹 / 1.3~1.5 金 / 1.2~1.3 淡黄），
-//         用户 m33714 明确「靠昨VR5 配仓位，昨VR5 越高胜率收益越高」。
-//     · 逐笔不再按类型切；点档位行 → 只看该档的逐笔（"全部"再点回来）。
-//
-//   口径（窗底也写着）：收益 = 当日开盘价买 → 次日开盘 / 次日收盘卖，单笔等权不复利；
-//   开盘即一字板买不进 ⇒ 剔除；仅统计 9:25 被选进池子的票。
-// ═══════════════════════════════════════════════════════════════════════════
-var AUC2_HIS = { cap: 'zt', tier: '', cache: {}, at: {}, nrows: 0 };
-var AUC2_HIS_LBL = { a3: '≤3%', a5: '≤5%', a7: '≤7%', zt: '＜涨停' };
-// v2.467 (用户 m35475): 档位文字去掉「彩虹/金/淡黄」颜色词 —— 颜色已经染上了，再写一遍是重复。
-var AUC2_HIS_TIER_LBL = { h15: '>1.5', m13: '1.3~1.5', l12: '1.2~1.3' };
-var AUC2_HIS_ROWS_MAX = 100;      // 与后端 auction_hist2.ROWS_MAX 一致
-
-// 档位标签染色：h15 走彩虹 class（色由 CSS 给，color 只是兜底）
-function auc2TierCls(k){ return (k === 'h15') ? 'rb-txt on' : ''; }
-function auc2TierCol(k){
-  if (k === 'h15') return 'var(--gold)';
-  if (k === 'm13') return 'var(--gold)';
-  return 'var(--lyellow)';
-}
-function auc2TierHtml(k, txt){
-  return '<i class="' + auc2TierCls(k) + '" style="color:' + auc2TierCol(k)
-       + '">' + _mwEsc(txt) + '</i>';
-}
-
-function auc2HisToggle(){
-  var e = $('auc2-his-win');
-  if (e && e.classList.contains('on')) auc2HisClose(); else auc2HisOpen();
-}
-function auc2HisCtx(ev){
-  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
-  auc2HisToggle();
-  return false;
-}
-function auc2HisOpen(){
-  try { if (typeof closeSiblings === 'function') closeSiblings('auc'); } catch (e) {}
-  mwWin('auc2-his-win', '竞价转强 · 历史战绩', { w: 760, h: 620 });
-  mwBlockOpen('auc2-his-win');       // 关同地皮的其它窗 + 摆位 + 登记 ESC
-  auc2HisLoad(AUC2_HIS.cap);
-}
-function auc2HisClose(){ mwClose('auc2-his-win'); }
-
-// 点档位行 → 只看该档逐笔；再点同一行 = 取消筛选（回到全部）
-function auc2HisPick(k){
-  k = String(k || '').trim();
-  AUC2_HIS.tier = (AUC2_HIS.tier === k) ? '' : k;
-  var key = AUC2_HIS.cap;
-  var c = AUC2_HIS.cache[key];
-  if (c) { auc2HisPaint(c); return; }
-  auc2HisLoad(key);
-}
-// 点逐笔行 → 右侧 K 线切到这只票（同打板那颗，走 pickStock）
-function auc2HisJump(code){
-  code = String(code || '').trim();
-  if (!/^\d{6}$/.test(code)) return;
-  try {
-    if (typeof pickStock === 'function') { pickStock(code); return; }
-  } catch (e) {}
-  var el = $('k-code');
-  if (el) { el.value = code; if (typeof loadKline === 'function') loadKline(); }
-}
-
-function auc2HisLoad(cap){
-  var bd = mwBody('auc2-his-win'); if (!bd) return;
-  if (!AUC2_HIS_LBL[cap]) cap = 'zt';
-  AUC2_HIS.cap = cap;
-  var c = AUC2_HIS.cache[cap];
-  if (c && (Date.now() - (AUC2_HIS.at[cap] || 0)) < 60000) { auc2HisPaint(c); return; }
-  bd.innerHTML = '<div class="mw-note">读取存档中…（首次约 1 秒，之后走后端缓存）</div>';
-  mwMet('auc2-his-win', '读取中…');
-  api('/api/auction2/history?cap=' + encodeURIComponent(cap) + '&rows=1').then(function (d) {
-    if (!d || !d.ok || d._err) {
-      bd.innerHTML = '<div class="mw-note">统计失败：' + _mwEsc((d && (d.error || d._err)) || '接口无返回') + '</div>';
-      mwMet('auc2-his-win', '失败');
-      return;
-    }
-    AUC2_HIS.cache[cap] = d; AUC2_HIS.at[cap] = Date.now();
-    auc2HisPaint(d);
-  });
-}
-
-function auc2HisPaint(d){
-  var bd = mwBody('auc2-his-win'); if (!bd) return;
-  bd.innerHTML = '';
-  var m = d.meta || {};
-  var nAll = (m.n_all == null ? (m.n_used || 0) : m.n_all);
-  // 两个来源（本模式 scan_auction2/ + 打板补录 scan/）都没有可用票 ⇒ 才报空
-  if (!nAll) {
-    mwMet('auc2-his-win', '暂无存档');
-    bd.innerHTML = '<div class="ah-sec">竞价转强 · 历史战绩</div>'
-      + '<div class="ah-note">本机还没有可统计的票，所以统计不出东西。<br>'
-      + '数据有两个来源：<br>'
-      + '① <b>data_archive/scan_auction2/auction2_*.json</b> —— 每天 <b>9:25 集合竞价定格后</b>'
-      + '双击「竞价转强」按钮落盘（与打板的 <b>scan/</b> 是两个独立目录，互不覆盖）；<br>'
-      + '② <b>data_archive/scan/auction_*.json</b> —— 「竞价打板」的历史存档，'
-      + '这里会把其中<b>符合转强条件</b>的弱转强票按同一套规则重判后并进来（补样本量，见窗口顶部）。<br>'
-      + '这两个目录都在开源版的 <b>.gitignore</b> 里（本机运行数据，不随代码分发），'
-      + '所以要等你自己跑过几个交易日、攒下几份归档之后，这里才会有数字。<br>'
-      + '另外它只统计「跑过的那些天」：某天没开机 / 没扫描，那天就不在样本里。'
-      + '</div>';
-    return;
-  }
-  // meta 行：本模式笔数 +（有补录时）补录笔数
-  var metTxt = (m.days || 0) + ' 天 · ' + nAll + ' 笔';
-  if (m.pad_on && m.pad_used) metTxt += '（本模式 ' + (m.n_used || 0) + ' + 打板补录 ' + m.pad_used + '）';
-  metTxt += ' · ' + (m.from || '') + ' ~ ' + (m.to || '');
-  mwMet('auc2-his-win', metTxt);
-
-  // ── 档位按钮（笔数直接写在标签上） ──
-  var tabs = [];
-  (d.cap_list || []).forEach(function (c) {
-    tabs.push({ key: c.key, label: (AUC2_HIS_LBL[c.key] || c.label) + ' · ' + c.n });
-  });
-  mwTabs('auc2-his-win', tabs, d.cap, function (k) { AUC2_HIS.tier = ''; auc2HisLoad(k); });
-
-  var W = auctionSummaryWidths();
-  var h = '';
-
-  // ══ 固定区：按昨VR5 三档分组（不随逐笔滚动） ══
-  h += '<div class="ah-fix">';
-  h += '<div class="ah-sec">按昨VR5 分组 · 竞价涨幅 ' + _mwEsc(AUC2_HIS_LBL[d.cap] || d.cap)
-     + ' · 点档位看逐笔</div>';
-  h += '<div class="mw-row ah-head">'
-     + '<span class="ah-c" style="' + W.t + '">昨VR5</span>'
-     + '<span class="ah-r" style="width:' + W.n + '">笔数</span>'
-     + '<span class="ah-r" style="width:' + W.a + '">开→次开</span>'
-     + '<span class="ah-r" style="width:' + W.w + '">胜率</span>'
-     + '<span class="ah-r" style="width:' + W.a + '">开→次收</span>'
-     + '<span class="ah-r" style="width:' + W.w + '">胜率</span></div>';
-
-  (d.tiers || []).forEach(function (t) {
-    var on = (t.key === AUC2_HIS.tier);
-    var st = (t.key === 'h15');       // 彩虹档 = 该模式最优质样本，整行淡淡罩一层金
-    var o = t.o || {}, cc = t.c || {};
-    var rng = (t.vr5_lo != null && t.vr5_hi != null)
-            ? '实测 ' + t.vr5_lo.toFixed(2) + ' ~ ' + t.vr5_hi.toFixed(2) : '';
-    h += '<div class="mw-row ah-trow' + (st ? ' ah-up' : '') + (on ? ' ah-cur' : '') + '"'
-       + ' data-k="' + _mwEsc(t.key) + '" title="看「' + _mwEsc(t.label) + '」的逐笔'
-       + (rng ? (' · ' + _mwEsc(rng)) : '') + '">'
-       + '<span class="ah-c' + (st ? ' ah-star' : '') + '" style="' + W.t + '">'
-       + auc2TierHtml(t.key, t.label) + '</span>'
-       + '<span class="ah-r" style="width:' + W.n + ';color:var(--tx0)">' + t.n + '</span>'
-       + '<span class="ah-r" style="width:' + W.a + ';color:' + _mwClr(o.avg) + '">' + aucHisPct(o.avg) + '</span>'
-       + '<span class="ah-r" style="width:' + W.w + ';color:' + aucHisWc(o.win) + '">' + aucHisW(o.win) + '</span>'
-       + '<span class="ah-r" style="width:' + W.a + ';color:' + _mwClr(cc.avg) + '">' + aucHisPct(cc.avg) + '</span>'
-       + '<span class="ah-r" style="width:' + W.w + ';color:' + aucHisWc(cc.win) + '">' + aucHisW(cc.win) + '</span>'
-       + '</div>';
-  });
-  var to = (d.total || {}).o || {}, tc = (d.total || {}).c || {};
-  h += '<div class="mw-row ah-tot">'
-     + '<span class="ah-c" style="' + W.t + '">合计</span>'
-     + '<span class="ah-r" style="width:' + W.n + '">' + (d.total || {}).n + '</span>'
-     + '<span class="ah-r" style="width:' + W.a + ';color:' + _mwClr(to.avg) + '">' + aucHisPct(to.avg) + '</span>'
-     + '<span class="ah-r" style="width:' + W.w + ';color:' + aucHisWc(to.win) + '">' + aucHisW(to.win) + '</span>'
-     + '<span class="ah-r" style="width:' + W.a + ';color:' + _mwClr(tc.avg) + '">' + aucHisPct(tc.avg) + '</span>'
-     + '<span class="ah-r" style="width:' + W.w + ';color:' + aucHisWc(tc.win) + '">' + aucHisW(tc.win) + '</span>'
-     + '</div>';
-  h += '</div>';   // .ah-fix
-
-  // ══ 滚动区：逐笔（近→远，最多 100 笔；点了右边 K 线跟着换） ══
-  var all = d.rows || [];
-  var rows = AUC2_HIS.tier ? all.filter(function (r) { return r.tier === AUC2_HIS.tier; }) : all;
-  var tot = (d.rows_total == null ? all.length : d.rows_total);
-  var scope = AUC2_HIS.tier ? auc2TierHtml(AUC2_HIS.tier, (AUC2_HIS_TIER_LBL[AUC2_HIS.tier] || AUC2_HIS.tier)) + ' · ' : '';
-  h += '<div class="ah-scroll" id="auc2-his-scroll">';
-  h += '<div class="ah-sec">' + scope + '逐笔 ' + rows.length + ' 笔'
-     + (!AUC2_HIS.tier && tot > all.length ? ('（共 ' + tot + ' 笔，只列最近 ' + all.length + '）') : '')
-     + ' · 点行看 K 线</div>';
-  if (!rows.length) {
-    h += '<div class="mw-note">' + (AUC2_HIS.tier ? '该档位下还没有可统计的票'
-         : '还没有可统计的票（弱转强 + 已出次日行情）') + '</div>';
-  } else {
-    var W2 = auctionTradeWidths();
-    h += '<div class="mw-row ah-head ah-sbh">'
-       + '<span class="ah-c" style="width:' + W2.d + '">日期</span>'
-       + '<span class="ah-c" style="width:' + W2.c + '">代码</span>'
-       + '<span class="ah-c ah-nm">简称</span>'
-       + '<span class="ah-r" style="width:' + W2.p + '">昨VR5</span>'
-       + '<span class="ah-r" style="width:' + W2.p + '">竞价%</span>'
-       + '<span class="ah-r" style="width:' + W2.v + '">次开%</span>'
-       + '<span class="ah-r" style="width:' + W2.v + '">次收%</span></div>';
-    rows.forEach(function (r) {
-      // 简称按「次开」盈亏染色（同打板那颗，用户 m32896 定的）
-      var nc = (r.r1o == null || isNaN(r.r1o)) ? 'var(--tx2)'
-             : (Number(r.r1o) > 0 ? 'var(--up)' : (Number(r.r1o) < 0 ? 'var(--dn)' : 'var(--tx1)'));
-      var v = auc2Vr5(r);
-      h += '<div class="mw-row ah-roww" data-code="' + _mwEsc(r.code) + '"'
-         + ' title="点一下 → 右侧 K 线切到 ' + _mwEsc(r.name) + ' ' + _mwEsc(r.code) + '">'
-         + '<span class="ah-c" style="width:' + W2.d + ';color:var(--tx3)">' + _mwEsc(r.date) + '</span>'
-         + '<span class="ah-c" style="width:' + W2.c + ';color:var(--tx2)">' + _mwEsc(r.code) + '</span>'
-         + '<span class="ah-c ah-nm" style="color:' + nc + '">' + _mwEsc(r.name) + '</span>'
-         + '<span class="ah-r' + (v.rb ? ' rb-txt on' : '') + '" style="width:' + W2.p + ';color:' + v.col + '">'
-         + _mwEsc(v.txt) + '</span>'
-         + '<span class="ah-r" style="width:' + W2.p + ';color:var(--tx0)">'
-         + (r.apct == null || isNaN(r.apct) ? '--' : Number(r.apct).toFixed(2)) + '</span>'
-         + '<span class="ah-r" style="width:' + W2.v + ';color:' + _mwClr(r.r1o) + '">' + aucHisPct(r.r1o) + '</span>'
-         + '<span class="ah-r" style="width:' + W2.v + ';color:' + _mwClr(r.r1c) + '">' + aucHisPct(r.r1c) + '</span>'
-         + '</div>';
-    });
-  }
-  h += '</div>';   // .ah-scroll
-
-  bd.innerHTML = h;
-  // 委托点击（只绑一次）：档位行 → 筛逐笔；逐笔行 → 右侧 K 线换股
-  bd.onclick = function (ev) {
-    var tel = ev.target;
-    while (tel && tel !== bd) {
-      if (tel.getAttribute && tel.getAttribute('data-k')) { auc2HisPick(tel.getAttribute('data-k')); return; }
-      if (tel.getAttribute && tel.getAttribute('data-code')) { auc2HisJump(tel.getAttribute('data-code')); return; }
-      tel = tel.parentNode;
-    }
-  };
-  AUC2_HIS.nrows = 3 + (d.tiers || []).length + rows.length;
-  auc2HisFit(bd);
-}
-
-// 字号自适应：与 aucHisFit 完全同一套（二分实测 9~34px），只是量的是本窗的 bd。
-//   ⚠️ 必须复用 _ahTooWide —— 它查的是样式类（.ah-c/.ah-r/.mw-row/.ah-scroll），与窗口 id 无关。
-function auc2HisFit(bd){
-  // 两个窗口的固定区与逐笔区共用同一套间距和测量规则。
-  aucHisFit(bd);
-}
-function auc2HisRefit(){
-  var bd = mwBody('auc2-his-win');
-  if (bd) auc2HisFit(bd);
-}
-
-// v2.474 转强预判。复用竞价战绩的布局、字号测量与个股联动，不共用归档或样本。
-var w2spreHisId='w2spre-his-win', w2spreHisSeq=0;
-function w2spreHisCtx(ev){
-  if(ev){ ev.preventDefault(); ev.stopPropagation(); }
-  w2spreHisToggle();
-  return false;
-}
-function w2spreHisToggle(){
-  var el=$(w2spreHisId);
-  if(el && el.classList.contains('on')) w2spreHisClose();
-  else w2spreHisOpen();
-}
-function w2spreHisOpen(){
+// 竞价打板、转强和预判共用布局和跳转，查询及异步序号按窗口隔离。
+var AUC2_HIS={mode:'auction2',id:'auc2-his-win',cap:'zt',days:0,group:'tier',source:'all',pick:'合计',seq:0};
+var PRE_HIS={mode:'w2spre',id:'w2spre-his-win',days:0,group:'date',pick:'合计',seq:0};
+function openSignalReport(a,title){
   if(typeof closeSiblings==='function')closeSiblings('auc');
-  mwWin(w2spreHisId,'转强预判 · 历史战绩',{w:760,h:620});
-  mwBlockOpen(w2spreHisId);
-  w2spreHisLoad();
+  mwWin(a.id,title+' · 历史战绩',{w:760,h:620});
+  mwBlockOpen(a.id);
+  aucHisLoad(a);
 }
-function w2spreHisClose(){ ++w2spreHisSeq; mwClose(w2spreHisId); }
-function w2spreHisRefit(){ var bd=mwBody(w2spreHisId); if(bd)aucHisFit(bd); }
-async function w2spreHisLoad(){
-  var bd=mwBody(w2spreHisId), seq=++w2spreHisSeq;
-  if(!bd)return;
-  bd.style.fontSize='';
-  bd.innerHTML='<div class="mw-note">读取每日存档中…</div>';
-  mwMet(w2spreHisId,'读取中…');
-  var calendar=Promise.race([api('/api/kline?code=sh000001&limit=8').catch(()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),2500))]);
-  var d;
-  try{d=await api('/api/w2spre/history');}catch(e){d=null;}
-  if(seq!==w2spreHisSeq)return;
-  if(!d || !d.ok || d._err){
-    mwMet(w2spreHisId,'读取失败');
-    bd.textContent=(d && (d.error||d._err))||'暂时无法读取战绩';
-    return;
-  }
-  var days=w2TradingDays(await calendar,d.rows||[]);
-  if(seq===w2spreHisSeq)w2spreHisPaint(d,days,'');
-}
-function w2TradingDays(k,rows){
-  if(!k || !k.is_index || !Array.isArray(k.dates))return [];
-  var dates=new Set(k.dates.filter(x=>/^\d{4}-\d\d-\d\d$/.test(x)));
-  if(!dates.size)return [];
-  var latest=Array.from(dates).sort().pop();
-  for(var r of rows)for(var dt of [r.date,r.day1]){
-    if(dt>latest && /^\d{4}-\d\d-\d\d$/.test(dt))dates.add(dt);
-  }
-  return Array.from(dates).sort().reverse().slice(0,5);
-}
-function w2DayStats(rows){
-  function stat(key){
-    var v=rows.map(r=>r[key]).filter(Number.isFinite), n=v.length, wins=v.filter(x=>x>0).length;
-    return {n,wins,avg:n?v.reduce((a,b)=>a+b,0)/n:null,win:n?100*wins/n:null};
-  }
-  var valid=rows.filter(r=>r.repair_hit!=null),n=valid.length,hits=valid.filter(r=>r.repair_hit).length;
-  return {total:{c1:stat('r1c'),o2:stat('r2o')},repair:{n,hits,rate:n?100*hits/n:null}};
-}
-function w2DayBar(days,pick){
-  var h='<div class="ah-sec" style="display:flex;align-items:center;gap:.35em;flex-wrap:wrap">逐笔盈亏';
-  for(var i=0;i<=5;i++){
-    var dt=i===5?'':days[i], label=i===5?'全部':i?'N-'+i:'N', active=pick===dt;
-    h+='<button type="button" data-w2day="'+(dt||'')+'" aria-pressed="'+active+'" '+
-      (dt===undefined?'disabled ':'')+'title="'+(i===5?'全部选股日':dt||'交易日数据不足')+
-      '" style="cursor:pointer;font:inherit;font-size:.87em;padding:.12em .55em;border-radius:4px;border:1px solid '+
-      (active?'var(--gold);color:var(--gold);background:rgba(240,185,55,.12)':'var(--bd2);color:var(--tx2);background:transparent')+
-      '">'+label+'</button>';
-  }
-  return h+'<span style="color:var(--tx3);font-size:.85em">'+(!days.length?'交易日暂不可用':pick||'点行看 K 线')+'</span></div>';
-}
-function w2spreHisPaint(d,days=[],pick=''){
-  var bd=mwBody(w2spreHisId), rows=d.rows||[], total=d.total||{};
-  if(!bd)return;
-  var stat=d.repair;
-  if(pick){
-    rows=rows.filter(r=>r.date===pick);
-    var s=w2DayStats(rows);
-    total=s.total;stat=s.repair;
-  }
-  mwMet(w2spreHisId,(pick||d.days+' 个选股日')+' · '+rows.length+' 笔'+
-    (stat?' · 次日转强 '+(stat.n?stat.hits+'/'+stat.n+' ('+fmt(stat.rate,1)+'%)':'--'):''));
+function auc2HisOpen(){openSignalReport(AUC2_HIS,'竞价转强')}
+function auc2HisClose(){AUC2_HIS.seq++;mwClose(AUC2_HIS.id)}
+function auc2HisToggle(){if($(AUC2_HIS.id)?.classList.contains('on'))auc2HisClose();else auc2HisOpen()}
+function auc2HisCtx(ev){if(ev){ev.preventDefault();ev.stopPropagation()}auc2HisToggle();return false}
+function w2spreHisOpen(){openSignalReport(PRE_HIS,'转强预判')}
+function w2spreHisClose(){PRE_HIS.seq++;mwClose(PRE_HIS.id)}
+function w2spreHisToggle(){if($(PRE_HIS.id)?.classList.contains('on'))w2spreHisClose();else w2spreHisOpen()}
+function w2spreHisCtx(ev){if(ev){ev.preventDefault();ev.stopPropagation()}w2spreHisToggle();return false}
 
-  function cell(text,w,col){
-    return '<span class="ah-r" style="width:'+w+';color:'+(col||'inherit')+'">'+_mwEsc(text)+'</span>';
-  }
-  function summary(label,s){
-    return '<div class="mw-row ah-tot"><span class="ah-c ah-nm">'+label+'</span>'+
-      cell(s.n,'4em')+cell(aucHisPct(s.avg),'6em',_mwClr(s.avg))+
-      cell(aucHisW(s.win),'5em',aucHisWc(s.win))+'</div>';
-  }
-  var h='<div class="ah-fix"><div class="ah-sec">选出日 T 收盘买入 · 未到期或缺价不计入胜率</div>'+
-    '<div class="mw-row ah-head"><span class="ah-c ah-nm">卖出时点</span>'+
-    cell('样本','4em')+cell('平均盈亏','6em')+cell('胜率','5em')+'</div>'+
-    summary('T+1 收盘',total.c1)+summary('T+2 开盘',total.o2)+w2DayBar(days,pick)+'</div>';
-  var w=auctionTradeWidths();
-  h+='<div class="ah-scroll">'+
-    '<div class="mw-row ah-head ah-sbh">'+cell('选出日',w.d)+cell('代码',w.c)+
-    '<span class="ah-c ah-nm">简称</span>'+cell('T 收盘','4em')+
-    cell('T+1 收','5em')+cell('T+2 开','5em')+'</div>';
-  rows.forEach(function(r){
-    var w2Status=r.repair_hit==null?'待确认或缺数据':(r.repair_hit?'已转强':'未转强');
-    h+='<div class="mw-row ah-roww" title="次日收阳且收盘不低于选出日开盘 · '+w2Status+'" data-code="'+_mwEsc(r.code)+'">'+
-      cell(r.date,w.d,'var(--tx3)')+cell(r.code,w.c,'var(--tx2)')+
-      '<span class="ah-c ah-nm">'+_mwEsc(r.name)+'</span>'+
-      cell(r.buy==null?'--':fmt(r.buy,2),'4em')+
-      cell(aucHisPct(r.r1c),'5em',_mwClr(r.r1c))+
-      cell(aucHisPct(r.r2o),'5em',_mwClr(r.r2o))+'</div>';
+function aucHisLoad(state){
+  var a=state||AUC_HIS,id=a.id||'auc-his-win',bd=mwBody(id);
+  if(!bd)return;
+  var seq=++a.seq, mode=a.mode||'auction';
+  var query=new URLSearchParams({view:'rating',days:a.days,group:a.group,pick:a.pick,rows:'1'});
+  if(mode!=='w2spre')query.set('cap',a.cap);
+  if(mode==='auction')query.set('estimate',a.estimate?'1':'0');
+  if(mode==='auction2')query.set('source',a.source);
+  if(!bd.querySelector('.ar38'))bd.innerHTML='<div class="mw-note">正在读取本地存档…</div>';
+  mwMet(id,'计算中…');
+  return api('/api/'+mode+'/history?'+query,AbortSignal.timeout(15000)).then(function(d){
+    if(seq!==a.seq)return;
+    if(!d||!d.ok||!Array.isArray(d.stats))throw new Error((d&&(d.error||d._err))||'未取得战绩数据');
+    a.pick=d.pick;
+    aucHisPaint(d,a);
+  }).catch(function(err){
+    if(seq!==a.seq)return;
+    mwMet(id,'读取失败');
+    bd.innerHTML='<div class="mw-note">'+_mwEsc(err.message)+' <button>重试</button></div>';
+    bd.querySelector('button').onclick=function(){aucHisLoad(a)};
   });
-  if(!rows.length)h+='<div class="mw-note">'+(pick?'该交易日暂无入选记录。':'暂无入选记录。双击「转强预判」扫描后按日保存。')+'</div>';
-  bd.innerHTML=h+'</div>';
-  bd.onclick=function(e){
-    var btn=e.target.closest('[data-w2day]');
-    if(btn && !btn.disabled){w2spreHisPaint(d,days,btn.getAttribute('data-w2day'));return;}
-    var row=e.target.closest('[data-code]');
-    if(row)auc2HisJump(row.getAttribute('data-code'));
-  };
-  w2spreHisRefit();
 }
-Object.assign(window,{w2spreHisCtx,w2spreHisToggle,w2spreHisOpen,w2spreHisClose,
-                     w2spreHisLoad,w2spreHisPaint,w2spreHisRefit});
-
+function aucHisPF(s){return s.no_loss?'无亏损':s.pf==null?'--':s.pf.toFixed(2)}
+function aucHisPaint(d,a){
+  var id=a.id||'auc-his-win',bd=mwBody(id),rows=d.rows||[],pre=a===PRE_HIS,strong=a===AUC2_HIS;
+  var factors={amount:'今竞价额',yamount:'昨竞价额',volume:'竞价量比',gap:'竞价涨幅'};
+  var labels=pre?{date:'选股日期',vr5:'当日量比',repair:'修复幅度',pct:'当日涨幅',zt_age:'距涨停日',cap_f:'流通市值'}:
+    strong?{tier:'昨日量比',...factors,source:'样本来源'}:{grade:'股票评级',typ:'股票类型',...factors};
+  function change(key,val){
+    a[key]=val;
+    if(key!=='pick')a.pick='合计';
+    aucHisLoad(a);
+  }
+  mwMet(id,d.sessions?d.start+' 至 '+d.end+' · '+d.sessions+' 个存档日':'暂无存档');
+  mwTabs(id,Object.keys(labels).map(k=>({key:k,label:labels[k]})),d.group,k=>change('group',k));
+  var tab=$(id+'-tabs'),active=tab.querySelector('.on');
+  if(active)tab.scrollLeft=Math.max(0,active.offsetLeft-(tab.clientWidth-active.offsetWidth)/2);
+  function menu(k,label,values){
+    return '<select aria-label="'+label+'" data-filter="'+k+'">'+values.map(pair=>
+      '<option value="'+pair[0]+'"'+(pair[0]===d[k]?' selected':'')+'>'+pair[1]+'</option>').join('')+'</select>';
+  }
+  function td(text,col,tip){
+    return '<td'+(col?' style="color:'+col+'"':'')+(tip?' title="'+_mwEsc(tip)+'"':'')+'>'+_mwEsc(text)+'</td>';
+  }
+  function pct(v,est){return td(aucHisPct(v)+(est?'*':''),_mwClr(v),est?'最新日以当日收盘价估算':'')}
+  function win(v,tip){return td(aucHisW(v),aucHisWc(v),tip)}
+  function num(v,n){return v==null?'--':fmt(v,n)}
+  function money(v){return td(num(v==null?null:v/1e4,0),null,v==null?'未记录':fmt(v,0)+' 元')}
+  function head(cols){
+    return '<table><thead><tr>'+cols.map(s=>'<th'+(s==='股票'?' style="text-align:left"':'')+'>'+s.replace(/^(.{2})(.{2})$/,'$1<wbr>$2')+'</th>').join('')+'</tr></thead><tbody>';
+  }
+  var t=d.total,extra=pre?'转强 '+(t.signals?t.hits+'/'+t.signals:'--'):strong?'补录 '+d.pads:'估算 '+d.estimated;
+  var h='<div class="ar38"><div class="controls">'
+    +menu('days','存档区间',[[0,'全部日期'],[5,'近5日'],[10,'近10日'],[20,'近20日']])
+    +(pre?'':menu('cap','竞价涨幅',[['zt','竞价涨幅 ＜涨停'],['a3','竞价涨幅 ≤3%'],['a5','竞价涨幅 ≤5%'],['a7','竞价涨幅 ≤7%']]))
+    +(strong?menu('source','样本来源',[['all','含打板补录'],['w2s','仅转强存档'],['pad','仅打板补录']]):
+      pre?'':'<label title="仅最新存档日收盘后可暂估"><input type="checkbox" data-filter="estimate"'+(d.estimate?' checked':'')+'>含收盘估算</label>')
+    +'<span class="tail">'+t.n+(pre?' 笔次收':' 笔次开')+' · '+extra+' · 待定 '+d.pending+'</span></div>';
+  h+='<div class="scroll summary">'+head(pre?[labels[d.group],'次收笔数','次收胜率','次收均值','转强率','后开笔数','后开胜率','后开均值']:
+    [labels[d.group],'笔数','次开胜率','次开均值','盈亏比','最差单笔','次收胜率','次收均值']);
+  d.stats.concat([t]).forEach(function(s){
+    var c=s.close||{},col=d.group==='grade'?aucGradeColor(s.label):d.group==='typ'?aucHisTypeCol(s.label):'var(--tx1)';
+    if(s.label==='合计')col='var(--tx0)';
+    h+='<tr data-pick="'+_mwEsc(s.label)+'"'+(s.label===d.pick?' class="chosen"':'')+'>'
+      +(d.group==='tier'?'<td style="color:'+(s.label==='合计'?col:s.label.startsWith('1.2')?'var(--lyellow)':'var(--gold)')+'"><span class="'+(s.label==='＞1.5'?'rb-txt on':'')+'">'+_mwEsc(s.label)+'</span></td>':td(s.label,col))+td(s.n,null,'盈利 '+s.wins+' 笔'+(s.estimated?'，估算 '+s.estimated+' 笔':''))+win(s.win)+pct(s.avg)
+      +(pre?win(s.hit_rate,'命中 '+(s.hits||0)+' / 已判定 '+(s.signals||0))+td(c.n||0):
+        td(aucHisPF(s),null,'盈利合计 ÷ 亏损合计的绝对值')+pct(s.worst))
+      +win(c.win,(pre?'后日开盘':'次日收盘')+'有效样本 '+(c.n||0)+' 笔')+pct(c.avg)+'</tr>';
+  });
+  h+='</tbody></table></div><div class="caption"><b>'+_mwEsc(d.pick)+'</b>'
+    +'<span>'+(d.rows_total>rows.length?'最近 '+rows.length+' / '+d.rows_total:'逐笔 '+rows.length)+' 笔</span>'
+    +'<span class="tail">点分组看明细 · 点股票看 K 线</span></div>';
+  h+='<div class="scroll trades">'+head(pre?['日期','股票','当日量比','修复幅度','当日涨幅','距涨停日','流通市值','转强','次收','后开']:
+    ['日期','股票',strong?'昨日量比':'股票评级',strong?'来源':'类型','今竞价额','昨竞价额','竞价量比','竞价涨幅','次开','次收']);
+  rows.forEach(function(r){
+    h+='<tr data-code="'+_mwEsc(r.code)+'">'+td(r.date.slice(5),null,r.date)
+      +'<td class="stock" title="'+_mwEsc(r.code+' '+r.name)+'"><span>'+_mwEsc(r.code)+'</span>'+_mwEsc(r.name)+'</td>';
+    if(pre){
+      h+=td(num(r.vr5,2))+td(aucHisPct(r.repair))+pct(r.pct)+td(r.zt_age==null?'--':r.zt_age+'日')
+        +td(r.cap_f==null?'--':num(r.cap_f,1)+'亿')
+        +td(r.repair_hit==null?'待定':r.repair_hit?'是':'否',r.repair_hit?'var(--gold)':'var(--tx3)')+pct(r.r1c)+pct(r.r2o);
+    }else{
+      h+=(strong?td(num(r.vr5,2),r.tier==='h15'?'var(--gold)':null)+td(r.src==='pad'?'补录':'转强'):
+             td(r.grade,aucGradeColor(r.grade))+td(r.typ,aucHisTypeCol(r.typ)))
+        +money(r.amt)+money(r.yamt)+td(num(r.vr,2))+td(aucHisPct(r.apct))+pct(r.ret,r.ret!=null&&r.r1o==null)+pct(r.r1c);
+    }
+    h+='</tr>';
+  });
+  h+='</tbody></table>'+(rows.length?'':'<div class="mw-note">所选范围暂无样本</div>')+'</div>';
+  var note=pre?'选出日收盘买入 · 次收为次日收盘，后开为第二个交易日开盘 · 缺价不顺延':
+    '竞价开盘买入 · 次开 / 次收为下一交易日开盘 / 收盘 · 金额单位为万元';
+  var rule=pre?'修复幅度为收盘回到开盘所需涨幅。次日收阳且收盘不低于选出日开盘，记为转强。':
+    strong?'昨量比按前五日均量计算。补录来自打板存档，同日同股优先保留转强存档。':
+    '按现行门槛重评，剔除竞价涨停。'+(d.estimated?'* 为当日收盘估算。':'');
+  h+='<div class="foot"><span>'+note+'</span><span>'+rule+' 等权，未计费用。</span></div></div>';
+  var old=bd.querySelector('.summary'),top=old&&old.dataset.group===d.group?old.scrollTop:0;
+  bd.innerHTML=h;
+  var summary=bd.querySelector('.summary');
+  summary.dataset.group=d.group;
+  summary.scrollTop=top;
+  bd.onchange=function(e){
+    var t=e.target,k=t.dataset.filter;
+    if(k)change(k,k==='estimate'?t.checked:k==='days'?Number(t.value):t.value);
+  };
+  bd.onclick=function(e){
+    var tr=e.target.closest('tr');
+    if(!tr)return;
+    if(tr.dataset.pick)change('pick',a.pick===tr.dataset.pick?'合计':tr.dataset.pick);
+    else if(tr.dataset.code)aucHisJump(tr.dataset.code);
+  };
+}
 
 // ---------------------------------------------------------------- ① 热榜
 // v2.289 (2026-11-12 用户 m13190): 「删掉『板块热度』, 以后这里只保留同花顺热榜」
@@ -13848,6 +13904,11 @@ function renderTable(filter){
       return true;
     });
     window._v461ZtHidden = _ztHid;
+    if(mode==='auction'){
+      var rank=document.querySelector('#auction-bar .auc-rank');
+      aucGradeView={source:scanResults,html:aucGradeCounts(rows)};
+      if(rank&&rank.innerHTML!==aucGradeView.html)rank.innerHTML=aucGradeView.html;
+    }
   }
   window._rowsShown=rows.length;   // v2.96: 供 loadMoreRows 用, 别拿未过滤的 scanResults.length
   // v2.48: 「涨停」列 — 数据未就绪时首拉一次 (后端盘中TTL/盘后当日缓存, 成本受控);
@@ -13885,6 +13946,7 @@ function renderTable(filter){
   }
   // 排序
   rows.sort(function(a,b){
+    if(mode==='auction'&&sortCol==='aucGrade')return aucGradeCompare(a,b);
     var av=a[sortCol],bv=b[sortCol];
     if(mode==='w2spre' && sortCol==='body481' && (av==null||bv==null))return av==null?(bv==null?0:1):-1;
     if(mode==='w2spre' && sortCol && sortCol.indexOf('w2_')===0){
@@ -14114,6 +14176,7 @@ function renderTable(filter){
       }
       else if(_vtx==='观察')                 vCol='var(--tx2)';
       else                                   vCol='var(--tx3)';
+      if(mode==='auction'&&r.rating_v)vCol=aucGradeColor(_vtx);
       // v2.421 (2026-11-30 用户 m15136): 染色改成回测分档, 与主推区间(仍 4.5%~6%)解耦
       //   1~3% 绿 / 3~5% 红 / 5~8% 中性 / >=8% 金  —— 详见 aucApCol()
       var apCol=aucApCol(r.auct_pct);
@@ -14276,7 +14339,19 @@ function renderTable(filter){
       }
       try{ r.sector_par=(typeof IND_PARENT!=='undefined'?(IND_PARENT[r.sector||'']||''):''); }catch(e){ r.sector_par=''; }
       _aucTipRows[r.code]=r;   // v2.420: 结论列浮窗用 (按代码取整行, 过滤后行号会变)
-      var _nameTd='<td data-bs-mcap="'+r.code+'"'+((_arbT||(_isA2R&&_a2v&&_a2v.rb))?' class="rainbow"':'')+(_arbTip?(' data-bs-tip="'+escAttr(_arbTip)+'"'):'')+' style="'+_arbS+'">'+r.name+'</td>';
+      var nameClass=(_arbT||(_isA2R&&_a2v&&_a2v.rb))?'rainbow':'';
+      if(!_isA2R&&r.rating_v){
+        if(_ttW2){
+          nameClass=_ttRb?'rainbow':'';
+          _arbS=_ttRb?'':'color:var(--gold);font-weight:700';
+          _arbTip='弱转强 · 昨五日量比 '+fmt(_w2v,2)+(_ttRb?'（彩虹）':'（金色）');
+        }
+        if(_vtx==='核心'){
+          nameClass+=' auc-core';_arbS='';
+          _arbTip=r.rating_reason+(_ttW2?' · '+_arbTip:'');
+        }else if(_vtx==='回避'){_arbS='color:var(--tx3)';_arbTip=r.rating_reason;}
+      }
+      var _nameTd='<td data-bs-mcap="'+r.code+'" class="'+nameClass+'"'+(_arbTip?(' data-bs-tip="'+escAttr(_arbTip)+'"'):'')+' style="'+_arbS+'">'+escAttr(r.name||'--')+'</td>';
       /* ★ v2.464: 第13列按模式分叉 —— 竞价转强是单值「昨VR5」, 打板仍是「结论/类型」双档 */
       var _lastTd;
       if(_isA2R){
@@ -14453,7 +14528,8 @@ function renderTable(filter){
   tierPulse(mode==='ai'||mode==='smart'?1:0);  // v2.88: 涨停突破/涨停回调也是整表涨停票 (ai 每行"N板/首板" · smart 每行"1板/2板") → 不打红光, 第13列脉冲照留
   // v2.461: 竞价模式把「已拦掉的一字板」数量写出来, 免得看着票变少以为数据丢了
   var _ztHidTxt = (isAucMode(mode) && window._v461ZtHidden) ? (' · 已拦涨停开盘'+window._v461ZtHidden+'只') : '';
-  $('tbl-count').textContent=rows.length+'只 (显示'+Math.min(dispCount,rows.length)+')'+_ztHidTxt;
+  var shown=mode==='auction'&&rows.length<=dispCount?'':' (显示'+Math.min(dispCount,rows.length)+')';
+  $('tbl-count').textContent=rows.length+'只'+shown+_ztHidTxt;
   if(mode==='w2spre'&&rows.some(function(r){return !r.w2_factors})){
     $('tbl-count').textContent+=' · 旧缓存缺因子，双击重扫';
   }
@@ -14628,7 +14704,7 @@ async function updateKlineSnapshot(){
 function sortResetIfModeChanged(mode){
   if(window._sortMode===mode)return;
   window._sortMode=mode;
-  sortCol=(mode==='w2spre')?'vr5':(mode==='glue')?'sync_pct':(isAucMode(mode)?'auct_pct':((mode==='rebound')?'rebound':((mode==='wave')?'wave':'cons_score')));
+  sortCol=(mode==='w2spre')?'vr5':(mode==='glue')?'sync_pct':(isAucMode(mode)?(mode==='auction'?'aucGrade':'auct_pct'):((mode==='rebound')?'rebound':((mode==='wave')?'wave':'cons_score')));
   sortDir=((mode==='glue')||(mode==='rebound')||(mode==='wave'))?1:-1;
   // v2.308 (2026-11-14 用户 m17423): 模式变了就要重刷「行业/概念档位」4 个框的灰态与悬停说明。
   //   原来这两件事只在 renderTable() 里做, 而切模式 → 缓存为空时不会走 renderTable,
@@ -15202,8 +15278,8 @@ var WIN_DEF=100; // 740px 基准图宽。自适应只控制默认视窗，不改
 var _winAuto=true;
 function defaultChartBars(){
   var box=document.getElementById('chart-wrap');
-  var w=box&&box.clientWidth;
-  return w?Math.max(60,Math.min(220,Math.round(w*WIN_DEF/740))):WIN_DEF;
+  var w=box&&box.clientWidth, scale=typeof lgUIScale==='number'?lgUIScale:1;
+  return w?Math.max(60,Math.min(220,Math.round(w*WIN_DEF/(740*scale)))):WIN_DEF;
 }
 function resizeDefaultRange(){
   if(!_winAuto||_winLock||_winFresh||!ch||!kd||chartMode!=='kline')return;
@@ -15286,6 +15362,48 @@ function limitOf(i){
   return null;
 }
 
+// 只排左侧的峰线、止损价文字。按当前坐标错开相近标签，保留线本身的 yAxis 和价格精度。
+var lgLabelTimer=0,lgLabelOffsets=new WeakMap();
+function lgFitPriceLabels(){
+  if(lgUIScale<=1 || !ch || !kd || chartMode!=='kline' || !kd.draw_lines)return;
+  clearTimeout(lgLabelTimer);
+  var chart=ch;
+  lgLabelTimer=setTimeout(function(){
+    if(chart!==ch||chart.isDisposed()||chartMode!=='kline'||_klRev||_klOvT)return;
+    var lines=buildDrawLines(), tags=[], gap=lgPx(12);
+    var bottom=chart.getHeight()-KL_GRID0_BOTTOM;
+    lines.forEach(function(item){
+      if(!item.label || item.label.position!=='start' || !Number.isFinite(item.yAxis))return;
+      var y=chart.convertToPixel({yAxisIndex:0},item.yAxis);
+      if(Number.isFinite(y)&&y>=9&&y<=bottom+1)tags.push({label:item.label,y:y});
+    });
+    tags.sort(function(a,b){return a.y-b.y});
+    // 按间距合并会相撞的相邻组。原位置减去序号乘间距后，组中心须单调递增。
+    var bands=[];
+    tags.forEach(function(t,i){
+      var level=t.y-i*gap, n=1;
+      while(bands.length && bands[bands.length-1].level>level){
+        var prev=bands.pop();
+        level=(prev.level*prev.n+level*n)/(prev.n+n);
+        n+=prev.n;
+      }
+      bands.push({level:level,n:n});
+    });
+    var i=0;
+    bands.forEach(function(b){
+      var top=Math.max(10,Math.min(bottom-(tags.length-1)*gap,b.level));
+      for(var j=0;j<b.n;j++,i++){
+        var dy=Math.round(top+i*gap-tags[i].y);
+        if(dy)tags[i].label.offset=[0,dy];
+      }
+    });
+    var offsets=tags.map(function(t){return t.label.offset?t.label.offset[1]:0});
+    var signature=offsets.some(Boolean)?offsets.join(','):'';
+    if(signature===(lgLabelOffsets.get(chart)||''))return;
+    lgLabelOffsets.set(chart,signature);
+    chart.setOption({series:[{id:'k',markLine:{symbol:'none',data:lines}}]},{silent:true});
+  },60);
+}
 function buildDrawLines(){
   var _ls = [];
   try{ _ls = buildDrawLinesCore() || []; }catch(e){ _ls = []; }
@@ -15327,7 +15445,7 @@ function buildDrawLinesCore(){
         coord:[wl.adate,wl.alow], symbol:'none',
         name:'趋势线',
         lineStyle:{color:_c,width:2,type:'solid'},
-        label:{show:true,position:'start',color:_c,fontSize:9,
+        label:{show:true,position:'start',color:_c,fontSize:lgPx(9),
           formatter:'趋势线 '+wl.alow+' → '+_ye+'  '+(+wl.slope||0).toFixed(3)+'%/日'}
       },{
         coord:[_xe,_ye], symbol:'none',
@@ -15337,7 +15455,7 @@ function buildDrawLinesCore(){
       if(typeof _lv==='number'){
         lines.push({name:'线值',yAxis:_lv,
           lineStyle:{color:_c,width:1,type:'dashed',opacity:.55},
-          label:{position:'end',formatter:'线 '+_lv,color:_c,fontSize:9}});
+          label:{position:'end',formatter:'线 '+_lv,color:_c,fontSize:lgPx(9)}});
       }
     }
     if(rngStart!=null){
@@ -15374,24 +15492,24 @@ function buildDrawLinesCore(){
   var _keepStop=function(v){ return !(_curPx>0 && +v>_curPx); };   // 止损价 > 现价 ⇒ 不画
   if(lp){
     lines.push({name:'峰①',yAxis:lp,lineStyle:{color:TH.dn,width:1,type:'dashed'},
-      label:{position:'start',formatter:'峰① '+lp,color:TH.dn,fontSize:9}});
+      label:{position:'start',formatter:'峰① '+lp,color:TH.dn,fontSize:lgPx(9)}});
   }
   if(iso){
     lines.push({name:'峰②',yAxis:iso,lineStyle:{color:TH.cyan,width:1,type:'dotted'},
-      label:{position:'start',formatter:'峰② '+iso,color:TH.cyan,fontSize:9}});
+      label:{position:'start',formatter:'峰② '+iso,color:TH.cyan,fontSize:lgPx(9)}});
     if(_keepStop(Math.round(iso*0.95*1000)/1000)){
     lines.push({name:'止①',yAxis:Math.round(iso*0.95*1000)/1000,
       lineStyle:{color:TH.gold,width:1},
-      label:{position:'start',formatter:'止① '+Math.round(iso*0.95*1000)/1000,color:TH.gold,fontSize:9}});
+      label:{position:'start',formatter:'止① '+Math.round(iso*0.95*1000)/1000,color:TH.gold,fontSize:lgPx(9)}});
     }
   }else if(lp&&_keepStop(Math.round(lp*0.95*1000)/1000)){
     lines.push({name:'止①',yAxis:Math.round(lp*0.95*1000)/1000,
       lineStyle:{color:TH.gold,width:1},
-      label:{position:'start',formatter:'止① '+Math.round(lp*0.95*1000)/1000,color:TH.gold,fontSize:9}});
+      label:{position:'start',formatter:'止① '+Math.round(lp*0.95*1000)/1000,color:TH.gold,fontSize:lgPx(9)}});
   }
   if(kd.draw_lines.turtle_stop&&_keepStop(kd.draw_lines.turtle_stop)){
     lines.push({name:'止②',yAxis:kd.draw_lines.turtle_stop,lineStyle:{color:TH.up,width:1},
-      label:{position:'start',formatter:'止② '+kd.draw_lines.turtle_stop,color:TH.up,fontSize:9}});
+      label:{position:'start',formatter:'止② '+kd.draw_lines.turtle_stop,color:TH.up,fontSize:lgPx(9)}});
   }
   // v2.34b 区间端点竖线: 纯竖线无标签无两端标记 (起绿/终红), 画面线多防乱
   if(rngStart!=null){
@@ -15547,11 +15665,12 @@ function buildTipText(i){
 // 主图顶部固定 10px、**不写 height** ⇒ 窗口的富余全给主图(用户选的就是这条)。
 // ⚠ 这几个数被 ECharts option 与「区间选点」命中判定**共用**，别再各自写死一份。
 // ⚠ 别把颜色常量搬回这里: HIST_BENCH 是顶层代码、TH 必须更早(原因见文件顶部)。
-var KL_SLIDER_BOTTOM=6, KL_SLIDER_H=28, KL_VOL_H=150, KL_LABEL_BAND=16;
+var KL_SLIDER_BOTTOM=6, KL_SLIDER_H=lgPx(28), KL_VOL_H=150, KL_LABEL_BAND=lgPx(16);
 var KL_GRID0_BOTTOM=KL_SLIDER_BOTTOM+KL_SLIDER_H+KL_VOL_H+KL_LABEL_BAND;   // = 200
 // 基准屏仍是 150px。高度不足时量图让位给主图，量柱、日期、滑条仍逐层贴合。
 function fitVolumeGrid(height){
-  var v=height?Math.min(150,Math.max(40,Math.round(height*.24))):150;
+  var cap=typeof lgPx==='function'?lgPx(150):150;
+  var v=height?Math.min(cap,Math.max(40,Math.round(height*.24))):cap;
   if(KL_VOL_H===v)return false;
   KL_VOL_H=v;
   KL_GRID0_BOTTOM=KL_SLIDER_BOTTOM+KL_SLIDER_H+KL_VOL_H+KL_LABEL_BAND;
@@ -15560,6 +15679,7 @@ function fitVolumeGrid(height){
 function drawChart(){
   if(!kd||!chartTarget||chartMode!=='kline')return;
   var dom=$('chart-inner');
+  var px=window.lgPx||Math.round;
   fitVolumeGrid(dom.clientHeight);
   if(ch){ch.dispose()}ch=echarts.init(dom);
 
@@ -15642,7 +15762,7 @@ function drawChart(){
   // 共享十字线样式，固定左右留白、量柱零基线和缩放范围。
   var guide={color:TH.klGuide,width:1,type:'dashed',opacity:.8};
   var readout={show:true,color:'#f4f8fc',backgroundColor:TH.klBubble,
-    borderWidth:0,borderRadius:3,padding:[3,4],fontSize:10,margin:4};
+    borderWidth:0,borderRadius:3,padding:[3,4],fontSize:px(10),margin:4};
   ch.setOption({
     backgroundColor:TH.bg1,animation:false,
     // v2.13 十字线竖线贯穿K线+成交量两个grid (axisPointer link 联动双轴)
@@ -15655,16 +15775,16 @@ function drawChart(){
     // v2.100e: 底部整摞 px 锚定, 每段间距恒为常数 (算式见 drawChart 上方的 KL_* 块)
     //   ⚠ 别再写回 height:'62%' / top:'75%' —— % 跟窗口高度走, 缝隙 0.11H−20 在某些窗口下必然露出来。
     //     主图不给 height (只给 top+bottom) → 富余全归它, 这才是"主图变大"。
-    grid:[{left:55,right:klRightInset(),top:10,bottom:KL_GRID0_BOTTOM},
-          {left:55,right:klRightInset(),bottom:KL_SLIDER_BOTTOM+KL_SLIDER_H,height:KL_VOL_H}],
+    grid:[{left:px(55),right:klRightInset(),top:10,bottom:KL_GRID0_BOTTOM},
+          {left:px(55),right:klRightInset(),bottom:KL_SLIDER_BOTTOM+KL_SLIDER_H,height:KL_VOL_H}],
     xAxis:[{type:'category',data:kd.dates,gridIndex:0,axisLine:{lineStyle:{color:TH.bd}},
-      axisLabel:{color:TH.klAxis,fontSize:9,margin:5,hideOverlap:true},axisTick:{show:false},
+      axisLabel:{color:TH.klAxis,fontSize:px(9),margin:5,hideOverlap:true},axisTick:{show:false},
       axisPointer:{type:'line',lineStyle:guide,label:{show:false}}},
       {type:'category',data:kd.dates,gridIndex:1,axisLine:{lineStyle:{color:TH.bd}},
         axisLabel:{show:false},axisTick:{show:false},
         axisPointer:{type:'line',lineStyle:guide,label:readout}}],
     yAxis:[{type:'value',scale:true,splitNumber:4,gridIndex:0,
-      axisLine:{lineStyle:{color:TH.bd}},axisLabel:{color:TH.klAxis,fontSize:9,margin:6,hideOverlap:true},
+      axisLine:{lineStyle:{color:TH.bd}},axisLabel:{color:TH.klAxis,fontSize:px(9),margin:6,hideOverlap:true},
       splitLine:{lineStyle:{color:TH.split,opacity:.72}},
       axisPointer:{type:'line',lineStyle:guide,label:Object.assign({},readout,{precision:2})}},
       // v2.35 (2026-09-03): 量柱轴去 scale:true — 柱高必须正比数值(0起),
@@ -15674,7 +15794,7 @@ function drawChart(){
     dataZoom:[{type:'slider',xAxisIndex:[0,1],height:KL_SLIDER_H,bottom:KL_SLIDER_BOTTOM,
       start:_winR.s,end:_winR.e,                       // v2.92: 视窗记忆 (不再是恒定"最后100根")
       backgroundColor:TH.dzBg,borderColor:TH.bd,borderRadius:3,
-      fillerColor:TH.klSelect,textStyle:{color:TH.klAxis,fontSize:9},
+      fillerColor:TH.klSelect,textStyle:{color:TH.klAxis,fontSize:px(9)},
       dataBackground:{lineStyle:{color:TH.klAxis,opacity:.6,width:1},areaStyle:{color:TH.klAxis,opacity:.09}},
       selectedDataBackground:{lineStyle:{color:TH.cyan,width:1},areaStyle:{color:TH.cyan,opacity:.2}},
       moveHandleSize:4,moveHandleStyle:{color:TH.klAxis,opacity:.65},
@@ -15684,6 +15804,10 @@ function drawChart(){
   });
   // v2.92: 拖/缩后 ECharts 发 dataZoom → 记下视窗 (下一次重绘照它画, 不再归位到最后100根)
   try{ch.on('dataZoom',_winSave);}catch(e){}
+  if(window.lgUIScale>1){
+    ch.on('dataZoom',lgFitPriceLabels);
+    if(_showML)lgFitPriceLabels();
+  }
   // v2.14e 永久显示: 移除点击开关, 重绘后默认显示最新一根
   setTip(kd.dates.length-1);
 }
@@ -15771,7 +15895,10 @@ var KL_DEN_COLOR = '#F97316';     /* TSP LEVEL_GROUPS 里 sr(压力支撑) 组�
 var KL_DEN_OPACITY = 0.7;         /* TSP LEVEL_LINE_OPACITY */
 var KL_DEN_LBL = '#F97316';
 var KL_DEN_GUTTER = 78;   // 只在显示成交密集区时预留，足够展示 POC 和两位小数价位
-function klRightInset(){return klDensity ? KL_DEN_GUTTER : 15;}
+function klRightInset(){
+  var scale=window.lgUIScale||1;
+  return klDensity ? Math.round(KL_DEN_GUTTER*scale) : scale>1 ? Math.round(28*scale) : 15;
+}
 
 function klDensitySyncBtn(){
   var b = document.getElementById('btn-density');
@@ -15882,6 +16009,7 @@ function klDensityPrices(ch){
 function klDensityMarkData(prices, span, plotPx){
   var out = [];
   if(!prices || !prices.length) return out;
+  var scale=window.lgUIScale||1;
   var plot = +(plotPx || 430);
   var perPx = (span > 0) ? (span / plot) : 0;
   var placed = [];
@@ -15891,7 +16019,7 @@ function klDensityMarkData(prices, span, plotPx){
     var showLbl = true;
     if(perPx > 0){
       for(var j = 0; j < placed.length; j++){
-        if(Math.abs(placed[j] - p.value) / perPx < 12){ showLbl = false; break; }
+        if(Math.abs(placed[j] - p.value) / perPx < 12*scale){ showLbl = false; break; }
       }
     }
     if(showLbl) placed.push(p.value);
@@ -15902,7 +16030,7 @@ function klDensityMarkData(prices, span, plotPx){
       lineStyle: {color: col, width: 1, type: 'dashed', opacity: p.strong ? KL_DEN_OPACITY : 0.85},
       label: {
         show: showLbl, position: 'end', distance: 4,
-        color: KL_DEN_LBL, fontSize: 9, fontWeight: p.strong ? '600' : '400',
+        color: KL_DEN_LBL, fontSize: Math.round(9*scale), fontWeight: p.strong ? '600' : '400',
         formatter: (p.strong ? 'POC ' : '密集 ') + p.value.toFixed(2)
       }
     });
@@ -16097,9 +16225,9 @@ function drawM5Chart(){
     // v2.94s 十字虚线: link 把竖线联到两个grid —— 鼠标停在哪根K上, 竖线一路贯到下面的量柱,
     //   一眼对上"这根K ↔ 这根量"。日K图(v2.13)早就这么干了, 5分图当初漏了。
     axisPointer:{link:[{xAxisIndex:'all'}]},
-    grid:[{left:44,right:52,top:14,height:'62%'},{left:44,right:52,top:'72%',height:'18%'}],
+    grid:[{left:lgPx(44),right:lgPx(52),top:14,height:'62%'},{left:lgPx(44),right:lgPx(52),top:'72%',height:'18%'}],
     tooltip:{trigger:'axis',backgroundColor:TH.tipBg,borderColor:TH.bd2,
-      textStyle:{fontSize:9,color:TH.tipTx},
+      textStyle:{fontSize:lgPx(9),color:TH.tipTx},
       axisPointer:{type:'cross',lineStyle:{color:TH.apLine,width:1,type:'dashed'}},
       formatter:function(ps){
         var i=ps[0].dataIndex, x=bars[i];
@@ -16110,11 +16238,11 @@ function drawM5Chart(){
           +'<br/>量 '+Math.round(x.v)+'手';
       }},
     xAxis:[{type:'category',data:times,gridIndex:0,boundaryGap:true,
-      axisLabel:{color:TH.tx2,fontSize:8,interval:11},
+      axisLabel:{color:TH.tx2,fontSize:lgPx(8),interval:11},
       axisLine:{lineStyle:{color:TH.bd}},axisTick:{show:false},
       // v2.94s: 时刻读数在这条轴上(xAxis[1]不显标签), 所以十字线的时间标签挂这里
       axisPointer:{type:'line',lineStyle:{color:TH.apLine,width:1,type:'dashed'},
-        label:{show:true,color:TH.apLblFg,fontSize:8,
+        label:{show:true,color:TH.apLblFg,fontSize:lgPx(8),
           backgroundColor:TH.apLblBg,borderColor:TH.apLblBg}}},
       {type:'category',data:times,gridIndex:1,boundaryGap:true,
        axisLabel:{show:false},axisTick:{show:false},axisLine:{lineStyle:{color:TH.bd}},
@@ -16122,10 +16250,10 @@ function drawM5Chart(){
        axisPointer:{type:'line',lineStyle:{color:TH.apLine,width:1,type:'dashed'},
          label:{show:false}}}],
     yAxis:[{type:'value',scale:true,gridIndex:0,splitNumber:4,
-      axisLabel:{color:TH.tx2,fontSize:8},axisLine:{show:false},
+      axisLabel:{color:TH.tx2,fontSize:lgPx(8)},axisLine:{show:false},
       splitLine:{lineStyle:{color:TH.split}},
       axisPointer:{type:'line',lineStyle:{color:TH.apLine,width:1,type:'dashed'},
-        label:{show:true,color:TH.apLblFg,fontSize:8,
+        label:{show:true,color:TH.apLblFg,fontSize:lgPx(8),
           backgroundColor:TH.apLblBg,borderColor:TH.apLblBg}}},
       // 量柱轴不显指针数值: 值已在浮窗"量 N手"里, 轴上再来一个反而挡柱
       {type:'value',gridIndex:1,axisLabel:{show:false},axisLine:{show:false},splitLine:{show:false},
@@ -16454,7 +16582,7 @@ function drawMinuteChart(){
 
   // 以昨收为中心上下对称; interval 显式给 = 5 条刻度正好落在 ±RAX / ±RAX/2 / 昨收 上
   var y0={type:'value',gridIndex:0,splitNumber:4,
-    axisLabel:{color:TH.tx2,fontSize:8,formatter:function(v){return v.toFixed(2)}},
+    axisLabel:{color:TH.tx2,fontSize:lgPx(8),formatter:function(v){return v.toFixed(2)}},
     axisLine:{show:false},splitLine:{lineStyle:{color:TH.split}},
     // v2.94v: 横线的读数统一挪到右边那条涨跌幅轴上, 这条不显 —— 否则左右各冒一个价格
     axisPointer:{type:'line',lineStyle:{color:TH.apLine,width:1,type:'dashed'},label:{show:false}}};
@@ -16467,11 +16595,11 @@ function drawMinuteChart(){
   //   没挂 series 也照样出刻度; 十字线横线的读数就挂在它身上(用户要"横线右侧端点标价格")。
   var yPct={type:'value',gridIndex:0,position:'right',
     min:-RAX,max:RAX,interval:PCT,
-    axisLabel:{color:TH.tx2,fontSize:8,
+    axisLabel:{color:TH.tx2,fontSize:lgPx(8),
       formatter:function(v){return (v>0?'+':'')+v+'%'}},
     axisLine:{show:false},axisTick:{show:false},splitLine:{show:false},
     axisPointer:{type:'line',lineStyle:{color:TH.apLine,width:1,type:'dashed'},
-      label:{show:true,color:TH.apLblFg2,fontSize:8,
+      label:{show:true,color:TH.apLblFg2,fontSize:lgPx(8),
         backgroundColor:TH.apLblBg2,borderColor:TH.dayLine,padding:[2,4],
         formatter:function(q){
           // ⚠ 这条轴的单位是**涨跌幅%**, 价格得反算: 价 = 昨收 × (1 + v/100)
@@ -16500,7 +16628,7 @@ function drawMinuteChart(){
             var col=sg.t==='buy'?TH.dn:(sg.t==='sell'?TH.up:TH.gold);
             out.push({coord:[t1,sg.price],value:sg.label,
               itemStyle:{color:col},
-              label:{formatter:sg.label,color:col,fontSize:8,
+              label:{formatter:sg.label,color:col,fontSize:lgPx(8),
                 position:sg.dy<0?'top':'bottom'}});
           }
           return out;
@@ -16524,9 +16652,9 @@ function drawMinuteChart(){
     //   鼠标停在哪一分钟, 竖线一路贯到下面的量柱, 不用来回对眼。
     axisPointer:{link:[{xAxisIndex:'all'}]},
     // ⚠ 两格的 left/right 必须一样, 否则同一个格号在上下两格里的 x 不同, 竖线就断了
-    grid:[{left:40,right:62,top:16,height:'62%'},{left:40,right:62,top:'72%',height:'18%'}],
+    grid:[{left:lgPx(40),right:lgPx(62),top:16,height:'62%'},{left:lgPx(40),right:lgPx(62),top:'72%',height:'18%'}],
     tooltip:{trigger:'axis',backgroundColor:TH.tipBg,borderColor:TH.bd2,
-      textStyle:{fontSize:9,color:TH.tipTx},
+      textStyle:{fontSize:lgPx(9),color:TH.tipTx},
       axisPointer:{type:'cross',lineStyle:{color:TH.apLine,width:1,type:'dashed'}},
       formatter:function(ps){
         if(!ps||!ps.length)return'';
@@ -16540,14 +16668,14 @@ function drawMinuteChart(){
     xAxis:[{type:'category',data:times,gridIndex:0,
       // v2.94t: 固定全天轴后不能再"每30格"打一个(会打在10:00/13:29这种半截点上), 改成整点锚。
       // 11:30 和 13:00 是相邻两格, 各打一个必重叠 → 合并成 "11:30/13:00"
-      axisLabel:{color:TH.tx2,fontSize:8,
+      axisLabel:{color:TH.tx2,fontSize:lgPx(8),
         interval:function(i,v){return v==='09:30'||v==='10:30'||v==='11:30'
           ||v==='14:00'||v==='15:00'||v==='15:30'},
         formatter:function(v){return v==='11:30'?'11:30/13:00':v}},
       axisLine:{lineStyle:{color:TH.bd}},axisTick:{show:false},
       // v2.94v: 时刻读数挂在这条轴上 (xAxis[1] 不显标签 —— 否则同一时刻两个标签叠一起)
       axisPointer:{type:'line',lineStyle:{color:TH.apLine,width:1,type:'dashed'},
-        label:{show:true,color:TH.apLblFg,fontSize:8,
+        label:{show:true,color:TH.apLblFg,fontSize:lgPx(8),
           backgroundColor:TH.apLblBg,borderColor:TH.apLblBg}}},
       {type:'category',data:times,gridIndex:1,axisLabel:{show:false},axisTick:{show:false},
        axisLine:{lineStyle:{color:TH.bd}},
@@ -17366,6 +17494,28 @@ function dtlSecRelink(){
 
 // ---- RESIZE ----
 // 有尺寸观察器时由下方容器回调统一处理，避免同一次变化重绘两遍。
+// 只在档位变化后按当前数据重新绘制。手调区间、锁定根数和所选股票保持原样。
+(function(){
+  var redraw;
+  window.addEventListener('resize',function(){
+    if(!lgFitUI())return;
+    KL_SLIDER_H=lgPx(28);KL_LABEL_BAND=lgPx(16);
+    KL_GRID0_BOTTOM=KL_SLIDER_BOTTOM+KL_SLIDER_H+KL_VOL_H+KL_LABEL_BAND;
+    clearTimeout(redraw);
+    redraw=setTimeout(function(){
+      if(!ch||!chartTarget)return;
+      _klRevWant=false;_klRev=null;klOvDrop();
+      if(chartMode==='m5'&&m5Data&&m5Data.bars)drawM5Chart();
+      else if(chartMode==='minute'&&minuteData)drawMinuteChart();
+      else if(chartMode==='kline'&&kd){
+        _klPendingML=false;
+        if(_winAuto&&!_winLock)_winFresh=true;
+        drawChart();
+      }
+    },100);
+  });
+})();
+
 if(!window.ResizeObserver)window.addEventListener('resize',function(){if(ch)ch.resize()});
 // v2.94x 引入; v2.100d 起**退化成双保险** —— 详情栏高度已钉死(见 #stock-detail 的 CSS),
 //   那个"内容变→容器变"的头号来源没了, 日常只剩窗口/面板变化, 上面那条 window resize 就够。
@@ -17389,6 +17539,7 @@ if(window.ResizeObserver){
           ch.setOption({grid:[{bottom:KL_GRID0_BOTTOM},{height:KL_VOL_H}]},{silent:true});
         }
         resizeDefaultRange();
+        lgFitPriceLabels();
         fitChartReadout($('kline-tip'));
       }
     }).observe(document.getElementById('chart-wrap'));
@@ -17397,7 +17548,7 @@ if(window.ResizeObserver){
 
 // ---- Column Resize (表头拖拽调整列宽 + 记忆) ----
 (function(){
-  var th=null, startX=0, startW=0;
+  var th=null, startX=0, startW=0, dragZoom=1;
 
   // 恢复上次保存的列宽
   try{
@@ -17422,7 +17573,9 @@ if(window.ResizeObserver){
     if(el.tagName!=='TH')return;
     var rect=el.getBoundingClientRect();
     if(e.clientX>rect.right-8){
-      th=el; startX=e.clientX; startW=rect.width;
+      // 鼠标与 DOMRect 为视口像素，宽度保存为列所在布局的 CSS 像素。
+      dragZoom=el.closest('#pnl-ctr')?lgUIScale:1;
+      th=el; startX=e.clientX; startW=rect.width/dragZoom;
       e.preventDefault();
       document.body.style.cursor='col-resize';
       document.body.style.userSelect='none';
@@ -17437,9 +17590,8 @@ if(window.ResizeObserver){
       }
       return;
     }
-    var diff=e.clientX-startX;
-    th.style.width=(startW+diff)+'px';
-    th.style.minWidth=(startW+diff)+'px';
+    var diff=(e.clientX-startX)/dragZoom;
+    th.style.width=th.style.minWidth=Math.max(1,startW+diff)+'px';
   });
   document.addEventListener('mouseup',function(){
     if(th){saveWidths();th=null;document.body.style.cursor='';document.body.style.userSelect=''}
@@ -21480,8 +21632,8 @@ function stkDrawDaily(d){
     legend:{show:false,data:available.map(function(line){return line[2];}),selected:Object.assign({},stkMaVisible)},
     animation:false, backgroundColor:'transparent',
     textStyle:{color:TH.tx2, fontSize:10},
-    grid:[{left:50,right:stkDensityOn?KL_DEN_GUTTER:20,top:14,height:'64%'},
-          {left:50,right:stkDensityOn?KL_DEN_GUTTER:20,top:'80%',height:'14%'}],
+    grid:[{left:50,right:stkDensityOn?lgPx(KL_DEN_GUTTER):20,top:14,height:'64%'},
+          {left:50,right:stkDensityOn?lgPx(KL_DEN_GUTTER):20,top:'80%',height:'14%'}],
     axisPointer:{link:[{xAxisIndex:'all'}]},
     tooltip:{trigger:'axis', axisPointer:{type:'cross'},
       backgroundColor:TH.tipBg, borderColor:TH.bd, textStyle:{color:TH.tipTx, fontSize:10}},
@@ -22662,8 +22814,19 @@ var AUC_AMT_SIDE='yday';          /* 'yday' = 昨竞额(万) | 'now' = 今竞额
 var AUC_CD_LS='qt_auc_cd_side';
 var AUC_CD_SIDE='code';           /* 'code' = 代码 | 'cap' = 流通值 */
 var _lpAmtT=null, _lpAmtFired=false, _lpCdT=null, _lpCdFired=false;
-function hdrAmtApply(){ document.body.classList.toggle('hdr-am', AUC_AMT_SIDE==='now'); }
-function hdrAmtRead(){ try{ var v=localStorage.getItem(AUC_AMT_LS); if(v==='now'||v==='yday')AUC_AMT_SIDE=v; }catch(e){} }
+function hdrAmtKey(mode){return mode==='auction'?'qt_auc_grade_amt_side':AUC_AMT_LS;}
+function hdrAmtRead(mode){
+  mode=mode||window._scanMode;
+  AUC_AMT_SIDE=mode==='auction'?'now':'yday';
+  try{
+    var v=localStorage.getItem(hdrAmtKey(mode));
+    if(v==='now'||v==='yday')AUC_AMT_SIDE=v;
+  }catch(e){}
+}
+function hdrAmtApply(mode){
+  if(mode)hdrAmtRead(mode);
+  document.body.classList.toggle('hdr-am',AUC_AMT_SIDE==='now');
+}
 function hdrCdApply(){ document.body.classList.toggle('hdr-cd', AUC_CD_SIDE==='cap'); }
 function hdrCdRead(){ try{ var v=localStorage.getItem(AUC_CD_LS); if(v==='cap'||v==='code')AUC_CD_SIDE=v; }catch(e){} }
 function _lpAmtDown(ev){
@@ -22674,7 +22837,7 @@ function _lpAmtDown(ev){
   _lpAmtT=setTimeout(function(){
     _lpAmtT=null; _lpAmtFired=true;
     AUC_AMT_SIDE=(AUC_AMT_SIDE==='now')?'yday':'now';
-    try{ localStorage.setItem(AUC_AMT_LS, AUC_AMT_SIDE); }catch(e){}
+    try{ localStorage.setItem(hdrAmtKey(window._scanMode), AUC_AMT_SIDE); }catch(e){}
     hdrAmtApply();
   }, 1000);
 }
@@ -22771,7 +22934,7 @@ function aucApTip(r){
   var ap=(r&&r.auct_pct==null)?null:(+r.auct_pct);
   return '竞价涨幅 = (今开 - 昨收) / 昨收 — 9:25 集合竞价定格价, 全天不再变。'
     +'\n· 今日: '+(ap==null?'--':(fmt(ap,2)+'%'))
-    +'\n· 颜色 = 回测分档: <1% 灰 / 1~3% 绿(最优) / 3~5% 红(最差) / 5~8% 中性 / >=8% 金(须量比>=30)'
+    +(r.rating_v?'\n· 竞涨超过7%列为谨慎，竞价涨停排除。':'\n· 颜色 = 回测分档: <1% 灰 / 1~3% 绿(最优) / 3~5% 红(最差) / 5~8% 中性 / >=8% 金(须量比>=30)')
     +'\n· 单击表头 = 排序(高→低 / 低→高)'
     +'\n· **长按 1 秒** = 切换成「实体涨幅」';
 }
@@ -22796,8 +22959,8 @@ function aucAmtTip2(r){
     +'\n· 昨日竞价额 '+(ay==null?'--(只能回溯最近5个交易日)':(fmt(ay,1)+' 万 ('+fmt(ay/1e4,2)+' 亿)'))
     +'\n· 今日竞价额 '+(an==null?'--':(fmt(an,1)+' 万 ('+fmt(an/1e4,2)+' 亿)'))
     +'\n· 不是昨日全天成交额 — 全天那个看「昨总额(亿)」档'
-    +'\n· 回测(12天274只): <100万 24.2% 胜率 / 100~400万 36.9% / 400~1500万 42.3% / 1500~3000万 43.8% / >=3000万 61.9%'
-    +'\n· 与量比几乎不相关(0.05) — 独立的维度'
+    +(r.rating_v?'\n· 核心要求今竞额≥1亿元且量比≥20，潜力档金额下限为7000万元。':'\n· 回测(12天274只): <100万 24.2% 胜率 / 100~400万 36.9% / 400~1500万 42.3% / 1500~3000万 43.8% / >=3000万 61.9%'
+    +'\n· 与量比几乎不相关(0.05) — 独立的维度')
     +'\n· 单击表头 = 按当前显示的那一档排序(高→低/低→高)'
     +'\n· 长按 1 秒 = 切换「昨竞额 ⇄ 今竞额」';
 }
@@ -24577,7 +24740,7 @@ function lh2Ai(){
   LH2.aiBusy = true; LH2.aiText = ''; LH2.aiMeta = null; LH2.aiWho = '';
   var btn = $('lh2-ai-btn'), out = $('lh2-ai-out'), who = $('lh2-ai-who');
   if (btn) { btn.textContent = '复盘生成中…'; btn.disabled = true; }
-  if (out) out.innerHTML = '<div style="color:var(--tx3)">正在装配市场数据并交给 DeepSeek…（约 60~120 秒）</div>';
+  if (out) out.innerHTML = '<div style="color:var(--tx3)">正在装配市场数据并按设置顺序调用 AI…（约 60~120 秒）</div>';
   var focus = ($('lh2-focus') || {}).value || '';
   var url = '/api/recap/ai?focus=' + encodeURIComponent(focus);
   var buf = '', got = false;
