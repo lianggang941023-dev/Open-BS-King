@@ -195,6 +195,40 @@ def _board_members():
         return {}
 
 
+def _settled_stocks(lines,force):
+    # 同一只股票的尾部只读一次，四个档位共用；市值或日线变化只替换对应项。
+    sig = _cc.stamp('daily','sector')
+    old = {} if force else _cc.previous('top5_stocks')
+    stocks = {}
+    tickers = SK.tickers() or {}
+    allowed = set(tickers)
+    keys = _cc.file_keys()
+    latest = ''
+    for fn, tag in keys.items():
+        code = fn[:-4]
+        code = code[2:] if code[:2].isalpha() else code
+        if not code.isdigit() or (allowed and code not in allowed):
+            continue
+        item = old.get(code)
+        if not item or item.get('file') != tag:
+            try:
+                rows = _tail_rows(os.path.join(SK.DAILY_DIR,fn),_tail_bytes((250,)))
+                closes = [float(r[2]) for r in rows[-255:]]
+                if len(closes) < 6:
+                    continue
+                last = rows[-1]
+                item = dict(file=tag, date=last[0][:10], mcap=_f(last[6]) if len(last)>6 else 0.0,
+                            states={k:_status(closes,p,closes[-1]) for k,p in SK_ENGINE_LINES.items()})
+            except (OSError,ValueError,IndexError):
+                continue
+        latest = max(latest,item['date'])
+        stocks[code] = item
+    if stocks and stocks != old and sig == _cc.stamp('daily','sector',check=True):
+        _cc.put('top5_stocks',sig,stocks)
+    return {c:dict(mcap=v['mcap'],st=v['states'][str(lines)]) for c,v in stocks.items()
+            if v['date']==latest},latest
+
+
 def build(lines='4', rt=None, force=False):
     """算一份完整的 {板块名: {'max_name','max_code','max_st','top_n','top_score'}}"""
     periods = SK_ENGINE_LINES.get(str(lines)) or (5, 10, 21, 55)
@@ -214,7 +248,13 @@ def build(lines='4', rt=None, force=False):
                 _CACHE[key]=dict(ts=now,data=data,sig=sig)
                 return data
     with _LOCK:
-        stocks, latest = _scan_stocks(periods, rt)
+        if not force and not rt and (_CACHE.get(key) or {}).get('sig') == sig:
+            return _CACHE[key]['data']
+        if not rt and _cc.session() and str(lines) in SK_ENGINE_LINES and (
+                os.path.normcase(os.path.abspath(SK.DAILY_DIR)) == os.path.normcase(os.path.abspath(_cc.daily_dir()))):
+            stocks, latest = _settled_stocks(lines,force)
+        else:
+            stocks, latest = _scan_stocks(periods,rt)
         if not stocks:
             return {}
         try:

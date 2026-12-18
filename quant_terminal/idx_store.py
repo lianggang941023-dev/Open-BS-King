@@ -105,6 +105,7 @@ PAIRS = (
 FEATURE_CODES = tuple(sorted({c for a, b, _ in PAIRS for c in (a, b)}))
 
 _LK = threading.RLock()
+_MEM_LOCK = threading.Lock()
 _MEM = {}          # code -> {'ts': epoch, 'rows': [...]}   进程内一层缓存
 _MEM_TTL = 600.0   # 10 分钟；文件变了会靠 mtime 失效，见 _disk_mtime
 _MTIME = {}        # code -> 落盘 mtime，用来判断内存缓存是否过期
@@ -152,7 +153,7 @@ def _fpath(code):
 
 def _disk_mtime(code):
     try:
-        return os.path.getmtime(_fpath(code))
+        return os.stat(_fpath(code)).st_mtime_ns
     except OSError:
         return 0.0
 
@@ -164,12 +165,12 @@ def load(code):
     if not code:
         return []
     mt = _disk_mtime(code)
-    with _LK:
+    with _MEM_LOCK:
         c = _MEM.get(code)
-        if c and c.get('ts') and (time.time() - c['ts'] < _MEM_TTL) and c.get('mt') == mt:
+        if c and c.get('rows') and mt and c.get('mt') == mt:
             return c['rows']
     rows = E.read_index_daily(code) or []
-    with _LK:
+    with _MEM_LOCK:
         _MEM[code] = {'ts': time.time(), 'rows': rows, 'mt': mt}
     return rows
 
@@ -179,7 +180,7 @@ def save(code, rows):
     code = (code or '').lower()
     ok = E.write_index_daily(code, rows)
     if ok:
-        with _LK:
+        with _MEM_LOCK:
             _MEM[code] = {'ts': time.time(), 'rows': rows, 'mt': _disk_mtime(code)}
     return ok
 
@@ -297,6 +298,20 @@ def _sync_overseas(code, local=None):
     return 'appended:%d' % len(add)
 
 
+def settled(code, rows, target):
+    if not rows:
+        return False
+    if _is_overseas(code):
+        from quant_terminal import overseas_index
+        target = overseas_index.settled_key(code)
+    bar = rows[-1]
+    if not target or bar.get('date','') < target:
+        return False
+    # 保留原有尾根异常自愈（误存开盘瞬间的一字报价）。
+    return not (len(rows)>1 and bar.get('open')==bar.get('close')==bar.get('high')==bar.get('low')
+                and 0 < bar.get('volume',0) < rows[-2].get('volume',0)*.10)
+
+
 def ensure(code, min_rows=0, deep=True):
     """本地缺失/行数不足 → 全量（深）回补落盘。返回最终行数。
 
@@ -386,7 +401,25 @@ def series(code, start='', end=''):
     return out
 
 
-def pair_view(a, b, limit=0):
+from quant_terminal import close_cache as _cc
+
+
+def pair_view(a,b,limit=0):
+    if limit or (a,b) not in {(x,y) for x,y,_ in PAIRS}:
+        return _make_pair(a,b,limit)
+    name = 'pair_'+a+'_'+b
+    with _cc.lock(name):
+        key = _cc.digest((_disk_mtime(a),_disk_mtime(b)))
+        hit = _cc.get(name,key)
+        if hit and hit.get('n'):
+            return hit
+        d = _make_pair(a,b)
+        if d.get('n') and key == _cc.digest((_disk_mtime(a),_disk_mtime(b))):
+            _cc.put(name,key,d)
+        return d
+
+
+def _make_pair(a, b, limit=0):
     """两组收盘价 + 比值（**从短板开始**，用户 m38119 明确要求）。
 
     a = 分子（绿线），b = 分母（红线）；ratio = a.close / b.close（金线）。
@@ -438,6 +471,28 @@ def pairs_meta():
 
 
 def list_view(limit=260):
+    # 存收盘序列与趋势指标。海外市场状态必须以当前时间为准。
+    if limit not in (2,260):
+        return _make_list(limit)
+    def token():
+        return _cc.digest([(c,_disk_mtime(c)) for c in LIST_CODES])
+    name = 'index_list_'+str(limit)
+    with _cc.lock(name):
+        key = token()
+        hit = _cc.get(name,key)
+        if hit and len(hit)==len(LIST_CODES):
+            for item in hit:
+                if _is_overseas(item['code']):
+                    from quant_terminal import overseas_index
+                    item['sess']=overseas_index.session(item['code'])
+            return hit
+        data = _make_list(limit)
+        if data and all(x.get('n') for x in data) and key==token():
+            _cc.put(name,key,data)
+        return data
+
+
+def _make_list(limit):
     """「指数一览」：登记表里 LIST_CODES 的最近 limit 根收盘 + 元信息。"""
     out = []
     for c in LIST_CODES:

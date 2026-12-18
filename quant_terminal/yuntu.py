@@ -128,11 +128,12 @@ def build(kind='industry', force=False):
     if kind not in KINDS:
         kind = 'industry'
     day=_cc.session()
-    key = '%s|%s|%s' % (kind, day or _bucket(),_cc.stamp('daily','maps'))
+    source = _cc.stamp('daily','maps')
+    key = _cc.digest((kind,day or _bucket(),source,BR.quote_stamp()))
     if day and not force:
         data=_cc.get('yuntu_'+kind,key)
         if data and data.get('g'):
-            return data
+            return dict(data,view_key=key,final_close=True)
     with _LOCK:
         c = _CACHE.get(kind)
         if (not force) and c and c['key'] == key and time.time() - c['ts'] < _TTL:
@@ -140,6 +141,8 @@ def build(kind='industry', force=False):
 
     t0 = time.time()
     fx = BR._facts()
+    if day:
+        key = _cc.digest((kind,day,source,BR.quote_stamp()))
     im, cm, pm = BR._maps()
 
     if kind == 'concept':
@@ -225,7 +228,8 @@ def build(kind='industry', force=False):
 
     with _LOCK:
         _CACHE[kind] = {'ts': time.time(), 'key': key, 'd': d}
-    if day and BR._CACHE.get('final') and d.get('g') and BR._CACHE.get('key')==_cc.version('daily','maps'):
+    if day and BR._CACHE.get('final') and d.get('g') and BR._CACHE.get('key')==_cc.version('daily','maps') and source==_cc.stamp('daily','maps'):
+        d.update(final_close=True,view_key=key)
         _cc.put('yuntu_'+kind,key,d)
     return d
 

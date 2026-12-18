@@ -189,7 +189,7 @@ def rotation(kind='industry', level=2, days=DAYS_DEF, force=False):
     days = max(DAYS_MIN, min(DAYS_MAX, days))
 
     with _ROT:
-        key=_cc.stamp('daily','maps',check=force)
+        key=_cc.stamp('bars','maps',check=force)
         ck=(kind,level,days,key)
         name='rotate_%s_%s_%s' % (kind,level,days)
         if not force:
@@ -203,7 +203,7 @@ def rotation(kind='industry', level=2, days=DAYS_DEF, force=False):
         im,cm=_maps()
         if not im:
             return {'ok':False,'error':'行业/概念映射读不到','dates':[],'columns':{},'count':0}
-        sk=(days,_cc.stamp('daily'))
+        sk=(days,_cc.stamp('bars'))
         if force or sk not in _CLOSES:
             _CLOSES.clear()
             _CLOSES[sk]=_stock_closes(days+5)
@@ -299,7 +299,7 @@ def _matrix(kind,level,days,im,cm,closes,latest,t0,ck,name):
         'latest': latest,
         'elapsed': round(time.time() - t0, 2),
     }
-    if ck[-1] == _cc.stamp('daily','maps',check=True) and keep:
+    if ck[-1] == _cc.stamp('bars','maps',check=True) and keep:
         with _LOCK:
             if len(_CACHE)>24:
                 _CACHE.clear()

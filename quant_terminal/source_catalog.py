@@ -33,6 +33,12 @@ def _paths(cfg, root=ROOT):
         items[key] = (group, label, path, pattern, note)
 
     group = '选股与战绩'
+    add('trend100', '趋势主升', archive/'scan_100', '100_[0-9]*.json', '每次扫描独立存档。收盘后 15:45 起检查自建池并补扫，按保存时的均线档位统计战绩和因子相关性。')
+    from quant_terminal.stock_profiles import NAMES
+    for mode, title in NAMES.items():
+        if mode != '100':
+            add('signal_'+mode, title, archive/('scan_'+mode), mode+'_[0-9]*.json',
+                '每次扫描独立存档。交易日 15:45 起按模式补扫，右键查看因子分组、相关性和逐日战绩。')
     add('auction', '竞价打板', archive/'scan', 'auction_[0-9]*.json', '另存 auction_latest.json，测试按日期文件计数。原始竞价记录、评级回看和转强补录')
     add('auction2', '竞价转强', archive/'scan_auction2', 'auction2_[0-9]*.json', '另存 auction2_latest.json，测试按日期文件计数。仅本模式实选，补录来自竞价打板')
     add('w2spre', '转强预判', archive/'scan_w2spre', 'w2spre_[0-9]*.json', '另存 w2spre_latest.json，测试按日期文件计数。收盘预判、次日转强和后日开盘统计')

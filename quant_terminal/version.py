@@ -952,7 +952,26 @@ def _remote_version_by_commit():
     return tag, ''
 
 
+_update_lock = threading.Lock()
+
+
 def check_update(force=False):
+    from quant_terminal import close_cache
+    with _update_lock:
+        key = close_cache.digest((GH_REPO,current(),build_date()))
+        if not force:
+            saved = close_cache.get('release_check',key)
+            if (isinstance(saved,dict) and saved.get('ok') and
+                    isinstance(saved.get('ts'),(float,int)) and
+                    0 <= time.time()-saved['ts'] < CHECK_TTL):
+                return dict(saved,cached=True)
+        data = _check_update(force)
+        if data.get('ok') and not data.get('cached') and not data.get('err'):
+            close_cache.put('release_check',key,data)
+        return data
+
+
+def _check_update(force=False):
     """检查有没有新版本。
 
     返回 dict：
@@ -981,13 +1000,13 @@ def check_update(force=False):
       现在一次全量 ls-remote（remote_info）同时拿到 head + tags。"""
     t0 = time.time()
     now = t0
+    local = current()
     with _lock:
-        if (not force) and _last['data'] is not None and (now - _last['ts']) < CHECK_TTL:
+        if (not force) and _last['data'] is not None and _last['data'].get('local')==local and 0 <= (now - _last['ts']) < CHECK_TTL:
             d = dict(_last['data'])
             d['cached'] = True
             return d
 
-    local = current()
     remote, src, err, head = '', '', '', ''
 
     # 🔴 这里**不再**要求 _is_repo()（2026-11-18）：

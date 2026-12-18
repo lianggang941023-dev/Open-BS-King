@@ -105,7 +105,7 @@ from quant_terminal import market_recap as _mrc
 from quant_terminal import regime_scan as _rg   # v2.311 市场环境
 # v2.323 (2026-11-15 用户 m22464): 结果归档 —— 竞价打板全票全字段 + 五个窗口落盘
 from quant_terminal import close_cache as _cc
-from quant_terminal import archive as _arc
+from quant_terminal import archive as _arc, trend_hist
 # v2.340 (2026-11-18 用户 m25750): 版本机制 —— VERSION 文件是唯一真源, 本模块只读
 from quant_terminal import version as _ver
 # v2.353 (2026-11-20 用户 m36569): 「大盘云图」—— 全市场板块/个股的方块树图。
@@ -1298,11 +1298,80 @@ def _recent_data_date(bd: str, days: int = 7) -> bool:
         return False
 
 
-def _trend_stamp(kind):
-    if kind=='parent':
-        return _cc.digest((_cc.ui_version(),_cc.stat(pt.PT_FILE)))
-    from quant_terminal import engine as _eng
-    return _cc.digest((_cc.ui_version(),_cc.stat(_eng.MA_BASELINE_FILE)))
+def _window_fresh(name, data):
+    day = _cc.session()
+    if not day or not isinstance(data,dict) or not data.get('view_key'):
+        return False
+    token = data['view_key']
+    if name == 'market_overview':
+        return bool(data.get('final_close') and _bov._full(data) and token==_bov._key())
+    if name.startswith('regime_'):
+        return bool(data.get('complete') and data.get('rows') and data['rows'][-1].get('date')==day
+                    and token==_cc.stamp('bars','index'))
+    if name.startswith('board_') and data.get('final_close'):
+        return token==_cc.digest((_cc.version('daily','maps'),_brd.quote_stamp()))
+    if name.startswith('yuntu_') and data.get('final_close'):
+        return token==_cc.digest((data.get('kind'),day,_cc.stamp('daily','maps'),_brd.quote_stamp()))
+    return False
+
+
+def _macro_view(force):
+    def key():
+        paths = [os.path.join(_mac.BASE_DIR,b['rel']) for b in _mac.BENCHES if b.get('rel')]
+        return _cc.digest((_mac.SCHEMA,_cc.folder(_mac.MAC_DIR,True),
+                           [_cc.stat(p) for p in paths]))
+    with _cc.lock('macro_view'):
+        token = key()
+        hit = None if force else _cc.get('macro_view',token)
+        if hit and hit.get('items'):
+            for item in hit['items']:
+                if item.get('last_date'):
+                    item['stale_days']=_mac._days_since(item['last_date'])
+            return hit
+        data = _mac.view()
+        if any(x.get('n') for x in data.get('items',[])) and token==key():
+            _cc.put('macro_view',token,data)
+        return data
+
+
+def _trend_stamp(kind, lines):
+    # 各档独立。切换另一档或滚动其它基线，不应让整个窗口失效。
+    from quant_terminal import engine as eng
+    if kind == 'parent':
+        doc = _cc.read(pt.PT_FILE)
+        slot = doc.get('lines',{}).get(eng._trend_key(eng.LINES_MAP[lines])) or {}
+        tag = (slot.get('updated_at'),slot.get('map_sig'),slot.get('basis'),slot.get('view_source'))
+    else:
+        slot = ((eng._load_ma_baseline().get(kind) or {}).get(lines) or {}).get('cur') or {}
+        tag = (slot.get('ts'),slot.get('date'),slot.get('view_source'))
+    return _cc.digest((kind,lines,tag,_cc.ui_version()))
+
+
+def _settled_trend_rows(kind, periods):
+    # 当市值/附加列变动，只补附加列，复用已验证的四档量价结果。
+    if not _cc.session():
+        return None
+    from quant_terminal import engine as eng
+    version = _cc.trend_version()
+    ready = _cc.get('trend_ready',version) or {}
+    before = _cc.stat(eng.TREND_DATA_FILE)
+    if not before[0] or list(before)!=ready.get('file'):
+        return None
+    rows = eng.trend_slot_rows(kind,periods,False)
+    if before==_cc.stat(eng.TREND_DATA_FILE) and version==_cc.trend_version():
+        return rows
+
+
+def _saved_trend(kind, lines):
+    if not _cc.session() or lines not in LINES_MAP:
+        return None
+    view = _arc.load_window('trend_'+kind+'_'+lines)
+    data = view.get('payload') or {}
+    field = {'parent':'rows','sector':'sectors','concept':'concepts'}[kind]
+    if (data.get(field) and not data.get('realtime') and data.get('basis') != 'rt'
+            and data.get('view_stamp') == _trend_stamp(kind,lines)):
+        return dict(data,cached=True,force=False)
+
 
 
 def _prewarm_all_lines(persist_ma: bool = False,skip_parent=False):
@@ -1314,8 +1383,9 @@ def _prewarm_all_lines(persist_ma: bool = False,skip_parent=False):
     global _PREWARM_FLAG
     if not persist_ma and _cc.session():
         from quant_terminal import engine as _engine
-        ready=_cc.get('trend_ready',_cc.ui_version()) or {}
+        ready=_cc.get('trend_ready',_cc.trend_version()) or {}
         if ready.get('file')==list(_cc.stat(_engine.TREND_DATA_FILE)) and _cc.stat(_engine.TREND_DATA_FILE)[0]:
+            # 心跳前 ui_lines() 是默认 4 档，不能抢跑一个未选中的慢任务。
             return
     if _PREWARM_FLAG:  # 并发 force: 第二个跳过 (同值重复计算/写盘无意义)
         return
@@ -1331,8 +1401,8 @@ def _prewarm_all_lines(persist_ma: bool = False,skip_parent=False):
         #     parent_trend 内部按 (lines, kline_last) 判新鲜度，同一根 K 线不重算。
         try:
             _pln = auto_task.ui_lines() or '4'
-            if not skip_parent:
-                _read_parent(_pln,force=True)
+            if not skip_parent and (persist_ma or not _cc.session() or auto_task.page_alive()):
+                _read_parent(_pln,force=persist_ma)
         except Exception as _e:
             _swlog('prewarm_parent_trend', _e)
     except Exception as _e:
@@ -1853,8 +1923,16 @@ def _refresh_extras(lines):
 
 def _read_parent(lines,force=False,rt=None):
     # 直接读取普通父行业窗口，后端仅在已确认新收盘批次时重建主表。
+    if not force and not rt:
+        saved=_saved_trend('parent',lines)
+        if saved:
+            return saved
     with _cc.lock('parent_views'):
-        signature=_cc.ui_version()
+        if not force and not rt:
+            saved=_saved_trend('parent',lines)
+            if saved:
+                return saved
+        signature=_cc.trend_version(parent=True)
         d=pt.parent_trend(lines,False)
         stale=(d.get('view_source')!=signature or not d.get('map_sig_ok',True))
         if force or (stale and _cc.valid_close(_cc.session())):
@@ -1868,8 +1946,8 @@ def _read_parent(lines,force=False,rt=None):
         _idx_pct_attach(d['rows'])
         _idx_regime_attach(d['rows'])
         _top5_attach(d['rows'],lines,rt)
-        if d.get('view_source')==_cc.ui_version() and not d.get('outdated'):
-            d['view_stamp']=_trend_stamp('parent')
+        if d.get('view_source')==_cc.trend_version(parent=True) and not d.get('outdated'):
+            d['view_stamp']=_trend_stamp('parent',lines)
             _arc.save_window('trend_parent_'+lines,d,force=force)
         return d
 
@@ -2206,8 +2284,13 @@ def _index_guard_loop():
                             _gkey = _ovg.settled_key(code) or today
                         except Exception:
                             _gkey = today
+                    # 盘前用上个交易日。收盘后 15:05 起必须再判断今日是否已入库。
+                    target = _gkey if _ovs else (_cc.session() or recent_wd)
+                    if _ids.settled(code,rows,target):
+                        _IDX_GUARD['synced_on'][code]=target
+                        continue
                     evn = (t >= 1505 or _ovs) and _IDX_GUARD['synced_on'].get(code) != _gkey
-                    back = (not evn) and (not paused) and rows[-1]['date'] < recent_wd
+                    back = (not evn) and (not paused) and rows[-1]['date'] < target
                     if not (evn or back):
                         continue
                     st = sync_index_daily(code)
@@ -2221,7 +2304,7 @@ def _index_guard_loop():
                         # 盘后例行(evening)noop也记账(防节假日每5分钟空转);
                         # 补缺(back)noop不记账 — 15:05盘后例行仍需机会落当日bar
                         if evn or st != 'noop':
-                            _IDX_GUARD['synced_on'][code] = today
+                            _IDX_GUARD['synced_on'][code] = _gkey
                 except Exception as e:
                     print(f'[index_guard] {code}: {e!r}', file=sys.stderr)
         except Exception as e:
@@ -2296,6 +2379,172 @@ def _m4_bulk(rows):
             continue
     return rows
 # <<< M4 END
+
+
+def _build_trend_pool(engine, mode, progress=None, guard=None):
+    """前台与盘后扫描共用同一建池入口。"""
+    engine.ind_map, engine.con_map = load_industry_concept_maps()
+    engine.pool = build_pool_conds(mode, progress_callback=progress)
+    if guard:
+        guard()
+    for code, info in engine.pool.items():
+        num = code[2:] if code.startswith(('SZ', 'SH')) else code
+        info['sector'] = engine.ind_map.get(num, '')
+        info['concept'] = engine.con_map.get(num, '')
+    return len(engine.pool)
+
+
+def _archive_trend(engine, results, pool, lines, pool_size, *, source, guard, started,
+                   mode='100', data_date=None, combos=None):
+    # 不走 scan_cache，避免前端分页、500 条上限和盘中回写。保留每份波段口径。
+    meta = {}
+    if mode in trend_hist.profiles.TREND:
+        coverage = engine.trend_coverage
+    else:
+        pool = 'auto'  # 非趋势模式固定自建池，忽略上次趋势界面保留的股池开关。
+        if mode in ('ai','dragon'):
+            pool_size = getattr(engine, 'breakout_pool_size', 0)
+            meta['provider'] = getattr(engine, 'limit_source', {}).get('provider', '')
+        # 非实时逐股取价模式，按实际扫描的数据池判断来源是否可用。
+        if mode == 'smart' and not pool_size and getattr(engine, 'pullback_scanned', 0):
+            pool_size = engine.pullback_scanned
+        coverage = {'pool': int(pool_size or 0), 'quoted': int(pool_size or 0)}
+        meta['coverage_basis'] = 'source_pool'
+    if mode == 'wave':
+        if not combos or set(combos) != set(trend_hist.profiles.LANES['wave']):
+            raise ValueError('波段口径不全')
+        results = [r for rows in combos.values() for r in rows]
+    rows = []
+    for item in results:
+        summary = QuantHandler._summarize_result(None, dict(item), mode=mode, lines=lines)
+        lane = item['combo_key'] if mode == 'wave' else item['group'] if mode == 'dragon' else ''
+        rows.append(trend_hist.capture(item, summary, mode, lane, data_date))
+    guard()
+    if data_date and started.hour >= 15 and (started.hour, started.minute) >= (15,7):
+        if data_date != started.date().isoformat():
+            pool_size = 0
+    return trend_hist.record(rows, pool, lines, coverage, pool_size=pool_size,
+                             source=source, guard=guard, now=started, mode=mode, meta=meta,
+                             holiday=started.hour < 16 and ds.is_holiday())
+
+
+def _trend_eod_ready(now):
+    """在盘后个股和指数数据都到齐后才能补扫，不向过去的交易日补造样本。"""
+    day = now.date().isoformat()
+    if now.weekday() >= 5 or (now.hour, now.minute) < (15, 45):
+        return False
+    if day not in trend_hist.signal_returns.calendar(BASE_DIR, now):
+        return False
+    if UPDATE_STATE.get('running') or SNAP_CSV_LOCK.locked():
+        return False
+    daily = trend_hist.signal_returns.daily_dir(BASE_DIR)
+    fresh = 0
+    for code in ('SH600000', 'SZ000001', 'SH600519', 'SZ000333', 'SH601398'):
+        path = daily / (code + '.csv')
+        try:
+            with path.open('rb') as f:
+                f.seek(max(0, path.stat().st_size - 512))
+                if f.read().rstrip().splitlines()[-1][:10] == day.encode('ascii'):
+                    fresh += 1
+        except (OSError, IndexError):
+            continue
+    return fresh >= 3
+
+
+def _trend_eod_once(now, lines, mode='100'):
+    # 独立实例。前台一有扫描就让路，不发 SSE、不更新上次扫描、也不调用 QQ。
+    scan_id = SCAN_STATE.get('scan_id')
+    def guard(*args):
+        if (SCAN_STATE.get('running') or SCAN_STATE.get('scan_id') != scan_id
+                or UPDATE_STATE.get('running') or SNAP_CSV_LOCK.locked()
+                or datetime.now().date() != now.date()):
+            raise _ScanCancelled()
+    guard()
+    engine = QuantEngine()
+    engine.mh_lines = lines
+    data_date = combos = None
+    if mode in trend_hist.profiles.TREND:
+        size = _build_trend_pool(engine, mode, guard, guard)
+        guard()
+        if not size:
+            return False
+        results = engine.scan(mode=mode, progress_callback=guard)
+        if not engine.trend_coverage['quoted']:
+            return False
+    elif mode in ('rebound','wave'):
+        if mode == 'wave':
+            from quant_terminal import wave_scan
+            raw = wave_scan.scan(progress_callback=guard, all_combos=True)
+            combos = wave_scan.to_scan_rows_all(raw)
+            results = [r for batch in combos.values() for r in batch]
+        else:
+            from quant_terminal import rebound_scan
+            raw = rebound_scan.scan(progress_callback=guard)
+            results = rebound_scan.to_scan_rows(raw)
+        guard()
+        data_date = raw.get('date')
+        size = raw.get('n_total', 0)
+        _m4_bulk(results)
+    else:
+        engine.ind_map, engine.con_map = load_industry_concept_maps()
+        engine.calc_sector_returns_all()
+        guard()
+        if mode == 'ai':
+            results = engine.scan_limit_breakout(progress_callback=guard)
+            size = engine.breakout_pool_size
+        elif mode == 'dragon':
+            # 仅归档，不触碰涨停池历史 CSV。
+            results = engine.scan_dragon(progress_callback=guard, save_history=False)
+            size = engine.breakout_pool_size
+        elif mode == 'smart':
+            results = engine.scan_limit_pullback(progress_callback=guard)
+            size = engine.pullback_pool_size
+        elif mode == 'glue':
+            results = engine.scan_ma_glue(progress_callback=guard)
+            size = engine.glue_pool_size
+        else:
+            raise ValueError(mode)
+    guard()
+    return _archive_trend(engine, results, 'auto', lines, size, source='eod', mode=mode,
+                          guard=guard, started=now, data_date=data_date, combos=combos)['usable']
+
+
+def _trend_eod_loop():
+    """只补当天未完成的模式。串行运行，前台有操作时让路，每模式独立重试。"""
+    date_key, attempts, retry_at, done = '', {}, {}, set()
+    time.sleep(30)
+    while True:
+        mode = None
+        try:
+            now = datetime.now()
+            day = now.date().isoformat()
+            if day != date_key:
+                date_key, attempts, retry_at, done = day, {}, {}, set()
+            waiting = [m for m in trend_hist.profiles.NAMES if m in SCAN_MODES and m not in done
+                       and attempts.get(m,0)<3 and time.monotonic()>=retry_at.get(m,0)]
+            if waiting and not SCAN_STATE.get('running') and _trend_eod_ready(now):
+                mode = waiting[0]
+                if trend_hist.has_close(day, mode=mode):
+                    done.add(mode)
+                    continue
+                try:
+                    lines = auto_task.ui_lines() if auto_task.page_alive() else portable.load().get('qt_lines')
+                except Exception:
+                    lines = None
+                attempts[mode] = attempts.get(mode,0) + 1
+                retry_at[mode] = time.monotonic() + 600
+                if _trend_eod_once(now, _norm_lines(lines), mode):
+                    done.add(mode)
+                else:
+                    _swlog('signal_eod_'+mode, '补扫未获有效行情或当日日线')
+        except _ScanCancelled:
+            attempts[mode] = max(0, attempts.get(mode,0)-1)
+            retry_at[mode] = time.monotonic()+90
+        except Exception as exc:
+            _swlog('signal_eod_'+str(mode), exc)
+            if mode:
+                retry_at[mode] = time.monotonic()+600
+        time.sleep(3 if mode else 90)
 
 
 def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
@@ -2584,7 +2833,9 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
             SCAN_STATE['total'] = SCAN_STATE['pool_size']
             # 六口径全量行数据 (每行都过一遍 _summarize_result, 与 /api/scan/result 同构)
             _wc = {}
-            for _k, _rows in (_WAV.to_scan_rows_all(_wav) or {}).items():
+            _wave_rows = _WAV.to_scan_rows_all(_wav) or {}
+            _m4_bulk([r for batch in _wave_rows.values() for r in batch])
+            for _k, _rows in _wave_rows.items():
                 _wc[_k] = {'rows': [QuantHandler._summarize_result(None, r) for r in _rows]}
             SCAN_STATE['wave_combos'] = _wc
             SCAN_STATE['wave_info'] = {
@@ -2603,14 +2854,7 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
             results = engine.scan_dragon(progress_callback=on_progress)
         elif pool == 'auto' and mode in ('100', '55', '20'):
             # v2.31: 自建池 — 同花顺条件全市场建池 (与8801一致, 不读导出文件)
-            engine.ind_map, engine.con_map = load_industry_concept_maps()
-            engine.pool = build_pool_conds(mode, progress_callback=on_progress)
-            _check_scan_id(my_id)
-            for code, info in engine.pool.items():
-                num = code[2:] if code.startswith(('SZ', 'SH')) else code
-                info['sector'] = engine.ind_map.get(num, '')
-                info['concept'] = engine.con_map.get(num, '')
-            n = len(engine.pool)
+            n = _build_trend_pool(engine, mode, on_progress, lambda: _check_scan_id(my_id))
             SCAN_STATE['pool_size'] = n
             SCAN_STATE['total'] = n
             notify_sse('progress', {'progress': 0, 'total': n, 'msg': f'自建池 {n} 只 (同花顺条件全市场)'})
@@ -2618,6 +2862,25 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
         else:
             results = engine.scan(mode=mode, progress_callback=on_progress)
         _check_scan_id(my_id)  # 写结果前终检 (旧线程结果不得覆盖新扫描)
+        if mode in trend_hist.profiles.NAMES:
+            # 原始快照在 done 之前落盘，过期线程在 os.replace 前再次检查代际。
+            try:
+                saved = _archive_trend(engine, results, pool, lines, SCAN_STATE.get('pool_size'),
+                                       source='scan', guard=lambda: _check_scan_id(my_id),
+                                       started=datetime.fromtimestamp(t_start), mode=mode,
+                                       data_date=(_wav.get('date') if mode=='wave' else
+                                                  _rbd.get('date') if mode=='rebound' else None),
+                                       combos=_wave_rows if mode=='wave' else None)
+                warning = '' if saved['usable'] else (
+                    '休市或交易日尚未确认，快照已保留，未计入战绩' if saved['phase'] == 'review'
+                    else '行情或日线不足，快照已保留，未计入战绩')
+            except _ScanCancelled:
+                raise
+            except Exception as exc:
+                _swlog('trend_archive', exc)
+                warning = trend_hist.profiles.NAMES[mode] + '存档失败，请检查本地存档目录'
+            _check_scan_id(my_id)
+            SCAN_STATE['archive_warning'] = warning
         if mode == 'w2spre':
             # 归档先于 done 事件。连续空选日也要各留一档，不能按上次 rows 去重。
             archived = [QuantHandler._summarize_result(None, r) for r in results]
@@ -2639,7 +2902,7 @@ def run_scan_async(mode='20', lines='4', pool='auto', auto_chain=False):
         # v2.323 (2026-11-15 用户 m22464): 「把最新的这次扫出来的全票全部信息都记录归档…
         #   累积一定数量的记录后帮我看看什么指标最有用」。写的是**列表里的全部票、全部字段**,
         #   不是只记主推/备选 —— 竞价数据只有 09:25~09:30 那 5 分钟是真的, 过了永久丢失。
-        #   只归档竞价打板: 其它模式随时可重扫, 没有这个不可重放的特性。
+        #   竞价使用原目录；其余个股模式分别在 done 前写入独立目录。
         try:
             if mode == 'auction':
                 _arc.save_scan(mode, pool, lines,
@@ -6541,7 +6804,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
             #   否则客户端收到的是没有状态行的残缺响应(urllib 直接抛 HTTP 0)。
             self.send_response(200)
             _v = _ver.info()
-            _v['update'] = _ver.check_update()
+            if qs.get('local')!='1':
+                _v['update'] = _ver.check_update()
             self._json(_v)
             return
         if path == '/api/version/check':
@@ -6591,7 +6855,9 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
 
             elif path == '/api/views/revision':
                 self._json(dict(ok=True,session=_cc.session(),revision=_cc.ui_version()+'-'+_bov._key(),
-                                date=_cc.index_date(),version='2.478'))
+                                overview=_bov._key(), regime=_cc.stamp('bars','index'),
+                                phase=_cc.stamp('bars','index','maps'),
+                                date=_cc.index_date(),version='3.14.0'))
             elif path == '/api/views/ping':
                 auto_task.touch_heartbeat(qs.get('lines',''))
                 self._json(dict(ok=True,session=_cc.session()))
@@ -7179,7 +7445,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
 
             elif path == '/api/scan/result':
                 if SCAN_STATE['done'] and (SCAN_STATE['results'] or
-                        (SCAN_STATE.get('mode') == 'w2spre' and SCAN_STATE['results'] == [])):
+                        ((SCAN_STATE.get('mode') in trend_hist.profiles.NAMES or SCAN_STATE.get('mode') == 'w2spre') and SCAN_STATE['results'] == [])):
                     # v2.12 (2026-08-15): 滚动加载 — 前端分页, 后端一次返回全部
                     # (数据量可控: 池子一般几十到几百只; 若超500只再考虑后端分页)
                     all_results = SCAN_STATE['results'][:500]
@@ -7357,6 +7623,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                         near = sum(1 for r in SCAN_STATE['results'] if r.get('breakout',{}).get('signal','') == 'NEAR_HIGH')
                         m4_ok = sum(1 for r in SCAN_STATE['results'] if r.get('m4_verify',{}).get('passed',0) >= 3)
                         summary['module_stats'] = {'breakout': bt, 'near_high': near, 'm4_all_pass': m4_ok, 'mode': mode}
+                    if SCAN_STATE.get('archive_warning'):
+                        summary['archive_warning'] = SCAN_STATE['archive_warning']
                     self._json(summary)
                 else:
                     self._json({'error': '无扫描结果', 'done': SCAN_STATE['done'],
@@ -7515,7 +7783,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     _board = 'all'
                 try:
                     from quant_terminal import fuyao_lhb as _lhb
-                    _d = _lhb.lhb_list(_date or None, _board)
+                    _d = _lhb.lhb_list(_date or None, _board, force=qs.get('force')=='1')
                     # v2.304 (2026-11-14 用户 m16852): 给每行打「债」标 —— 转债正股。
                     #   数据源见 quant_terminal/kzz.py（东财 RPT_BOND_CB_LIST，存续 316 只正股）。
                     #   失败绝不影响榜单: 整段 try/except 吞掉, is_kzz 保持缺省（前端按"没有"处理）。
@@ -7733,6 +8001,11 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 base_date, deltas, snap_rows, snap_ts = None, {}, None, None
                 from quant_terminal.engine import baseline_matches
                 _start_sig=_cc.ui_version()
+                if not force and rt is None:
+                    _saved=_saved_trend('sector',lines)
+                    if _saved:
+                        self._json(_saved)
+                        return
                 if not force and rt is None and baseline_matches('sector',lines):
                     bd, rows, dls, ts0 = ma_baseline_snapshot('sector', lines)
                     if rows and _recent_data_date(bd):   # v2.220: 数据日口径(原为墙钟今日/昨日)
@@ -7740,7 +8013,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 if snap_rows is not None:
                     results = snap_rows
                 else:
-                    results = analyze_sector_ma(ind_map, mp, realtime_prices=rt)
+                    results = None if force or rt else _settled_trend_rows('sector',mp)
+                    results = results or analyze_sector_ma(ind_map, mp, realtime_prices=rt)
                     if not force:
                         base_date, deltas = ma_baseline_deltas('sector', lines, results)
                 # v2.20 (2026-08-29): 返回全部 (前端面板取前10, 点击标题弹窗看全量)
@@ -7752,7 +8026,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 #   下次启动/刷新点开先用存档秒显, 不必等 6 秒现算。
                 try:
                     _arc.save_window('trend_sector_' + lines, {
-                        'view_stamp':_trend_stamp('sector') if _cc.ui_version()==_start_sig else '',
+                        'view_stamp':_trend_stamp('sector',lines) if _cc.ui_version()==_start_sig else '',
                         'sectors': results, 'realtime': rt is not None,
                         'ts': snap_ts or sector_ma_cache_ts('sector', mp, rt),
                         'lines': lines, 'force': force,
@@ -7816,6 +8090,11 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 base_date, deltas, snap_rows, snap_ts = None, {}, None, None
                 from quant_terminal.engine import baseline_matches
                 _start_sig=_cc.ui_version()
+                if not force and rt is None:
+                    _saved=_saved_trend('concept',lines)
+                    if _saved:
+                        self._json(_saved)
+                        return
                 if not force and rt is None and baseline_matches('concept',lines):
                     bd, rows, dls, ts0 = ma_baseline_snapshot('concept', lines)
                     if rows and _recent_data_date(bd):   # v2.220: 数据日口径(原为墙钟今日/昨日)
@@ -7841,7 +8120,8 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 if snap_rows is not None:
                     results = snap_rows
                 else:
-                    results = analyze_concept_ma(con_map, mp, realtime_prices=rt)
+                    results = None if force or rt else _settled_trend_rows('concept',mp)
+                    results = results or analyze_concept_ma(con_map, mp, realtime_prices=rt)
                     if not force:
                         base_date, deltas = ma_baseline_deltas('concept', lines, results)
                 # v2.20 (2026-08-29): 返回全部 (前端面板取前10, 点击标题弹窗看全量)
@@ -7852,7 +8132,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 # v2.324 (用户 m22862): 同上, 概念趋势整份落档
                 try:
                     _arc.save_window('trend_concept_' + lines, {
-                        'view_stamp':_trend_stamp('concept') if _cc.ui_version()==_start_sig else '',
+                        'view_stamp':_trend_stamp('concept',lines) if _cc.ui_version()==_start_sig else '',
                         'concepts': results, 'total': len(results),
                         'realtime': rt is not None,
                         'ts': snap_ts or sector_ma_cache_ts('concept', mp, rt),
@@ -7922,15 +8202,21 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     if _w.get('ok') and _nm.startswith(('trend_sector_','trend_concept_','trend_parent_')):
                         kind=_nm.split('_')[1]
                         p=_w.get('payload') or {}
-                        if p.get('view_stamp')!=_trend_stamp(kind):
+                        if (_nm.split('_')[-1] not in LINES_MAP
+                                or (not _cc.session() and _w.get('age_sec',0)>60)
+                                or p.get('view_stamp')!=_trend_stamp(kind,_nm.split('_')[-1])):
                             _w={'ok':False,'name':_nm,'error':'板块批次已更新'}
+                    if _w.get('ok'):
+                        _w['fresh'] = _window_fresh(_nm,_w.get('payload'))
+                    if _w.get('ok') and _nm.startswith(('trend_sector_','trend_concept_','trend_parent_')):
+                        _w['fresh'] = bool(_cc.session())
                     self._json(_w)
 
             elif path == '/api/archive/scans':
                 """v2.323: 竞价打板归档清单（按日汇总 or 逐次明细）"""
                 _md = (qs.get('mode', 'auction') or 'auction').strip()
                 # v2.450: 竞价选股读自己的存档目录(与打板的 scan/ 同级、不同名)
-                _sd = (_arc.W2SPRE_DIR if _md == 'w2spre' else _arc.SCAN2_DIR if _md == 'auction2' else _arc.SCAN_DIR)
+                _sd = (trend_hist.directory(_md) if _md in trend_hist.profiles.NAMES else _arc.W2SPRE_DIR if _md == 'w2spre' else _arc.SCAN2_DIR if _md == 'auction2' else _arc.SCAN_DIR)
                 if (qs.get('by', '') or '') == 'day':
                     self._json({'ok': True, 'days': _arc.scan_days(_md, scan_dir=_sd)})
                 else:
@@ -7943,11 +8229,21 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 """v2.323: 读一份竞价打板归档（file=裸文件名）"""
                 # v2.450: 竞价选股的存档在另一个目录 —— 必须按 mode 选对目录,
                 #   否则读 scan/ 会拿到打板那份(mode='auction')的票, 张冠李戴。
-                _sd2 = (_arc.W2SPRE_DIR if (qs.get('mode', '') or '').strip() == 'w2spre' else _arc.SCAN2_DIR
+                _md = (qs.get('mode', '') or '').strip()
+                _sd2 = (trend_hist.directory(_md) if _md in trend_hist.profiles.NAMES
+                        else _arc.W2SPRE_DIR if (qs.get('mode', '') or '').strip() == 'w2spre' else _arc.SCAN2_DIR
                         if (qs.get('mode', '') or '').strip() == 'auction2'
                         else _arc.SCAN_DIR)
                 self._json(_arc.load_scan(qs.get('file', ''), scan_dir=_sd2) or
                            {'ok': False, 'error': '没有这份归档'})
+
+            elif path.startswith('/api/') and path.endswith('/history') and path[5:-8] in trend_hist.profiles.NAMES:
+                try:
+                    report = trend_hist.view(qs,mode=path[5:-8])
+                except Exception as exc:
+                    _swlog('trend_history', exc)
+                    report = {'ok': False, 'error': '选股战绩读取失败，请检查选股存档和本地日线'}
+                self._json(report)
 
             elif path == '/api/auction/history':
                 """v2.462 (2026-12-11 用户 m31696): 竞价打板 · 历史战绩统计。
@@ -8047,7 +8343,9 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 参数: force=1 清缓存（60 秒 TTL）
                 """
                 _f=qs.get('force','0')=='1'
-                _snap=_bov.snapshot(force=_f)
+                from quant_terminal import fuyao_limit as _pool_source
+                with _pool_source.manual_refresh(_f):
+                    _snap=_bov.snapshot(force=_f)
                 if _snap.get('ok') and (not _cc.session() or _snap.get('final_close')):
                     _arc.save_window('market_overview', _snap,force=_f)
                 self._json(_snap)
@@ -8125,7 +8423,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                     if _w == 'panel':
                         _k='industry' if qs.get('kind')=='industry' else 'concept'
                         _batch=_rg.panel(_dd,_k,force=_f)
-                        if _batch.get('complete'):
+                        if _batch.get('complete') and not _batch.get('cached'):
                             _days=_batch['history']['days']
                             for _num,_part in [('phase_sum_%d'%_days,'summary'),('phase_segs_%d'%_days,'phases'),
                                                ('regime_%d'%_days,'history'),('phase_ml_%d_%s'%(_days,_k),'mainline')]:
@@ -8310,7 +8608,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 except Exception:
                     pass
                 _cd = (qs.get('codes', '') or '').strip()
-                _d6 = {'ok': True, 'rows': _ids.list_view(limit=_lim)}
+                _d6 = {'ok': True, 'rows': [] if _cd else _ids.list_view(limit=_lim)}
                 if _cd:
                     _d6['rows'] = []
                     for _c in [x.strip().lower() for x in _cd.split(',') if x.strip()]:
@@ -8338,7 +8636,7 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 抓取走 POST /api/macro_refresh。
                 """
                 try:
-                    _mpv = _mac.view()
+                    _mpv = _macro_view(qs.get('force')=='1')
                 except Exception as _e:
                     _mpv = {'ok': False, 'error': '%s: %s' % (type(_e).__name__, str(_e)[:200]),
                             'items': [], 'groups': [], 'hs300': []}
@@ -10906,10 +11204,10 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
         return QuantHandler._TD_CACHE['key_map'][key]
 
     @staticmethod
-    def _attach_trend_status(r: dict):
+    def _attach_trend_status(r: dict, lines=None):
         """行就地附板块趋势状态 (v2.40) — sector_status=状态名或None;
         concept_status={概念名:{status,pct}} 仅含收录概念 (未收录段前端照显灰色)"""
-        sm, cm = QuantHandler._trend_status_maps(SCAN_STATE.get('lines', '4'))
+        sm, cm = QuantHandler._trend_status_maps(lines or SCAN_STATE.get('lines', '4'))
         sec = (r.get('sector') or '').strip()
         hit = sm.get(sec)
         r['sector_status'] = hit.get('status') if hit else None
@@ -10925,9 +11223,9 @@ class QuantHandler(http.server.BaseHTTPRequestHandler):
                 cd[nm] = hit
         r['concept_status'] = cd
 
-    def _summarize_result(self, r: dict, mode: str = None) -> dict:
+    def _summarize_result(self, r: dict, mode: str = None, *, lines=None) -> dict:
         """精简扫描结果用于前端展示 (mode可选覆盖: 单票分析强制'20'左峰分支)"""
-        QuantHandler._attach_trend_status(r)  # v2.40: 行业/概念状态染色附行
+        QuantHandler._attach_trend_status(r, lines)  # v2.40: 行业/概念状态染色附行
         if r.get('group') in ('dragon', 'pullback'):
             # v2.16 龙头战法: 直传原始行 (无consensus结构, 前端dragon分支渲染)
             out = dict(r)
@@ -11644,7 +11942,8 @@ if __name__ == '__main__':
                    csv_fn=run_snapshot_from_intraday,
                    state_fn=get_trading_status,
                    scan_auction_fn=_auto_scan_auction)
-    auto_task.start()
+    if auto_task.start() is not None:
+        threading.Thread(target=_trend_eod_loop, name='trend-eod', daemon=True).start()
     # 注 (v2.397): v2.396 的「09:25:30 静默探针」已撤除 —— 它本来只为验证
     #   「09:25:30 与 09:27:20 数据是否一致」, 2026-11-27 实测 39 只票 312 个决策格
     #   全同 ⇒ 直接把正式时点提前到 09:25:30 (auto_task.SLOTS), 探针没必要再留着。
@@ -11797,6 +12096,9 @@ if __name__ == '__main__':
         _hm = time.strftime('%H%M')
         if _hm < '1506':
             return 'skip-intraday'
+        if time.time() - _IDX_SYNC.get('last',0) < 300:
+            return 'retry-later'
+        _IDX_SYNC['last'] = time.time()
         if _IDX_SYNC.get('running'):
             return 'running'
         _IDX_SYNC['running'] = 1
@@ -11806,13 +12108,18 @@ if __name__ == '__main__':
             try:
                 for _c in list(_ids.IDX_INFO.keys()):
                     try:
+                        if _ids.settled(_c,_ids.load(_c),_cc.session() or _today):
+                            _n += 1
+                            _ok += 1
+                            continue
                         _r = _ids.sync(_c)
                         _n += 1
                         if _r != 'fail':
                             _ok += 1
                     except Exception as _e1:
                         _swlog('idx_auto_sync', _e1)
-                _IDX_SYNC['day'] = _today
+                if _ok == len(_ids.IDX_INFO):
+                    _IDX_SYNC['day'] = _today
             finally:
                 _IDX_SYNC['running'] = 0
 
@@ -11861,8 +12168,8 @@ if __name__ == '__main__':
         for _bd, _nm in (('all', 'all'), ('org', 'org'), ('hot_money', 'hm')):
             try:
                 _d3 = _lhb2.lhb_list(None, _bd)
-                if isinstance(_d3, dict) and _d3.get('ok'):
-                    _arc.save_window('lhb_' + _nm, _d3, force=True)
+                if isinstance(_d3, dict) and _d3.get('ok') and not _d3.get('stale'):
+                    _arc.save_window('lhb_' + _nm, _d3)
                     _n += 1
             except Exception:
                 pass

@@ -748,7 +748,8 @@ def members(tags=('industry', 'cn_concept')):
     except Exception:
         return {}
     ent = _MEM_CACHE
-    if ent['d'] is not None and abs(ent['t'] - mt) < 1e-6:
+    selection = tuple(tags or ())
+    if ent.get('tags') == selection and ent['d'] is not None and abs(ent['t'] - mt) < 1e-6:
         return ent['d']
     try:
         d = json.load(io.open(p, encoding='utf-8'))
@@ -761,8 +762,7 @@ def members(tags=('industry', 'cn_concept')):
         if tags and info.get('tag') not in tags:
             continue
         out[tc] = [str(x)[-6:] for x in (arr or []) if str(x).strip()]
-    ent['t'] = mt
-    ent['d'] = out
+    ent.update(t=mt,d=out,tags=selection)
     return out
 
 

@@ -89,3 +89,17 @@ kline_data/ai_market_recaps.json
 
 # v2.473: QQ 推送私有配置（机器专属, 不进版本库）
 quant_terminal/qq_push.json
+
+# 个人配置与本地运行产物。公版保留空白模板，发布前须逐字节核对。
+/runtime/
+.env
+.env.*
+*.lock
+*.tmp
+*.log
+*.bak.*
+quant_terminal/ai_news_history.json
+quant_terminal/data_sources.json.*
+quant_terminal/qq_push.json.*
+quant_terminal/*_state.json
+tdx/lib/tdxaidata/lib/log/

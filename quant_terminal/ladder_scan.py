@@ -195,26 +195,52 @@ def _tags(stocks):
     return {'concept': f(cc), 'industry': f(ic)}
 
 
+from quant_terminal import close_cache as _cc
+
+_BUILD = threading.Lock()
+
+
+def _stamp(day, direction):
+    prev = _prev_trade_date(day) if direction=='up' else ''
+    return _cc.digest((day,direction,_cc.stamp('daily','maps'),_cc.pool_key(day),_cc.pool_key(prev)))
+
+
 def ladder(date='', direction='up', force=False):
-    """连板梯队主入口。返回 {ok,date,direction,tiers[],overview,tags,counts,errors,elapsed}"""
     direction = 'down' if str(direction).lower() == 'down' else 'up'
-    date = (date or '').strip()
-    key = '%s|%s' % (direction, date)
-    now = time.time()
-    with _LOCK:
-        c = _CACHE.get(key)
-        # v2.399: 用存档顶上的结果只缓存 60 秒 —— 上游一恢复就该立刻换回真数据
-        if c and not force and (now - c['ts']) < (60.0 if c.get('stale') else _TTL):
-            return c['data']
+    with _BUILD:
+        date = (date or '').strip() or _fl.default_pool_date() or ''
+        name = 'ladder_'+direction
+        final = date and date==_cc.session()
+        token = _stamp(date,direction) if final else ''
+        if token and not force:
+            saved = _cc.get(name,token)
+            if saved and saved.get('date') == date and saved.get('tiers'):
+                return dict(saved,cached=True)
+        key = '%s|%s|%s' % (direction,date,token)
+        with _LOCK:
+            c = _CACHE.get(key)
+            if c and not force and time.time()-c['ts'] < (60 if c.get('stale') else _TTL):
+                return c['data']
+            if len(_CACHE)>16:
+                _CACHE.clear()
+        dep = _cc.stamp('daily','maps') if final else ''
+        with _fl.manual_refresh(force):
+            data = _build(date,direction,key)
+        if (final and data.get('tiers') and not data.get('stale') and not data.get('errors')
+                and dep==_cc.stamp('daily','maps') and date==_cc.session()):
+            sources = [(_fl.POOL_DOWN,date)] if direction=='down' else [
+                (_fl.POOL_UP,date),(_fl.POOL_BREAK,date),(_fl.POOL_UP,_prev_trade_date(date))]
+            if all(d and _fl.last_fetch(api,d).get('ok') and
+                   (_fl.last_fetch(api,d).get('confirmed_empty') or _cc.settled_file(
+                    _fl._cache_file('pool_'+api.rsplit('/',1)[-1]+'_'+d.replace('-','')),d))
+                   for api,d in sources):
+                _cc.put(name,_stamp(date,direction),data)
+        return data
 
-    t0 = time.time()
+
+def _build(date,direction,key):
+    now = t0 = time.time()
     errors = []
-    if not date:
-        try:
-            date = _fl.default_pool_date() or ''
-        except Exception:
-            date = ''
-
     ind, con = {}, {}
     try:
         ind, con = _eng.load_industry_concept_maps()

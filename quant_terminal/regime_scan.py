@@ -464,17 +464,20 @@ def _ensure(days, force=False):
     with _LOCK:
         if force:
             _cc.dirty()
-        key = _cc.stamp('daily','index')
+        key = _cc.stamp('bars','index')
         name = 'regime_%d' % span
         batch = _SERIES.get(span)
         if not force and (not batch or batch['key'] != key):
             batch = _cc.get(name, key) if span in (250,500,1000) else None
-        if force or not batch or not batch.get('rows') or not isinstance(batch.get('lu'),dict):
+        if (force or not isinstance(batch,dict) or batch.get('key') != key
+                or not batch.get('rows') or not isinstance(batch.get('lu'),dict)
+                or not batch.get('build') or (not batch.get('good') and
+                    time.time_ns()-batch['build']>120_000_000_000)):
             _C['coverage_ok'] = False
             rows = _compute(span)
             if not rows:
                 raise RuntimeError('本地K线或指数不可用，保留上一份存档')
-            if key != _cc.stamp('daily','index',check=True):
+            if key != _cc.stamp('bars','index',check=True):
                 raise RuntimeError('日线正在更新，请稍后刷新')
             batch = dict(key=key,rows=rows,lu=_C['lu_by_day'],build=time.time_ns(),
                          good=_C['coverage_ok'])
@@ -500,8 +503,8 @@ def panel(days,kind='concept',force=False):
     token=_cc.digest((ident,maps))
     if not force and d in (250,500,1000):
         hit=_cc.get(name,token)
-        if hit and hit.get('summary') and hit.get('history') and hit.get('phases') and hit.get('mainline'):
-            return hit
+        if hit and hit.get('complete') and hit.get('summary') and hit.get('history') and hit.get('phases') and hit.get('mainline'):
+            return dict(hit,cached=True)
     summary=phase_summary(d)
     segments=phases(d)
     hist=history(d)
@@ -525,6 +528,7 @@ def history(days=DAYS_DEF, force=False):
     t0 = time.time()
     rows = _ensure(d, force)
     return {'ok': True, 'rows': rows, 'total': len(rows), 'days': d, 'complete': _C['coverage_ok'],
+            'coverage': coverage(), 'build': str(_C['build']), 'view_key':_C['key'],
             'elapsed': round(time.time() - t0, 2)}
 
 
@@ -707,6 +711,12 @@ def mainline(days=DAYS_DEF, kind='concept', top=10, force=False):
     """主线排行 —— 对齐 TSP `/api/regime/mainline`。"""
     d = max(DAYS_MIN, min(DAYS_MAX, int(days or DAYS_DEF)))
     kind = 'industry' if str(kind) == 'industry' else 'concept'
+    if not force and top == 10 and d in (250,500,1000) and kind in ('concept','industry'):
+        _ensure(d)
+        token = _cc.digest((_C['build'],_cc.stamp('maps')))
+        hit = _cc.get('phase_%d_%s' % (d,kind),token)
+        if hit and hit.get('complete') and hit.get('mainline'):
+            return hit['mainline']
     rows = _mainline_rows(d, force, kind)
     keep = [r for r in rows if r.get('rank', 99) <= max(1, int(top or 10))]
     rp = regime_phase()

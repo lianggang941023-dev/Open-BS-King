@@ -183,7 +183,7 @@ def parent_trend(lines: str = '4', force: bool = False, rt: Optional[Dict] = Non
         return {'ok': False, 'busy': True,
                 'error': '上级行业刷新进行中, 请稍候...'}
     try:
-        view_source=_cc.ui_version()
+        view_source=_cc.trend_version(parent=True)
         STATE['running'] = True
         STATE['lines'] = lines
         STATE['started'] = datetime.now().strftime('%H:%M:%S')
@@ -198,6 +198,8 @@ def parent_trend(lines: str = '4', force: bool = False, rt: Optional[Dict] = Non
             return {'ok': False, 'busy': False,
                     'error': '未算出任何上级行业 (K线缺失?) — 已保留原落盘数据, 未写盘'}
 
+        if view_source != _cc.trend_version(parent=True):
+            return dict(ok=False,error='数据正在更新，请稍后重试')
         san = E._sanitize_ma_rows(rows)   # 剔掉 bullish_stocks/drill_stocks 两个大名单
         # v2.177 (2026-10-22): 升降徽标 —— 上级行业也滚双槽基线 (与细分/概念同一套机制,
         #   只是 kind 记为 'parent'), 落 deltas/base_date 进本档 slot 供只读路径秒回。

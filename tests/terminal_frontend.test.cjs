@@ -480,31 +480,57 @@ test('overlapping sentiment ticks share a single request',async()=>{
   const b=c.fetchSentiment();assert.equal(calls,2);release();await b;
 });
 
-test('terminal fullscreen follows browser state and isolates Escape from double-tap minimize',async()=>{
-  const events={},button={setAttribute(k,v){this[k]=v}};
-  let closed=0,resets=0,stopped=0,warnings=0;
-  const listen=(k,f)=>{events[k]=f;};
+test('fullscreen Escape closes the active layer, exits on the main page and pairs with minimize',async()=>{
+  const events={},button={setAttribute(k,v){this[k]=v}},open=new Set();
+  let closed=0, warnings=0, minimized=0, unlocked=0, requested='',exits=0;
+  const listen=(k,f)=>{events[k]=f};
   const document={fullscreenEnabled:true,addEventListener:listen,
-    documentElement:{async requestFullscreen(){document.fullscreenElement=this;events.fullscreenchange();}},
-    async exitFullscreen(){document.fullscreenElement=null;events.fullscreenchange();}};
-  const ctx={document,window:{addEventListener:listen},$:()=>button,term:()=>warnings++,
-    escBareReset:()=>resets++,closeDSWin:()=>closed++};
-  vm.runInNewContext(html.slice(html.indexOf('function syncTerminalFullscreen('),html.indexOf('function escHandler(')),ctx);
+    documentElement:{async requestFullscreen(){document.fullscreenElement=this;await events.fullscreenchange();}},
+    async exitFullscreen(){exits++;document.fullscreenElement=null;await events.fullscreenchange();}};
+  const keyboard={lock:async keys=>{requested=keys.join(',')},unlock:()=>unlocked++};
+  const ctx={document,window:{navigator:{keyboard},addEventListener:listen},$:()=>button,term:()=>warnings++,
+    escWinOpen:id=>open.has(id),_escT:{'ds-win':1,'signal-his-win':2},
+    escMinimizeWindow:()=>minimized++,closeDSWin:()=>{closed++;open.delete('ds-win')},
+    trendHisClose:()=>open.delete('signal-his-win'),alertCancel:()=>open.delete('alert-win')};
+  const src=html.slice(html.indexOf('function syncTerminalFullscreen('),html.indexOf('function escMinimizeWindow('));
+  for(const [,name] of src.matchAll(/\['[\w-]+',(\w+)\]/g))ctx[name]??=noop;
+  vm.runInNewContext(src,ctx);
+  const esc=(repeat=false)=>{
+    let stopped=false;
+    const e={key:'Escape',repeat,preventDefault(){this.defaultPrevented=true},stopImmediatePropagation(){stopped=true}};
+    events.keydown(e);
+    if(!stopped)ctx.escHandler(e);
+  };
   await ctx.toggleTerminalFullscreen();
-  assert.equal(closed,1);
+  assert.equal(closed,1);assert.equal(requested,'Escape');
   assert.equal(button.textContent,'退出全屏');
-  const esc={key:'Escape',stopImmediatePropagation(){stopped++;}};
-  events.keydown(esc);
+  open.add('ds-win');open.add('signal-his-win');open.add('alert-win');
+  esc(true);assert.equal(open.size,3);
+  esc();assert.equal(open.size,2);
+  esc();assert.deepEqual([...open],['ds-win']);
+  esc();assert.equal(closed,2);assert.equal(exits,0);assert.equal(minimized,0);
+  esc();assert.equal(exits,1);assert.equal(minimized,0);assert.equal(unlocked,1);
   assert.equal(button.textContent,'进入全屏');
-  assert.ok(resets>=2);
-  events.keydown({...esc,repeat:true});
-  events.keydown(esc);
-  assert.equal(stopped,2);
-  document.documentElement.requestFullscreen=async()=>{throw Error('denied');};
+  esc();assert.equal(minimized,1);
+  keyboard.lock=async()=>{throw Error('denied')};
+  await ctx.toggleTerminalFullscreen();assert.equal(warnings,1);
   await ctx.toggleTerminalFullscreen();
-  assert.equal(warnings,1);
-  assert.equal(closed,1);
+  document.documentElement.requestFullscreen=async()=>{throw Error('denied')};
+  await ctx.toggleTerminalFullscreen();assert.equal(warnings,2);
 });
+
+test('hover ticks follow actual selection changes and skip stationary redraws',()=>{
+  const events={},ticks=[],ctx={document:{addEventListener:(k,f)=>events[k]=f},snd:x=>ticks.push(x)};
+  vm.runInNewContext(html.slice(html.indexOf('  var tickTargets='),html.indexOf('  window.sndTickReset=')),ctx);
+  const enter=(el,x)=>events.mouseover({clientX:x,clientY:2,target:{nodeType:1,closest:()=>el}});
+  const row={};enter(row,12);enter(row,14);events.mousemove({clientX:14,clientY:2});
+  enter({},14);enter({},23);
+  assert.deepEqual(ticks,['tick','tick']);
+  assert.match(ctx.tickTargets,/scan-stamp/);assert.doesNotMatch(ctx.tickTargets,/nt-row/);
+  assert.doesNotMatch(extract('hotPanelLoad'),/hot-heat|r\.heat/);
+  assert.match(extract('hotFullLoad'),/hot-heat/);
+});
+
 
 test('auction reference keeps one header toggle and resets the ten-row preview',()=>{
   const window={_aurRefs:[],_aurCollapsed:true};
@@ -724,3 +750,176 @@ test('slow auction history response cannot replace a newer filter',async()=>{
   await tick();
   assert.deepEqual(painted,['核心']);
 });
+
+
+// 趋势主升历史不碰前台扫描，关闭、切换分组和快速切周期都不能被旧响应反写。
+test('trend history keeps the scan gestures, window group and close shortcut',()=>{
+  const button=html.match(/<button id="btn-scan-100"[^>]*>/)[0];
+  assert.match(button,/onclick="viewCached\('100'\)"/);
+  assert.match(button,/ondblclick="startScan\('100'\)"/);
+  assert.match(button,/oncontextmenu="return trendHisCtx\(event\)"/);
+  assert.match(html,/var MW_BLOCK = \[.*'signal-his-win'/);
+  assert.match(html,/\['signal-his-win',trendHisClose\]/);
+  const ui={TREND_HIS:{id:'signal-his-win',seq:5,page:3},mwClose:noop,
+    mwWin:noop,mwBlockOpen:noop,trendHisLoad:()=>ui.loads++,
+    $:()=>({classList:{contains:()=>ui.open}}),loads:0};
+  vm.runInNewContext(['trendHisCtx','trendHisClose'].map(extract).join('\n'),ui);
+  let prevent=0;
+  assert.equal(ui.trendHisCtx({preventDefault(){prevent++},stopPropagation:noop}),false);
+  assert.equal(prevent,1);assert.equal(ui.loads,1);assert.equal(ui.TREND_HIS.page,1);
+  ui.open=true;ui.trendHisCtx();
+  assert.equal(ui.TREND_HIS.seq,6);assert.equal(ui.loads,1);
+});
+test('trend report isolates overlapping responses and rank drilldown',async()=>{
+  const bd={querySelector:()=>({})},requests=[],painted=[];
+  const a={id:'signal-his-win',view:'rank',seq:0,days:0,horizon:5,lines:'all',phase:'all',pool:'auto',factor:'base',page:2,pick:'X'};
+  const ui={TREND_HIS:a,URLSearchParams,AbortSignal,mwBody:()=>bd,mwMet:noop,mwClose:noop,
+    trendHisPaint:d=>painted.push(d.pick),api:path=>new Promise(resolve=>requests.push({path,resolve}))};
+  vm.runInNewContext(['trendHisLoad','trendHisChange','trendHisClose'].map(extract).join('\n'),ui);
+  const first=ui.trendHisLoad(),second=ui.trendHisChange('drill','sync');
+  assert.match(requests[0].path,/^\/api\/100\/history.*rank=1/);
+  assert.match(requests[1].path,/group=sync/);
+  assert.equal(a.page,1);assert.equal(a.pick,'合计');assert.equal(a.view,'groups');
+  requests[1].resolve({ok:true,stats:[],page:1,pick:'合计'});await second;
+  requests[0].resolve({ok:true,stats:[],page:1,pick:'旧'});await first;
+  assert.deepEqual(painted,['合计']);
+  const third=ui.trendHisChange('horizon','10');ui.trendHisClose();
+  requests[2].resolve({ok:true,stats:[],page:1,pick:'已关闭'});await third;
+  assert.deepEqual(painted,['合计']);
+});
+
+
+test('stock history menus keep existing scan gestures and request the current lane',async()=>{
+  for(const mode of ['55','20','ai','smart','dragon','glue','rebound','wave']){
+    const button=html.split('\n').find(l=>l.includes('id="btn-scan-'+mode+'"'));
+    for(const js of ["viewCached('"+mode+"')","startScan('"+mode+"')","trendHisCtx(event,'"+mode+"')"]){
+      assert.ok(button.includes(js),js);
+    }
+  }
+  const a={id:'test',mode:'dragon',view:'groups',seq:0,factor:'heat',page:3,pick:'X'};
+  const q=[],ui={TREND_HIS:a,URLSearchParams,AbortSignal,mwBody:()=>({querySelector:noop}),
+    mwMet:noop,trendHisPaint:noop,api:path=>{
+      q.push(path);
+      return Promise.resolve({ok:true,stats:[],page:1,pick:'合计',group:'signal',lane:'pullback'});
+    }};
+  vm.runInNewContext(['trendHisLoad','trendHisChange'].map(extract).join('\n'),ui);
+  await ui.trendHisChange('lane','pullback');
+  assert.match(q[0],/^\/api\/dragon\/history\?lane=pullback/);
+  assert.ok(!q[0].includes('heat'));
+  assert.equal(a.factor,'signal');
+  assert.equal(a.page,1);
+});
+
+test('industry and concept member lists enlarge only the table and keep stock links',()=>{
+  const ctx={B_COL:{},bEsc:String,bPct:String,bPctCol:noop,bScoreCol:noop,boardKindLabel:()=>ctx.kind};
+  vm.runInNewContext(extract('boardFocusBodyHtml'),ctx);
+  for(const kind of ['行业','概念']){
+    ctx.kind=kind;
+    const rows=Array.from({length:201},()=>({code:'002696',name:'百洋股份',score:84}));
+    const [cards,table]=ctx.boardFocusBodyHtml({},{members:rows}).split('class="board-members"');
+    assert.ok(cards.includes('本'+kind+'三龙头'));
+    assert.equal((table.match(/<tr onclick=/g)||[]).length,200);
+    assert.ok(table.includes("boardPickStock('002696')"));
+    assert.ok(table.includes('font-size:18px'));
+    assert.ok(table.includes('共 201 只'));
+    assert.ok(table.includes('position:sticky'));
+  }
+  assert.match(html,/\.board-members table\{[^}]*font-size:20px/);
+});
+
+test('light text, quote and indicator colors remain readable on light surfaces',()=>{
+  const css=html.match(/html\[data-theme="light"\]\s*\{[^}]*--bg0:[^}]+\}/)[0];
+  const tokens=Object.fromEntries([...css.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map(m=>[m[1],m[2]]));
+  function luminance(rgb){
+    const [r,g,b]=rgb.substring(1).match(/../g).map(h=>{
+      const n=parseInt(h,16)/255;
+      return n<=.04045?n/12.92:((n+.055)/1.055)**2.4;
+    });
+    return .2126*r+.7152*g+.0722*b;
+  }
+  const bg=['bg1','bg2','bg3','win','tip-bg'].map(k=>tokens[k]);
+  for(const surface of bg)assert.ok(luminance(surface)>.89,'light surface '+surface);
+  assert.ok(luminance(tokens.bg1)>luminance(tokens.bg2)&&luminance(tokens.bg2)>luminance(tokens.bg3));
+  assert.ok(luminance(tokens.bg1)>.95 && luminance(tokens.tx0)<.02);
+  assert.ok((luminance(tokens['on-accent'])+.05)/(luminance(tokens.cyan)+.05)>=4.5);
+  const tbl=html.match(/html\[data-theme="light"\] #result-table\{[^}]*--rt-head:[^}]*\}/)[0];
+  for(const k of ['sel','over','focus'])bg.push(tbl.match(new RegExp('--rt-'+k+':(#[0-9a-f]{6})'))[1]);
+  const names='tx0 tx1 tx2 tx3 up dn gold cyan green red orange purple pink lyellow lgreen mode-purple ma5 ma10 ma21 ma55 ma120 ma250 kl-axis'.split(' ');
+  const rainbow=css.match(/--rainbow:linear-gradient\([^;]+\)/)[0].match(/#[0-9a-f]{6}/g);
+  assert.ok(rainbow.length>=6);
+  for(const ink of [...names.map(k=>tokens[k]),...rainbow]){
+    for(const surface of bg)assert.ok((luminance(surface)+.05)/(luminance(ink)+.05)>=4.5,ink+' on '+surface);
+  }
+  assert.equal(tokens.up,tokens.red);
+  assert.equal(tokens.dn,tokens.green);
+  assert.equal(new Set(['5','10','21','55','120','250'].map(k=>tokens['ma'+k])).size,6);
+});
+
+
+test('copy only the six stock digits, preserving zeros and rejecting unrelated values',()=>{
+  const ctx={};
+  vm.runInNewContext(['bareCode','stockCopyCode'].map(extract).join('\n'),ctx);
+  for(const code of ['000001','SZ000001','sz000001','000001.sz',' 000001.SZ '])
+    assert.equal(ctx.stockCopyCode(code),'000001');
+  for(const code of ['SH600519','BJ920001','BZ830000','600519.SH'])
+    assert.equal(ctx.stockCopyCode(code),code.match(/\d{6}/)[0]);
+  for(const bad of ['','sh60051',null,'1234567','20261219','000001.X','SH000001.SH','涨幅 600519','index:000001'])
+    assert.equal(ctx.stockCopyCode(bad),'');
+});
+test('copy uses plain text and cleans up the fallback on both success and failure',async()=>{
+  const calls=[],listeners=new Set();
+  const document={
+    addEventListener:(name,fn)=>listeners.add(fn),removeEventListener:(name,fn)=>listeners.delete(fn),
+    execCommand:cmd=>{
+      assert.equal(cmd,'copy');
+      listeners.forEach(fn=>fn({preventDefault:noop,clipboardData:{setData:(type,v)=>calls.push([type,v])}}));
+      return true;
+    }
+  };
+  const ctx={document,navigator:{clipboard:{writeText:async v=>calls.push(v)}}};
+  vm.runInNewContext(extract('writeStockCode'),ctx);
+  assert.equal(await ctx.writeStockCode(''),false);
+  assert.equal(await ctx.writeStockCode('000001'),true);
+  ctx.navigator.clipboard.writeText=async()=>{throw Error('blocked')};
+  assert.equal(await ctx.writeStockCode('600519'),true);
+  assert.equal(listeners.size,0);
+  delete ctx.navigator.clipboard;
+  document.execCommand=()=>{throw Error('blocked')};
+  assert.equal(await ctx.writeStockCode('600520'),false);
+  assert.equal(listeners.size,0);
+  assert.deepEqual(calls,['000001',['text/plain','600519']]);
+});
+
+
+test('stock row double click copies once, cancels the popup, and rejects a changed ticker',async()=>{
+  const handlers={},writes=[],timers=new Set(),opened=[];
+  const doc={
+    addEventListener:(k,fn)=>handlers[k]=fn,body:{appendChild:noop},
+    createElement:()=>({style:{},setAttribute:noop})
+  };
+  const ctx={document:doc,writeStockCode:async c=>{writes.push(c);return true},
+    setTimeout:fn=>{timers.add(fn);return fn},clearTimeout:fn=>timers.delete(fn)};
+  const start=html.indexOf('(function bindStockCopy(){');
+  assert.ok(start>=0);
+  vm.runInNewContext(['bareCode','stockCopyCode','stockCopyRow'].map(extract).join('\n')+
+    '\n'+html.slice(start,html.indexOf('\n})();',start)+6),ctx);
+  const row={dataset:{stockCode:'SZ000001'},isConnected:true,getClientRects:()=>[1],
+    hasAttribute:name=>name==='data-stock-open',onclick:()=>opened.push('popup')};
+  const target={closest:s=>s.includes('[data-stock-code]')?row:null};
+  function send(type,detail,button=0){
+    handlers[type]({target,detail,button,preventDefault:noop,stopPropagation:noop,stopImmediatePropagation:noop});
+  }
+  function press(n){send('mousedown',n);send('click',n);}
+  function flush(){for(const fn of timers)fn();timers.clear();}
+  press(1);flush();
+  assert.deepEqual(opened,['popup']);
+  assert.deepEqual(writes,[]);
+  press(1);press(2);send('dblclick',2);await tick();flush();
+  assert.deepEqual(opened,['popup']);
+  assert.deepEqual(writes,['000001']);
+  press(1);row.dataset.stockCode='600519';press(2);send('dblclick',2);
+  send('dblclick',2,2);await tick();flush();
+  assert.deepEqual(writes,['000001']);
+  assert.deepEqual(opened,['popup']);
+});
+

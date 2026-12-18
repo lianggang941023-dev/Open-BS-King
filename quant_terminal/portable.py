@@ -92,3 +92,4 @@ def handle(req, post=False):
     req.send_header('Content-Length', str(len(data)))
     req.end_headers()
     req.wfile.write(data)
+

@@ -316,25 +316,66 @@ def _pool(api, date=None, extra=None):
     return out, meta
 
 
+from contextvars import ContextVar
+from contextlib import contextmanager
+from quant_terminal import close_cache as _cc
+
+_manual_pools = ContextVar('manual_pools',default=None)
+
+
+@contextmanager
+def manual_refresh(enabled):
+    # 一次手动刷新中，涨停、炸板反查和概览共用同一次强制拉取。
+    token = _manual_pools.set(set() if enabled else None)
+    try:
+        yield
+    finally:
+        _manual_pools.reset(token)
+
+
 def _cached_pool(api, date, builder):
+    with _cc.lock('daily_pools'):
+        return _pool_locked(api, date, builder)
+
+
+def _pool_locked(api, date, builder):
     """池子缓存：同一交易日 + 60 秒内复用（盘中避免重复拉）。"""
     d = _norm_date(date)
     key = '%s:%s' % (api, d)
-    hit = _MEM.get(key)
-    if hit and time.time() - hit[0] < _POOL_TTL:
-        return hit[1]
     name = 'pool_' + api.rsplit('/', 1)[-1] + '_' + d.replace('-', '')
-    disk = _load_json(name, max_age=_POOL_TTL)
-    if disk:
+    manual = _manual_pools.get()
+    force = manual is not None and key not in manual
+    if force:
+        manual.add(key)
+    path = _cache_file(name)
+    day = _cc.session()
+    final = _cc.settled_file(path,d)
+    empty_name = 'empty_' + api.rsplit('/',1)[-1]
+    hit = _MEM.get(key)
+    if not force and d==day and _cc.get(empty_name,d):
+        _FETCH[key] = dict(ok=True,confirmed_empty=True,total=0,cached=True)
+        return ([],{'total':0}) if api==POOL_UP else []
+    if not force and hit and time.time()-hit[0] < _POOL_TTL:
+        if d != day or (final and _SRC.get(key,{}).get('ts')==_file_ts(name)):
+            return hit[1]
+    disk = None if force or (d==day and not final) else _load_json(
+        name, max_age=None if final else _POOL_TTL)
+    if disk and api == POOL_UP:
+        if (not isinstance(disk,list) or len(disk)!=2 or not isinstance(disk[0],list)
+                or not isinstance(disk[1],dict) or not disk[0]):
+            disk = None
+    if disk and isinstance(disk,list):
+        ts = _file_ts(name)
         _MEM[key] = (time.time(), disk)
-        _SRC[key] = {'ts': _file_ts(name), 'cached': True}
+        _SRC[key] = {'ts': ts, 'cached': True}
+        _FETCH[key] = dict(ok=True,confirmed_empty=False,cached=True,ts=ts)
         return disk
-    # v2.399 (用户 m08249): 上游整块挂掉时 builder() 会抛异常(同花顺 code=5003 数据源不可用)。
-    #   以前这里直接向上抛 ⇒ 连板梯队整块空、界面显示「今日无连板数据」, 看着像"今天真没有"。
-    #   现在先按「返回空」那套逻辑回捞本交易日的磁盘旧缓存; 真的一条都没有才继续往上抛,
-    #   让调用方(ladder_scan)知道失败并去读 lastgood 单文件存档。
     try:
         val = builder()
+        items = val[0] if isinstance(val,tuple) else val
+        count = _POOL_TOTAL.get(key)
+        if count is not None and int(count)>len(items or []):
+            raise ValueError('涨跌停池返回不完整')
     except Exception as _e:
         _api_name = api.rsplit('/', 1)[-1]
         _FETCH[key] = {'ok': False, 'confirmed_empty': False, 'total': None,
@@ -372,11 +413,14 @@ def _cached_pool(api, date, builder):
     _FETCH[key] = {'ok': True, 'confirmed_empty': bool(_confirmed), 'total': _total,
                    'err': '', 'ts': time.time(), 'cached': False}
     if _confirmed:
+        if d==_cc.session():
+            _cc.put(empty_name,d,dict(confirmed=True))
         log('INFO', api.rsplit('/', 1)[-1], '上游确认该交易日 0 条 (total=0)')
         _MEM[key] = (time.time(), val)
         _SRC[key] = {'ts': time.time(), 'cached': False}
         return val
     if _empty:
+        _FETCH[key] = dict(ok=False,confirmed_empty=False,cached=True,err='未确认的空结果')
         # v2.285 (2026-11-12): 兜底原来只查 _MEM['stale:'+key], 服务重启后内存是空的,
         #   一次接口抖动就会让整个交易日显示 0 条, 而且是静默的
         #   (板面表现为「炸板 0 / 封板率 100%」, 看着像数据对, 其实整块错)。
@@ -403,7 +447,10 @@ def _cached_pool(api, date, builder):
     _MEM[key] = (time.time(), val)
     _MEM['stale:' + key] = (time.time(), val)
     _SRC[key] = {'ts': time.time(), 'cached': False}
+    if _cc.get(empty_name,d):
+        _cc.put(empty_name,'replaced',dict(confirmed=False))
     _save_json(name, val)
+    _SRC[key]['ts'] = _file_ts(name) or _SRC[key]['ts']
     return val
 
 

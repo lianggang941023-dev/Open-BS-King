@@ -117,7 +117,10 @@ def _lhb_stale(board, err=None):
             'stale': True, 'data_time': '', 'rows': [], 'hot_money': [], 'count': 0}
 
 
-def _lhb_raw(date, board='all'):
+from quant_terminal import close_cache as _cc
+
+
+def _lhb_raw(date, board='all', force=False):
     # v2.212 (2026-10-24 DEBUG #1): 空日期不能走 _norm_date ——
     #   _norm_date(None)/_norm_date('') 会返回「今天」, 于是 `or _def_lhb_date()`
     #   的兜底永远执行不到; 周末/凌晨/18:00 前传今天 ⇒ 同花顺直接拒
@@ -125,7 +128,10 @@ def _lhb_raw(date, board='all'):
     #   与 lhb_inst 保持同一写法。
     d = _norm_date(date) if date else _def_lhb_date()
     name = 'lhb_%s_%s' % (board, d.replace('-', ''))
-    c = _fl._load_json(name, max_age=CACHE_TTL['lhb'])
+    final = _cc.settled_file(_fl._cache_file(name),d,1800)
+    c = None if force else _fl._load_json(name,max_age=None if final else CACHE_TTL['lhb'])
+    if c and not (c.get('stock_items') or c.get('hot_money_items')):
+        c = _fl._load_json(name,max_age=120)
     if c:
         # v2.399: 缓存文件的 mtime = 这份榜最后一次真正抓到的时刻
         try:
@@ -135,19 +141,25 @@ def _lhb_raw(date, board='all'):
         _SRC[(board, d)] = {'ts': _ts, 'cached': True}
         return c, d
     r = _fq._req(LHB_LIST, {'date': d, 'board_type': board}, timeout=30, api_name='dragon-tiger-list')
-    _fl._save_json(name, r)
+    if r and (r.get('stock_items') or r.get('hot_money_items')):
+        _fl._save_json(name, r)
     _SRC[(board, d)] = {'ts': time.time(), 'cached': False}
     return r, d
 
 
-def lhb_list(date=None, board='all'):
+def lhb_list(date=None, board='all',force=False):
+    with _cc.lock('lhb_'+board):
+        return _lhb_list(date,board,force)
+
+
+def _lhb_list(date,board,force):
     """龙虎榜个股列表
 
     board: all / org（机构）/ hot_money（游资）
     返回 {ok, date, board, count, rows:[...], hot_money:[...]}
     """
     try:
-        raw, d = _lhb_raw(date, board)
+        raw, d = _lhb_raw(date, board,force)
     except Exception as e:
         log('ERR', 'lhb_list', str(e))
         return _lhb_stale(board, e)
@@ -235,7 +247,10 @@ def lhb_inst(code, date=None):
     #   所以空白日期必须走 _def_lhb_date()（它才考虑 18:00 这个闸）。
     d = _norm_date(date) if date else _def_lhb_date()
     name = 'lhbinst_%s_%s' % (tk.replace('.', ''), d.replace('-', ''))
-    cache = _fl._load_json(name, max_age=CACHE_TTL['lhb'])
+    final = _cc.settled_file(_fl._cache_file(name),d,1800)
+    cache = _fl._load_json(name,max_age=None if final else CACHE_TTL['lhb'])
+    if cache and not cache.get('groups'):
+        cache = _fl._load_json(name,max_age=120)
     if cache:
         return cache
     try:

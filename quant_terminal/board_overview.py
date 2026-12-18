@@ -486,15 +486,21 @@ def _build(force=False):
     except Exception:
         files = []
     dep = _cc.stamp('daily')
-    facts = None if force else _cc.get('overview_daily',dep)
-    if not facts:
-        facts = []
+    saved = None if force else _cc.get('overview_daily',dep)
+    if isinstance(saved,dict) and saved.get('by_file'):
+        facts = [saved['by_file'][f] for f in files if saved['by_file'].get(f)]
+    else:
+        keys = _cc.file_keys()
+        old = {} if force else _cc.previous('overview_daily')
+        prior = old.get('by_file',{})
+        unchanged = {fn:prior[fn] for fn in files if fn in prior and
+                     keys.get(fn) and old.get('inputs',{}).get(fn)==keys[fn]}
+        changed = [fn for fn in files if fn not in unchanged]
         with ThreadPoolExecutor(max_workers=8) as ex:
-            for r in ex.map(_facts_one, files):
-                if r:
-                    facts.append(r)
+            unchanged.update(zip(changed,ex.map(_facts_one,changed)))
+        facts = [unchanged[f] for f in files if unchanged.get(f)]
         if facts and len(facts)>=.90*len(files) and dep==_cc.stamp('daily',check=True):
-            _cc.put('overview_daily',dep,facts)
+            _cc.put('overview_daily',dep,dict(inputs=keys,by_file=unchanged))
     if not facts:
         return {'ok': False, 'error': '\u65e0\u672c\u5730 K \u7ebf'}
 
@@ -695,9 +701,9 @@ def _full(d):
 
 def _key():
     session=_cc.session()
-    pools=tuple(_cc.stat(p) for p in sorted((_cc.K/'fuyao_cache').glob(
-        'pool_*_'+session.replace('-','')+'.json'))) if session else ()
-    return _cc.digest((_cc.version('daily','index','maps'),pools))
+    from quant_terminal import board_rank
+    return _cc.digest((_cc.version('daily','index','maps'),_cc.pool_key(session),
+                       board_rank.quote_stamp()))
 
 
 def snapshot(force=False):
@@ -727,8 +733,9 @@ def snapshot(force=False):
         d.update(elapsed=round(time.time()-t0,2),ts=time.strftime('%H:%M:%S'))
         if d.get('ok') and dep==_cc.version('daily','index','maps',check=True):
             key=_key()
-            final=_full(d)
-            d['final_close']=final
+            from quant_terminal import board_rank
+            final=bool(_full(d) and board_rank._CACHE.get('final'))
+            d.update(final_close=final,view_key=key)
             if final:
                 _cc.put('overview',key,d)
             _CACHE['snap']=dict(key=key,ts=time.time(),d=d,final=final,done=time.monotonic())

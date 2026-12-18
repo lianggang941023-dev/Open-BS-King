@@ -154,7 +154,16 @@ def _tail_rows(path, n=8):
 
 
 # ---------------------------------------------------------------- 实时快照
+_QUOTES_LOCK = threading.Lock()
+
+
 def _realtime_quotes():
+    # 全景与排行共用同一轮报价，市值补录不应重新请求全市场。
+    with _QUOTES_LOCK:
+        return _read_quotes()
+
+
+def _read_quotes():
     """全市场实时快照 {6位码: {pct, price, name}} —— 60 秒缓存。
 
     拿不到就返回 {} (调用方自动回退 CSV 末行算涨幅), 绝不抛异常:
@@ -167,13 +176,24 @@ def _realtime_quotes():
       都有数据, `sh`/`sz` 一律空 ⇒ **北交所要拼 `bj`**, 与 mcap.prefixed() 归的 BZ 一一对应。
     """
     now = time.time()
-    if _RT['data'] and now - _RT['ts'] < _RT_TTL:
+    day = _cc.session()
+    token = _cc.version('maps')
+    bypass = _RT.pop('force',False)
+    if not bypass and _RT.get('key') == token and _RT['data'] and (
+            _RT.get('final') or now - _RT['ts'] < _RT_TTL):
         return _RT['data']
     try:
         from quant_terminal import datasource as ds
         from quant_terminal import engine as E
         im, cm = E.load_industry_concept_maps()
         codes = sorted(set(im) | set(cm))
+
+        if day and not bypass:
+            saved = _cc.get('board_quotes',token)
+            if isinstance(saved,dict) and codes and sum(
+                    (saved.get(c) or {}).get('qdate') == day for c in codes) >= .9*len(codes):
+                _RT.update(key=token,data=saved,ts=now,final=True)
+                return saved
 
         def _sc(c):
             """6 位码 → 行情源代码。北交所 920/4/8 开头走 bj, 其余 sh/sz —— 与 mcap.prefixed 同规则。"""
@@ -216,8 +236,12 @@ def _realtime_quotes():
                             _v['name'] = str(_nm)
             except Exception:
                 pass
-            _RT['data'] = out
-            _RT['ts'] = now
+            final = bool(day and codes and sum(
+                q.get('qdate') == day for q in out.values()) >= .9*len(codes)
+                and token == _cc.version('maps'))
+            _RT.update(key=token,data=out,ts=now,final=final)
+            if final:
+                _cc.put('board_quotes',token,out)
         return out
     except Exception:
         return {}
@@ -239,9 +263,10 @@ def _facts():
         close = _cc.session()
         if _CACHE['facts'] and key == _CACHE['key'] and (now-_CACHE['ts'] < _TTL or _CACHE.get('final')):
             return _CACHE['facts']
-        if close and not _CACHE.pop('force',False):
+        forced = _CACHE.pop('force',False)
+        if close and not forced:
             saved = _cc.get('board_facts',key)
-            if saved and saved.get('facts') and saved.get('date')==close:
+            if saved and saved.get('facts') and saved.get('date')==close and saved.get('final') and saved.get('quotes')==quote_stamp():
                 _CACHE.update(saved,ts=now)
                 return _CACHE['facts']
 
@@ -254,14 +279,24 @@ def _facts():
         rt = _realtime_quotes()
 
         facts = {}
+        inputs = _cc.file_keys() if close else {}
+        prior = {} if forced or not close else _cc.previous('board_facts')
+        if prior.get('date') != close or prior.get('quotes') != quote_stamp() or not _RT.get('final'):
+            prior = {}
+        old_keys = prior.get('inputs',{})
+        old_facts = prior.get('facts',{})
         for c in codes:
+            fn = _pref(c) + c + '.csv'
+            if c in old_facts and inputs.get(fn) and inputs[fn] == old_keys.get(fn):
+                facts[c] = old_facts[c]
+                continue
             rows = _tail_rows(os.path.join(d, _pref(c) + c + '.csv'), 8)
             if len(rows) < 2:
                 continue
             last = rows[-1]
             prev_bar = rows[-2]
-            close = last['close']
-            if close <= 0:
+            price_close = last['close']
+            if price_close <= 0:
                 continue
             prev_close = prev_bar['close']
             vol = last['volume']
@@ -270,16 +305,16 @@ def _facts():
             v5 = (sum(p5) / len(p5)) if p5 else 0.0
             # 涨幅 / 现价: 实时快照优先 (且必须与 CSV 同一天, 否则说明快照是别的交易日)
             q = rt.get(c) or {}
-            price = q.get('price') or close
+            price = q.get('price') or price_close
             pct = q.get('pct')
             if pct is None:
-                pct = ((close - prev_close) / prev_close * 100.0) if prev_close > 0 else 0.0
+                pct = ((price_close - prev_close) / prev_close * 100.0) if prev_close > 0 else 0.0
             else:
                 # 快照给了涨幅但价格可能缺 → 用涨幅反推, 保证 pct 与 price 自洽
                 price = float(price)
             free = last['free']
             turn = (vol / free) if (free > 0 and vol > 0) else None      # 手 ÷ 万股 = %
-            avg_px = (last['high'] + last['low'] + close) / 3.0
+            avg_px = (last['high'] + last['low'] + price_close) / 3.0
             amt = vol * 100.0 * avg_px if avg_px > 0 else 0.0            # 手→股 再乘均价
             cap_f = last['cap_f'] * 1e8 if last['cap_f'] > 0 else 0.0    # 亿元 → 元
             vr = (vol / v5) if v5 > 0 else None
@@ -304,9 +339,10 @@ def _facts():
                            'qdate': max((q.get('qdate') or '' for q in rt.values()), default=''),
                            'src': ('realtime' if rt else 'csv')})
             final = bool(close and _CACHE['date']==close and _CACHE['qdate']==close and
+                         sum(f.get('date')==close for f in facts.values()) >= .90*len(facts) and
                          sum(q.get('qdate')==close for q in rt.values()) >= .9*len(facts)
                          and len(facts)>=.9*len(codes))
-            _CACHE['final']=final
+            _CACHE.update(final=final,inputs=inputs,quotes=quote_stamp())
             if final and key==_cc.version('daily','maps',check=True):
                 _cc.put('board_facts',key,_CACHE)
         return facts
@@ -323,7 +359,8 @@ def invalidate():
         _CACHE['ts'] = 0.0
         _CACHE['key'] = ''
         _CACHE['force'] = True
-    _RT['ts'] = 0.0
+        with _QUOTES_LOCK:
+            _RT.update(ts=0.0,final=False,force=True)
 
 
 # ---------------------------------------------------------------- 龙头分 (TSP 六因子)
@@ -437,6 +474,10 @@ def _calc_stat(name, codes, fx):
 
 
 # ---------------------------------------------------------------- 对外: 排行
+def quote_stamp():
+    return _cc.content(_cc.STORE/'board_quotes.json') if _cc.session() else ''
+
+
 def rank(kind='industry', level=2, sort='heat'):
     """板块排行 (不含成分股明细) → {ok, kind, level, sort, date, src, ts, rows}"""
     kind = kind if kind in KINDS else 'industry'
@@ -450,13 +491,19 @@ def rank(kind='industry', level=2, sort='heat'):
     fx = _facts()
     if not fx:
         return {'ok': False, 'kind': kind, 'rows': [], 'error': '本地 K 线表读不到'}
-    gs = _groups(kind, level)
-    rows = []
-    for name, codes in gs.items():
-        st = _calc_stat(name, codes, fx)
-        if st:
-            rows.append(st)
-
+    token = _cc.digest((_CACHE.get('key'),_CACHE.get('quotes')))
+    name = 'rank_%s_%s' % (kind,level)
+    final = _CACHE.get('final') and _cc.session()
+    rows = _cc.get(name,token) if final else None
+    if not rows:
+        gs = _groups(kind, level)
+        rows = []
+        for name0, codes in gs.items():
+            st = _calc_stat(name0, codes, fx)
+            if st:
+                rows.append(st)
+        if rows and final and fx is _CACHE['facts']:
+            _cc.put(name,token,rows)
     if sort == 'avgPct':
         rows.sort(key=lambda x: -(x['avg_pct'] if x['avg_pct'] is not None else -1e9))
     elif sort == 'leader':
@@ -473,7 +520,7 @@ def rank(kind='industry', level=2, sort='heat'):
         'ok': True, 'kind': kind, 'level': level, 'sort': sort,
         'date': info['date'], 'qdate': info['qdate'], 'src': info['src'],
         'ts': time.strftime('%m-%d %H:%M:%S', time.localtime(info['ts'] or time.time())),
-        'n_stock': info['n'], 'rows': rows,
+        'n_stock': info['n'], 'rows': rows, 'final_close':bool(final),'view_key':token,
     }
 
 

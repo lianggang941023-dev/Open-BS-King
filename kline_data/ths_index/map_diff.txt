@@ -1,6 +1,6 @@
 # 板块 map 候选 vs 现用 · 逐行差异
 生成时间：2026-10-22 03:18:59
-候选目录：`D:\AI Working\_运行环境\终端8799\kline_data\ths_index\map_new`　现用目录：`kline_data`
+候选目录：`kline_data/ths_index/map_new`
 
 ## 0. 文件规模
 

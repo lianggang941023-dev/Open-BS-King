@@ -76,7 +76,8 @@ def refresh_dirs():
 INDEX_DAILY_CODES = tuple(_idxr.BAR_CODES)
 INDEX_DAILY_SINA = frozenset({'sh000680'})          # 腾讯无全史 → 新浪 CN_MarketDataService
 INDEX_DAILY_DIR = os.path.join(os.path.dirname(KLINE_DIR), 'index_daily')
-_IDX_RLOCK = threading.RLock()                       # 读写/ensure/sync 共用 — Windows os.replace 原子性保障
+_IDX_RLOCK = threading.RLock()  # 仅本地读与原子替换。不得在读锁内等待网络。
+_IDX_SYNC_LOCK = threading.RLock()  # 保持补库和更新串行，允许前台读取上一份完整数据。
 _SINA_DAILY_URL = ('https://quotes.sina.cn/cn/api/json_v2.php/'
                    'CN_MarketDataService.getKLineData?symbol={code}&scale=240&ma=no&datalen={n}')
 
@@ -400,7 +401,7 @@ def write_index_daily(code: str, rows: List[Dict]) -> bool:
     #   返回 True(「已就绪」) 让调用方别重试; 真正的新增由 sector_kline 负责。
     if _idxr.src_of(code) == 'sector':
         return True
-    with _IDX_RLOCK:
+    with _IDX_SYNC_LOCK, _IDX_RLOCK:
         try:
             os.makedirs(INDEX_DAILY_DIR, exist_ok=True)
             tmp = _idx_fpath(code) + '.tmp'
@@ -488,7 +489,7 @@ def ensure_index_daily(code: str, need: int = 0) -> bool:
     #   只会白耗一次网络请求) 。本地有就 True, 没有就 False, 不做任何回补。
     if _idxr.src_of(code) == 'sector':
         return read_index_daily(code) is not None
-    with _IDX_RLOCK:
+    with _IDX_SYNC_LOCK:
         cur = read_index_daily(code)  # reentrant RLock, 读=全量
         if cur is not None and (need <= 0 or len(cur) >= need):
             return True
@@ -523,7 +524,7 @@ def sync_index_daily(code: str, force: bool = False) -> str:
         return 'noop'
     if _is_trade_window() and not force:
         return 'trading-skip'
-    with _IDX_RLOCK:
+    with _IDX_SYNC_LOCK:
         local = read_index_daily(code)
         if local is None:
             return 'missing-rebuilt' if ensure_index_daily(code) else 'fail'
@@ -1443,6 +1444,9 @@ def build_pool_conds(mode: str = '100', progress_callback=None) -> Dict[str, Dic
                         pool[code] = {'code': code, 'name': '', 'listing_board': '主板',
                                       'ma21': 0, 'ma55': 0, 'ma120': 0, 'ma250': 0,
                                       'market_cap_str': '', 'float_cap_str': ''}
+                    if mode in ('100', '55', '20'):
+                        # 同一只股票可能命中多个条件，只标记来源，不重复入池。
+                        pool[code].setdefault('pool_hits', []).append(_cname)
         except Exception:
             continue
         if progress_callback and i % 200 == 0:
@@ -2307,7 +2311,7 @@ class LeftPeakEngine:
         # === 成交量维度 (0-6) ===
         # 子维度1: 突破日放量 vs 20日均量 (0-3)
         # 子维度2: 突破后缩量 vs 突破日量 (0-3)
-        # 找最近一个突破日 (收盘站上左峰); bt_day=距当前天数(正数, 0=未找到)
+        # 近20根中首次收盘严格高于当前左峰，bt_day 是倒数序号 (今天=1，未找到=0)
         # (2026-08-16 修复: 原bt_day为负索引, "bt_day>0"恒假→avg_vol_20恒=bt_vol→ratio恒1.0,
         #  且"bt_day>=-20"恒真→未找到突破日也给v1=1, 量价子分完全无区分度)
         bt_day = 0
@@ -2341,10 +2345,13 @@ class LeftPeakEngine:
             # 无近期突破日: 给基础分2分(量价维度没有明显信号)
             vol_score = 2
 
-        return {'price': price_score, 'vol': vol_score,
-                'v_breakout': v1 if bt_day > 0 else 0,
-                'v_shrink': v2 if bt_day > 0 else 0,
-                'total': price_score + vol_score}
+        quality = {'price': price_score, 'vol': vol_score,
+                   'v_breakout': v1 if bt_day > 0 else 0,
+                   'v_shrink': v2 if bt_day > 0 else 0,
+                   'total': price_score + vol_score}
+        if self.period in (100, 55, 20):
+            quality['breakout_age'] = bt_day - 1 if bt_day else None
+        return quality
 
 
 class AShareVerifier:
@@ -2713,8 +2720,15 @@ class QuantEngine:
             kline = kline_override
         else:
             kline = load_csv_kline(code)
+        archive_meta = {}
+        if mode in ('100', '55', '20'):
+            # 实时行情与选股所用的最后一根日线可能不在同一交易日。
+            bar = kline[-1] if kline else {}
+            archive_meta = {'pool_hits': list(info.get('pool_hits') or []),
+                            'kline_date': bar.get('date', ''), 'kline_close': bar.get('close'),
+                            'breakout_age': None}
         if len(kline) < 120:
-            return self._empty(code, info, price, change_pct, '数据不足')
+            return {**self._empty(code, info, price, change_pct, '数据不足'), **archive_meta}
 
         period = int(mode)
         label = f'{mode}日'
@@ -2728,6 +2742,8 @@ class QuantEngine:
         # 专属逻辑
         mode_detail = {}
         active_signals = ('BREAKOUT', 'PULLBACK', 'BREAKOUT_WEAK', 'NEAR_HIGH')
+        if archive_meta:
+            archive_meta['breakout_age'] = quality.get('breakout_age')
         if mode == '100':
             mode_detail['type'] = '长期突破'
             mode_detail['require'] = '100日高点附近 + 均线多头(MA21>MA55) + close>MA21'
@@ -2736,12 +2752,14 @@ class QuantEngine:
         elif mode == '55':
             # P3-3 fix: 只取100日左峰价, 不重建整套LeftPeakEngine (口径=构造left_peak, 已由quick_left_peak复现)
             peak100 = LeftPeakEngine.quick_left_peak(kline, 100)
+            archive_meta['upper_peak'] = peak100
             mode_detail['type'] = '中期突破'
             mode_detail['require'] = '55日高点附近 + 低于100日高点 + close>MA21'
             below_100 = dm['channel']['close'] < peak100
             is_valid = dm['signal'] in active_signals and below_100 and dm['trend']['above_ma21']
         else:  # 20
             peak55 = LeftPeakEngine.quick_left_peak(kline, 55)
+            archive_meta['upper_peak'] = peak55
             mode_detail['type'] = '短期突破'
             mode_detail['require'] = '20日高点附近 + 低于55日高点 + close>MA21'
             below_55 = dm['channel']['close'] < peak55
@@ -2855,6 +2873,7 @@ class QuantEngine:
             'sync_pct': sync_pct, 'body_pct': body_pct,
             'market_cap': info.get('market_cap_str', ''),
             'mode': mode, 'mode_detail': mode_detail,
+            **archive_meta,
             'breakout': dm, 'm4_verify': m4, 'tx_execute': tx,
             'discipline': discipline,
             'is_valid': is_valid,
@@ -2932,6 +2951,10 @@ class QuantEngine:
         self.calc_sector_returns()
         codes = list(self.pool.keys())
         rt_data = self._fetch_realtime(codes)
+        if mode in ('100','55','20'):
+            # 区分确实空选与缺行情。分母取初始池，不受后续趋势和板块过滤影响。
+            quoted = sum(1 for code in codes if 0 < rt_data.get(code, {}).get('price', 0) < float('inf'))
+            self.trend_coverage = {'pool': len(codes), 'quoted': quoted}
         # P2-8 fix: 实时价接入板块MA判定 (analyze_sector_ma 需 {6位代码: 价}, 原来 _rt_prices_for_ma 从未赋值→恒用昨日收盘口径)
         self._rt_prices_for_ma = {(c[2:] if c.startswith(('SZ', 'SH')) else c): v['price']
                                   for c, v in rt_data.items() if v.get('price', 0) > 0}
@@ -3155,6 +3178,7 @@ class QuantEngine:
                     'sector': sec, 'concept': self.con_map.get(num, ''),
                     'sector_status': st,
                     'market_cap': f'{flow_mv / 1e8:.0f}亿' if flow_mv > 0 else '',
+                    'kline_date': kline[-1]['date'],
                     'peak_period': period, 'peak_price': round(peak, 2),
                     'dist_pct': dist,
                     'gap_atr': round(abs(price - peak) / atr20, 2) if atr20 else 0.0,
@@ -3192,7 +3216,7 @@ class QuantEngine:
         return self.scan_limit_breakout(progress_callback=progress_callback)
 
     # ============ 龙头战法 v2.16 (2026-08-27): 连板妖龙筛选 + 龙回头低吸 ============
-    def scan_dragon(self, progress_callback=None) -> List[Dict]:
+    def scan_dragon(self, progress_callback=None, *, save_history=True) -> List[Dict]:
         """龙头战法: 妖龙榜(今日涨停主板妖龙) + 龙回头池(妖龙回调低吸)
         数据源: akshare涨停池(与MCP同源) + 本地K线 + 新浪实时(名字/价)
         铁律: 龙头仅限主板; 创/科/北涨停=助攻因子; 回撤>30%一票否决;
@@ -3203,7 +3227,10 @@ class QuantEngine:
         rows = dragon.fetch_limit_pool()
         if not rows:
             raise RuntimeError('涨停池获取失败 (akshare stock_zt_pool_em)')
-        dragon.save_limit_history(rows)
+        self.limit_source = dict(dragon.LIMIT_SOURCE)
+        self.breakout_pool_size = len(rows)
+        if save_history:
+            dragon.save_limit_history(rows)
         heat = dragon.sector_heat(rows)
 
         # 2. 妖龙榜: 今日涨停主板票妖性评分
@@ -3240,6 +3267,7 @@ class QuantEngine:
                                     'n20': zt_n20.get(m['code'], 0)})
                 members.sort(key=lambda x: -x['lianban'])
                 return {
+                    'kline_date': kline[-1]['date'], 'flow_mv': r.get('flow_mv'),
                     'group': 'dragon', 'code': r['code'], 'name': r['name'],
                     'pct': r['pct'], 'price': r['price'],
                     'sector': self.ind_map.get(r['code'], r['industry']),
@@ -3306,6 +3334,7 @@ class QuantEngine:
             score, det = dragon.score_pullback(pb, sector_ok)
             info = rt.get(code, {})
             pullbacks.append({
+                'kline_date': tail[-1]['date'], 'sector_trend': sector_ok,
                 'group': 'pullback', 'code': num, 'name': info.get('name', num),
                 'pct': info.get('change_pct', 0), 'price': info.get('price', pb['price']),
                 'sector': sec, 'concept': self.con_map.get(num, ''),
@@ -3711,6 +3740,7 @@ class QuantEngine:
         total = len(files)
         cands: List[Dict] = []
 
+        self.pullback_scanned = 0
         # ── 第一层: 全市场本地粗筛 (零网络) ──────────────────────────
         for i, fname in enumerate(files):
             if not fname.endswith('.csv'):
@@ -3739,6 +3769,7 @@ class QuantEngine:
             win = rows[win_end - 20:win_end]
             if len(win) < 20:
                 continue
+            self.pullback_scanned += 1
             th = limit_threshold(num)
             zts = []
             for j, r in enumerate(win):
@@ -3867,6 +3898,7 @@ class QuantEngine:
                 'm4_verify': _m4_for(kline, sec, self.con_map.get(num, ''),
                                      _chg, num, self.sector_returns),
                 # 「类型」列 + 「类型」前那列 (1板/2板)
+                'kline_date': today_bar['date'], 'zt_age': n - 1 - li,
                 'kind': kind_label, 'kind_tier': tier,
                 'zt_cnt': len(c['zts']),
                 'zt_date': kline[li]['date'],
@@ -4074,6 +4106,7 @@ class QuantEngine:
                 # 「左峰」那列改放 MA5 / 「距峰」那列改放 现价-MA5% (借 14 列既有表头)
                 'left_peak': round(ma5, 2),
                 'dist_pct': round(p5, 2),
+                'kline_date': kline[-1]['date'],
                 'glue': glue,
                 'ma5': round(ma5, 2), 'ma10': round(ma10, 2),
                 'ma21': round(ma21, 2),            # v2.142: MA55 字段已删
@@ -4188,7 +4221,7 @@ def _sector_ma_cache_get(kind, ma_periods, realtime_prices):
     key = (kind, ma_periods, _rt_slot(realtime_prices))
     ttl = _SECTOR_MA_TTL_RT if realtime_prices else _SECTOR_MA_TTL
     ent = _SECTOR_MA_CACHE.get(key)
-    if ent and _t.time() - ent[0] < ttl and _MA_SOURCES.get(key)==_cc.stamp('daily','sector','maps','trend'):
+    if ent and (_t.time() - ent[0] < ttl or (not realtime_prices and _cc.session())) and _MA_SOURCES.get(key)==_cc.trend_version():
         return ent[1]
     return None
 
@@ -4196,7 +4229,7 @@ def _sector_ma_cache_get(kind, ma_periods, realtime_prices):
 def _sector_ma_cache_set(kind, ma_periods, realtime_prices, result):
     import time as _t
     key = (kind, ma_periods, _rt_slot(realtime_prices))
-    _MA_SOURCES[key]=_cc.stamp('daily','sector','maps','trend')
+    _MA_SOURCES[key]=_cc.trend_version()
     _SECTOR_MA_CACHE[key] = (_t.time(), result)
     # v2.89: 算完顺手落盘 (同一份结果, 下钻直接读, 别再全表重算一遍)
     _persist_slot(_trend_key(ma_periods), kind, result, bool(realtime_prices))
@@ -5144,7 +5177,7 @@ def _ma_roll_slot(kind: str, lines: str, results: List[Dict],
     if (not _d) and cur and base is cur and cur.get('deltas'):
         _d = dict(cur.get('deltas') or {})
     new_cur = {'date': today, 'ts': now_ts, 'rows': _sanitize_ma_rows(results),
-               'view_source':_cc.ui_version(),
+               'view_source':_cc.trend_version(),
                'deltas': _d}
     slot['cur'] = new_cur
     return new_cur
@@ -5152,7 +5185,7 @@ def _ma_roll_slot(kind: str, lines: str, results: List[Dict],
 
 def baseline_matches(kind,lines):
     slot=((_load_ma_baseline().get(kind) or {}).get(lines) or {}).get('cur') or {}
-    return slot.get('view_source')==_cc.ui_version()
+    return slot.get('view_source')==_cc.trend_version()
 
 def ma_baseline_snapshot(kind: str, lines: str):
     """server 读盘路径: 返回 (cur.date, cur.rows, cur.deltas, cur.ts); 无 cur → (None, None, {}, None)
@@ -5199,11 +5232,11 @@ def refresh_trend_data_file(rt=None,persist_ma=False):
     with _MA_RUN_LOCK:
         _MA_BATCH.tails={}
         try:
-            version=_cc.ui_version()
+            version=_cc.trend_version()
             data=_refresh_trend_data_file(rt,persist_ma)
             if (_cc.session() and not rt and len(data.get('lines',{}))==len(LINES_MAP)
                     and all(x.get('sector') and x.get('concept') for x in data['lines'].values())
-                    and version==_cc.ui_version()):
+                    and version==_cc.trend_version()):
                 _cc.put('trend_ready',version,dict(file=_cc.stat(TREND_DATA_FILE)))
             return data
         finally:
